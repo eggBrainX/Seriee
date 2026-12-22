@@ -54,6 +54,10 @@ fun AutomationRulesDialog(
     // change what the pass computes — or queue a second pass — locks
     // until it lands, and a status row says what is happening.
     val busy = vm.automationBusy
+    // Restore/migration owns the library (hunt8 A11): toggles and
+    // passes lock until it finishes, matching the ViewModel guards.
+    val libraryBusy = vm.processStatus != null || vm.migrationBusy
+    val controlsEnabled = busy == null && !libraryBusy
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -95,11 +99,19 @@ fun AutomationRulesDialog(
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
 
+                if (libraryBusy) {
+                    Text(
+                        stringResource(R.string.process_busy),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                }
                 SwitchRow(
                     title = stringResource(R.string.automation_master_title),
                     subtitle = stringResource(R.string.automation_master_desc),
                     checked = config.masterEnabled,
-                    enabled = busy == null,
+                    enabled = controlsEnabled,
                     onCheckedChange = {
                         preview = null
                         vm.setAutomationMasterEnabled(it)
@@ -112,7 +124,7 @@ fun AutomationRulesDialog(
                         title = stringResource(rule.titleRes),
                         subtitle = stringResource(rule.descRes),
                         checked = rule in config.enabledRules,
-                        enabled = config.masterEnabled && busy == null,
+                        enabled = config.masterEnabled && controlsEnabled,
                         onCheckedChange = {
                             preview = null
                             vm.setAutomationRuleEnabled(rule, it)
@@ -133,7 +145,7 @@ fun AutomationRulesDialog(
                             preview = null
                             vm.previewAutomation { preview = it }
                         },
-                        enabled = busy == null,
+                        enabled = controlsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                     PrimaryButton(
@@ -143,7 +155,7 @@ fun AutomationRulesDialog(
                             lastRunCount = null
                             vm.runAutomationNow { lastRunCount = it }
                         },
-                        enabled = busy == null,
+                        enabled = controlsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                 }

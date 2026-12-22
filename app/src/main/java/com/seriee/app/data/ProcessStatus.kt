@@ -313,13 +313,74 @@ class ProcessCommitGate {
 }
 
 /**
+ * Expiry + file-identity policy for the pending restore hand-offs
+ * (hunt8 A2). A confirmation that survives sheet close/rotation must
+ * not survive for hours, and must not silently describe a different
+ * file than the one that was previewed/checked: the holder stamps
+ * each pending state with its creation time and the picked document's
+ * size/mtime fingerprint, expires it after [TTL_MS], and revalidates
+ * the fingerprint at confirm time. Providers that report neither
+ * size nor mtime cannot prove a change, so an unknown side never
+ * mismatches — the TTL still bounds those confirmations.
+ */
+object PendingRestorePolicy {
+    /** How long a pending confirmation/prompt stays valid. */
+    const val TTL_MS: Long = 30L * 60L * 1000L
+
+    fun isExpired(createdAtMs: Long, nowMs: Long): Boolean {
+        val age = nowMs - createdAtMs
+        // A clock moved far backwards makes the stamp untrustworthy too.
+        return age >= TTL_MS || age <= -TTL_MS
+    }
+
+    fun fingerprintMatches(
+        expectedSizeBytes: Long?,
+        expectedModifiedMs: Long?,
+        actualSizeBytes: Long?,
+        actualModifiedMs: Long?,
+    ): Boolean {
+        if (expectedSizeBytes != null && actualSizeBytes != null &&
+            expectedSizeBytes != actualSizeBytes
+        ) return false
+        if (expectedModifiedMs != null && actualModifiedMs != null &&
+            expectedModifiedMs != actualModifiedMs
+        ) return false
+        return true
+    }
+}
+
+/**
+ * Replace-preview result waiting for the backup sheet: the picked
+ * file's uri + incoming title count, stamped for
+ * [PendingRestorePolicy] expiry/fingerprint revalidation (hunt8 A2).
+ * Held in the holder, not in sheet composition, so closing the sheet
+ * or rotating during the preview cannot lose the confirmation.
+ */
+data class PendingReplacePreview(
+    val uri: String,
+    val count: Int,
+    val createdAtMs: Long,
+    val sizeBytes: Long? = null,
+    val modifiedMs: Long? = null,
+)
+
+/**
  * Encrypted-check result waiting for the backup sheet: the picked
  * file proved encrypted, so the sheet must prompt for its password
  * (in the mode frozen at pick time) when it is next composed. Held
  * in the holder, not in sheet composition, so closing the sheet or
- * rotating during the check cannot lose the prompt.
+ * rotating during the check cannot lose the prompt. Stamped for
+ * [PendingRestorePolicy] expiry/fingerprint revalidation (hunt8 A2):
+ * confirming the password must restore the file that was checked,
+ * not whatever the uri contains hours later.
  */
-data class PendingEncryptedCheck(val uri: String, val replace: Boolean)
+data class PendingEncryptedCheck(
+    val uri: String,
+    val replace: Boolean,
+    val createdAtMs: Long = 0L,
+    val sizeBytes: Long? = null,
+    val modifiedMs: Long? = null,
+)
 
 /**
  * Terminal result of a holder process, held until the shell can show

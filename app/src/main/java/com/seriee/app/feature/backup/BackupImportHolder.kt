@@ -39,6 +39,8 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.PendingEncryptedCheck
+import com.seriee.app.data.PendingReplacePreview
+import com.seriee.app.data.PendingRestorePolicy
 import com.seriee.app.data.ProcessCommitGate
 import com.seriee.app.data.ProcessGuard
 import com.seriee.app.data.ProcessNotice
@@ -68,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +95,24 @@ internal class BackupImportHolder(
     private val commitItems: (List<MediaItem>) -> Unit,
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
     private val clearHistory: () -> Unit = {},
+    /**
+     * Work owned outside this holder that also owns the library/files
+     * (hunt8 A1/A11): a QR-migration transfer/apply archiving or
+     * replacing poster/theme files, and an automation pass committing
+     * library edits. Holder processes refuse to start against either;
+     * the migration apply itself passes `fromMigration` to
+     * [importBackup] so it is not refused by its own busy state.
+     * Providers (not values) because the ViewModel builds this holder
+     * before the migration/automation state they read.
+     */
+    private val migrationBusyProvider: () -> Boolean = { false },
+    private val automationBusyProvider: () -> Boolean = { false },
+    /**
+     * Runs after a Replace restore applied the carried settings
+     * snapshot (hunt8 A3), so the ViewModel can refresh caches the
+     * snapshot writes behind its back (automation config).
+     */
+    private val onSettingsRestored: () -> Unit = {},
 ) {
     private val aniListClient = AniListListClient()
     private val traktClient = TraktImportClient()
@@ -173,14 +194,40 @@ internal class BackupImportHolder(
 
     /**
      * Replace-preview result waiting for the sheet: uri + incoming title
-     * count. Held here so closing the sheet during the preview does not
-     * lose the confirmation; the dialog consumes it on (re)open.
+     * count, stamped for expiry/fingerprint revalidation (hunt8 A2).
+     * Held here so closing the sheet during the preview does not lose
+     * the confirmation; it expires after [PendingRestorePolicy.TTL_MS]
+     * (held password wiped with it) instead of describing a possibly
+     * changed file for hours.
      */
-    var pendingReplacePreview by mutableStateOf<Pair<String, Int>?>(null)
+    var pendingReplacePreview by mutableStateOf<PendingReplacePreview?>(null)
         internal set
 
-    fun consumePendingReplacePreview(): Pair<String, Int>? =
-        pendingReplacePreview.also { pendingReplacePreview = null }
+    private var pendingReplaceExpiryJob: Job? = null
+    private var pendingEncryptedExpiryJob: Job? = null
+
+    /** One pending-confirm fingerprint revalidation at a time. */
+    private var pendingConfirmInFlight = false
+
+    private fun setPendingReplacePreview(pending: PendingReplacePreview) {
+        pendingReplacePreview = pending
+        pendingReplaceExpiryJob?.cancel()
+        pendingReplaceExpiryJob = scope.launch {
+            delay(PendingRestorePolicy.TTL_MS)
+            if (pendingReplacePreview === pending) {
+                pendingReplacePreview = null
+                clearPendingReplacePassword()
+            }
+        }
+    }
+
+    /** Drops the pending Replace confirmation and its held password. */
+    fun cancelPendingReplacePreview() {
+        pendingReplaceExpiryJob?.cancel()
+        pendingReplaceExpiryJob = null
+        pendingReplacePreview = null
+        clearPendingReplacePassword()
+    }
 
     /**
      * Password for the pending Replace preview/confirmation, kept in
@@ -210,8 +257,23 @@ internal class BackupImportHolder(
     var pendingEncryptedCheck by mutableStateOf<PendingEncryptedCheck?>(null)
         internal set
 
-    fun consumePendingEncryptedCheck(): PendingEncryptedCheck? =
-        pendingEncryptedCheck.also { pendingEncryptedCheck = null }
+    private fun setPendingEncryptedCheck(pending: PendingEncryptedCheck) {
+        pendingEncryptedCheck = pending
+        pendingEncryptedExpiryJob?.cancel()
+        pendingEncryptedExpiryJob = scope.launch {
+            delay(PendingRestorePolicy.TTL_MS)
+            if (pendingEncryptedCheck === pending) {
+                pendingEncryptedCheck = null
+            }
+        }
+    }
+
+    /** Drops the pending encrypted-check password prompt. */
+    fun cancelPendingEncryptedCheck() {
+        pendingEncryptedExpiryJob?.cancel()
+        pendingEncryptedExpiryJob = null
+        pendingEncryptedCheck = null
+    }
 
     /**
      * Terminal process result waiting for the shell to show it while
@@ -285,14 +347,235 @@ internal class BackupImportHolder(
 
     /**
      * True while another library-owning operation blocks a new holder
-     * process (hunt7 A4): an import apply committing/merging, or an
-     * auto-backup archiving the library and its files. Starting a
-     * restore/export against either could overwrite or archive a
-     * mixed state.
+     * process (hunt7 A4, hunt8 A1/A11): an import apply
+     * committing/merging, an auto-backup archiving the library and its
+     * files, a QR-migration transfer/apply reading or replacing those
+     * files, or an automation pass committing edits. Starting a
+     * restore/export against any of them could overwrite or archive a
+     * mixed state. [excludeMigration] is only for the migration apply
+     * itself, which is the migration busy state.
      */
-    private fun libraryBusyWithOtherWork(): Boolean =
+    private fun libraryBusyWithOtherWork(
+        excludeMigration: Boolean = false,
+    ): Boolean =
         _importState.value.phase == ImportPhase.Applying ||
-            autoBackupRunning.get()
+            autoBackupRunning.get() ||
+            automationBusyProvider() ||
+            (!excludeMigration && migrationBusyProvider())
+
+    /** Localized busy wording for a refused holder process. */
+    private fun busyMessage(): String = app.getString(
+        when {
+            autoBackupRunning.get() -> R.string.error_auto_backup_in_progress
+            migrationBusyProvider() || automationBusyProvider() ->
+                R.string.process_busy
+            else -> R.string.error_import_in_progress
+        }
+    )
+
+    /** Size/mtime fingerprint of a picked document; nulls when unknown. */
+    private fun queryUriFingerprint(
+        context: Context,
+        uri: Uri,
+    ): Pair<Long?, Long?> {
+        fun query(columns: Array<String>): Pair<Long?, Long?>? =
+            runCatching {
+                context.contentResolver.query(uri, columns, null, null, null)
+                    ?.use { cursor ->
+                        if (!cursor.moveToFirst()) return@use null
+                        fun longColumn(name: String): Long? {
+                            val index = cursor.getColumnIndex(name)
+                            return if (index >= 0 && !cursor.isNull(index)) {
+                                cursor.getLong(index)
+                            } else {
+                                null
+                            }
+                        }
+                        longColumn(android.provider.OpenableColumns.SIZE) to
+                            longColumn("last_modified")
+                    }
+            }.getOrNull()
+        // Some providers reject the last_modified column outright;
+        // fall back to size alone rather than no fingerprint.
+        return query(
+            arrayOf(android.provider.OpenableColumns.SIZE, "last_modified")
+        ) ?: query(arrayOf(android.provider.OpenableColumns.SIZE))
+            ?: (null to null)
+    }
+
+    private fun pendingStaleNotice(kind: ProcessKind) {
+        pendingProcessNotice = ProcessNotice(
+            kind = kind,
+            success = false,
+            message = app.getString(R.string.error_restore_preview_stale),
+        )
+    }
+
+    /**
+     * Confirms the pending Replace preview (hunt8 A1/A2/A7). Busy
+     * (migration/automation/auto-backup/import-apply/process) refuses
+     * WITHOUT consuming the confirmation or its held password, so the
+     * user can confirm again when the other work finishes; an expired
+     * or fingerprint-changed file drops the confirmation with a
+     * stale notice instead of replacing from a file the dialog never
+     * described. The fingerprint query runs on IO; consumption and
+     * the restore start happen in one main-thread block after it, so
+     * no busy work can slip between the check and the start.
+     */
+    fun confirmPendingReplacePreview(context: Context): PendingConfirmResult {
+        val pending = pendingReplacePreview
+            ?: return PendingConfirmResult.Stale
+        if (pendingConfirmInFlight) return PendingConfirmResult.Busy
+        if (PendingRestorePolicy.isExpired(
+                pending.createdAtMs, System.currentTimeMillis()
+            )
+        ) {
+            cancelPendingReplacePreview()
+            pendingStaleNotice(ProcessKind.RESTORE_PREVIEW)
+            return PendingConfirmResult.Stale
+        }
+        clearStaleProcess()
+        if (processStatus != null || libraryBusyWithOtherWork()) {
+            pendingProcessNotice = ProcessNotice(
+                kind = ProcessKind.RESTORE,
+                success = false,
+                message = busyMessage(),
+            )
+            return PendingConfirmResult.Busy
+        }
+        pendingConfirmInFlight = true
+        scope.launch {
+            try {
+                val (size, modified) = withContext(Dispatchers.IO) {
+                    queryUriFingerprint(context, Uri.parse(pending.uri))
+                }
+                if (pendingReplacePreview !== pending) return@launch
+                when {
+                    PendingRestorePolicy.isExpired(
+                        pending.createdAtMs, System.currentTimeMillis()
+                    ) || !PendingRestorePolicy.fingerprintMatches(
+                        pending.sizeBytes, pending.modifiedMs, size, modified
+                    ) -> {
+                        cancelPendingReplacePreview()
+                        pendingStaleNotice(ProcessKind.RESTORE_PREVIEW)
+                    }
+                    processStatus != null || libraryBusyWithOtherWork() -> {
+                        // Keep the confirmation + password for a retry.
+                        pendingProcessNotice = ProcessNotice(
+                            kind = ProcessKind.RESTORE,
+                            success = false,
+                            message = busyMessage(),
+                        )
+                    }
+                    else -> {
+                        pendingReplaceExpiryJob?.cancel()
+                        pendingReplacePreview = null
+                        importBackup(
+                            context,
+                            Uri.parse(pending.uri),
+                            replace = true,
+                            password = consumePendingReplacePassword(),
+                        )
+                    }
+                }
+            } finally {
+                pendingConfirmInFlight = false
+            }
+        }
+        return PendingConfirmResult.Accepted
+    }
+
+    /**
+     * Confirms the pending encrypted-check prompt with the typed
+     * [password] (hunt8 A1/A2/A7): same busy-keeps-pending and
+     * expiry/fingerprint rules as [confirmPendingReplacePreview].
+     * On [PendingConfirmResult.Busy] the caller keeps the typed
+     * password; this function wipes its copy in every outcome except
+     * handing it to the preview/restore it starts.
+     */
+    fun confirmPendingEncryptedCheck(
+        context: Context,
+        password: CharArray,
+    ): PendingConfirmResult {
+        val pending = pendingEncryptedCheck
+        if (pending == null) {
+            password.fill('\u0000')
+            return PendingConfirmResult.Stale
+        }
+        if (pendingConfirmInFlight) {
+            password.fill('\u0000')
+            return PendingConfirmResult.Busy
+        }
+        if (PendingRestorePolicy.isExpired(
+                pending.createdAtMs, System.currentTimeMillis()
+            )
+        ) {
+            password.fill('\u0000')
+            cancelPendingEncryptedCheck()
+            pendingStaleNotice(ProcessKind.RESTORE_PREVIEW)
+            return PendingConfirmResult.Stale
+        }
+        clearStaleProcess()
+        if (processStatus != null || libraryBusyWithOtherWork()) {
+            password.fill('\u0000')
+            pendingProcessNotice = ProcessNotice(
+                kind = ProcessKind.RESTORE,
+                success = false,
+                message = busyMessage(),
+            )
+            return PendingConfirmResult.Busy
+        }
+        pendingConfirmInFlight = true
+        scope.launch {
+            try {
+                val (size, modified) = withContext(Dispatchers.IO) {
+                    queryUriFingerprint(context, Uri.parse(pending.uri))
+                }
+                if (pendingEncryptedCheck !== pending) {
+                    password.fill('\u0000')
+                    return@launch
+                }
+                when {
+                    PendingRestorePolicy.isExpired(
+                        pending.createdAtMs, System.currentTimeMillis()
+                    ) || !PendingRestorePolicy.fingerprintMatches(
+                        pending.sizeBytes, pending.modifiedMs, size, modified
+                    ) -> {
+                        password.fill('\u0000')
+                        cancelPendingEncryptedCheck()
+                        pendingStaleNotice(ProcessKind.RESTORE_PREVIEW)
+                    }
+                    processStatus != null || libraryBusyWithOtherWork() -> {
+                        password.fill('\u0000')
+                        pendingProcessNotice = ProcessNotice(
+                            kind = ProcessKind.RESTORE,
+                            success = false,
+                            message = busyMessage(),
+                        )
+                    }
+                    else -> {
+                        pendingEncryptedExpiryJob?.cancel()
+                        pendingEncryptedCheck = null
+                        if (pending.replace) {
+                            startPreviewBackupTitleCount(
+                                context, Uri.parse(pending.uri), password
+                            )
+                        } else {
+                            importBackup(
+                                context,
+                                Uri.parse(pending.uri),
+                                replace = false,
+                                password = password,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                pendingConfirmInFlight = false
+            }
+        }
+        return PendingConfirmResult.Accepted
+    }
 
     private fun updateProcess(transform: (ProcessStatusState) -> ProcessStatusState) {
         val before = processStatus ?: return
@@ -376,7 +659,10 @@ internal class BackupImportHolder(
      */
     internal fun tryBeginExternalProcess(state: ProcessStatusState): Long? {
         clearStaleProcess()
-        if (processStatus != null) return null
+        // Catalog exports share the guard (hunt7 B) and the busy rules
+        // (hunt8 A1/A11): never render/share against a migration,
+        // automation pass, auto-backup or import apply either.
+        if (processStatus != null || libraryBusyWithOtherWork()) return null
         return beginProcess(state)
     }
 
@@ -861,7 +1147,7 @@ internal class BackupImportHolder(
         // pre-restore snapshot over the restored library. Refuse and
         // keep the preview so the user can retry when it finishes.
         clearStaleProcess()
-        if (processStatus != null || autoBackupRunning.get()) {
+        if (processStatus != null || libraryBusyWithOtherWork()) {
             _importState.value = state.copy(error = ImportError.ProcessBusy)
             return
         }
@@ -1076,9 +1362,7 @@ internal class BackupImportHolder(
         // mixed snapshot stamped as a healthy backup. Skipped runs do
         // not stamp, so the next trigger retries.
         clearStaleProcess()
-        if (processStatus != null ||
-            _importState.value.phase == ImportPhase.Applying
-        ) {
+        if (processStatus != null || libraryBusyWithOtherWork()) {
             return
         }
         if (!autoBackupRunning.compareAndSet(false, true)) return
@@ -1296,7 +1580,14 @@ internal class BackupImportHolder(
                         ?: current.masterEnabled,
                     enabledRules = snapshot.automationRules
                         ?.let { AutomationConfig.decodeRules(it) }
-                        ?: current.enabledRules
+                        ?: current.enabledRules,
+                    // The snapshot carries master+rules only (hunt8
+                    // A3): keep this phone's acted records explicitly
+                    // instead of silently wiping them. A record only
+                    // suppresses a rule while the title still matches
+                    // its fingerprint, so restored titles that differ
+                    // are acted on afresh.
+                    acted = current.acted
                 )
             )
         }
@@ -1398,6 +1689,15 @@ internal class BackupImportHolder(
         password: CharArray? = null,
         reportProcess: Boolean = false
     ): Result<Int> {
+        // Direct (unguarded) callers — crash-recovery export, migration
+        // send — must not archive against a running restore/export
+        // process (hunt8 A1); the guarded path already owns it.
+        if (!reportProcess && processStatus != null) {
+            password?.fill('\u0000')
+            return Result.failure(
+                IllegalStateException(app.getString(R.string.process_busy))
+            )
+        }
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         return withContext(Dispatchers.IO) {
@@ -1495,6 +1795,12 @@ internal class BackupImportHolder(
         reportProcess: Boolean = false,
         onPhase: ((MigrationSendPhase) -> Unit)? = null
     ): Result<Int> {
+        if (!reportProcess && processStatus != null) {
+            password?.fill('\u0000')
+            return Result.failure(
+                IllegalStateException(app.getString(R.string.process_busy))
+            )
+        }
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
@@ -1617,13 +1923,7 @@ internal class BackupImportHolder(
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
             password?.fill('\u0000')
-            val message = app.getString(
-                if (autoBackupRunning.get()) {
-                    R.string.error_auto_backup_in_progress
-                } else {
-                    R.string.error_import_in_progress
-                }
-            )
+            val message = busyMessage()
             pendingProcessNotice = ProcessNotice(
                 kind = ProcessKind.EXPORT_BACKUP,
                 success = false,
@@ -1690,27 +1990,30 @@ internal class BackupImportHolder(
      * [processStatus] is set. Preview success lands in
      * [pendingReplacePreview] so it survives the sheet closing.
      */
+    /**
+     * [onResult] always runs exactly once (hunt8 A7): true/false for
+     * the check outcome, null when busy-refused or cancelled — the
+     * shape that bit migration apply before hunt7 B was a callback
+     * that simply never fired.
+     */
     fun startEncryptedCheck(
         context: Context,
         uri: Uri,
         replace: Boolean,
-        onResult: (Boolean) -> Unit = {},
+        onResult: (Boolean?) -> Unit = {},
     ) {
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
             pendingProcessNotice = ProcessNotice(
                 kind = ProcessKind.RESTORE_PREVIEW,
                 success = false,
-                message = app.getString(
-                    if (autoBackupRunning.get()) {
-                        R.string.error_auto_backup_in_progress
-                    } else {
-                        R.string.error_import_in_progress
-                    }
-                ),
+                message = busyMessage(),
             )
+            onResult(null)
             return
         }
+        // Picking a new file supersedes any older pending prompt.
+        cancelPendingEncryptedCheck()
         val generation = beginProcess(
             ProcessStatusState(
                 kind = ProcessKind.RESTORE_PREVIEW,
@@ -1720,15 +2023,23 @@ internal class BackupImportHolder(
         )
         processJob = scope.launch {
             var encrypted: Boolean? = null
+            var cancelled = false
+            // Fingerprint before reading, so a file swapped during the
+            // check mismatches at confirm time (hunt8 A2).
+            var fingerprint: Pair<Long?, Long?> = null to null
             try {
+                fingerprint = withContext(Dispatchers.IO) {
+                    queryUriFingerprint(context, uri)
+                }
                 encrypted = isEncryptedBackup(context, uri)
                 processCheckpoint()
             } catch (error: CancellationException) {
-                // Cancelled check: stay idle, no callback.
+                cancelled = true
                 encrypted = null
             } finally {
                 endProcess(generation)
             }
+            if (cancelled) onResult(null)
             // The hand-off runs after the guard is released —
             // releasing in a finally AFTER it made every restore fail
             // against its own check. Plain files go straight to the
@@ -1739,8 +2050,15 @@ internal class BackupImportHolder(
             // password on (re)open (hunt7 A3/A13).
             encrypted?.let { isEncrypted ->
                 if (isEncrypted) {
-                    pendingEncryptedCheck =
-                        PendingEncryptedCheck(uri.toString(), replace)
+                    setPendingEncryptedCheck(
+                        PendingEncryptedCheck(
+                            uri = uri.toString(),
+                            replace = replace,
+                            createdAtMs = System.currentTimeMillis(),
+                            sizeBytes = fingerprint.first,
+                            modifiedMs = fingerprint.second,
+                        )
+                    )
                 } else if (replace) {
                     startPreviewBackupTitleCount(context, uri, null)
                 } else {
@@ -1759,21 +2077,21 @@ internal class BackupImportHolder(
     ) {
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
+            // Busy refusal keeps any existing pending confirmation and
+            // its held password (hunt8 A7); only this attempt's
+            // password is wiped, and [onFailure] always runs.
             password?.fill('\u0000')
-            clearPendingReplacePassword()
+            val message = busyMessage()
             pendingProcessNotice = ProcessNotice(
                 kind = ProcessKind.RESTORE_PREVIEW,
                 success = false,
-                message = app.getString(
-                    if (autoBackupRunning.get()) {
-                        R.string.error_auto_backup_in_progress
-                    } else {
-                        R.string.error_import_in_progress
-                    }
-                ),
+                message = message,
             )
+            onFailure(IllegalStateException(message))
             return
         }
+        // A new preview supersedes an older pending confirmation.
+        cancelPendingReplacePreview()
         // Keep a copy for the Replace confirmation (hunt7 A2): the
         // preview consumes [password] itself, and confirming must not
         // need the user to type it again. Wiped on confirm/cancel/
@@ -1783,18 +2101,40 @@ internal class BackupImportHolder(
         val generation = beginProcess(ProcessStatusState.restorePreview())
         processJob = scope.launch {
             var failure: Throwable? = null
+            var cancelled = false
             try {
+                // Fingerprint before reading the count, so a file
+                // swapped during the preview mismatches at confirm
+                // time instead of replacing under the old count (A2).
+                val fingerprint = withContext(Dispatchers.IO) {
+                    queryUriFingerprint(context, uri)
+                }
                 previewBackupTitleCount(context, uri, password, reportProcess = true)
                     .onSuccess { count ->
-                        pendingReplacePreview = uri.toString() to count
+                        setPendingReplacePreview(
+                            PendingReplacePreview(
+                                uri = uri.toString(),
+                                count = count,
+                                createdAtMs = System.currentTimeMillis(),
+                                sizeBytes = fingerprint.first,
+                                modifiedMs = fingerprint.second,
+                            )
+                        )
                     }
                     .onFailure { error -> failure = error }
             } catch (error: CancellationException) {
                 password?.fill('\u0000')
                 clearPendingReplacePassword()
+                cancelled = true
                 failure = null
             } finally {
                 endProcess(generation)
+            }
+            if (cancelled) {
+                // [onFailure] always runs exactly once (hunt8 A7);
+                // CancellationException lets callers tell a user
+                // cancel from a real failure. No notice for a cancel.
+                onFailure(CancellationException("preview cancelled"))
             }
             failure?.let { error ->
                 clearPendingReplacePassword()
@@ -2020,22 +2360,20 @@ internal class BackupImportHolder(
         replace: Boolean,
         password: CharArray? = null,
         // QR migration reports through its own Done/error UI; the
-        // shell notice would duplicate it.
+        // shell notice would duplicate it. Its apply is also the
+        // migration busy state itself (hunt8 A1), so only that one
+        // caller excludes migration from the busy check — automation,
+        // auto-backup and import-apply still refuse it.
         reportNotice: Boolean = true,
+        fromMigration: Boolean = false,
         onResult: (Result<BackupImportResult>) -> Unit = {},
     ) {
         clearStaleProcess()
         if (backupImportInProgress || processStatus != null ||
-            libraryBusyWithOtherWork()
+            libraryBusyWithOtherWork(excludeMigration = fromMigration)
         ) {
             password?.fill('\u0000')
-            val message = app.getString(
-                if (autoBackupRunning.get()) {
-                    R.string.error_auto_backup_in_progress
-                } else {
-                    R.string.error_import_in_progress
-                }
-            )
+            val message = busyMessage()
             if (reportNotice) {
                 pendingProcessNotice = ProcessNotice(
                     kind = ProcessKind.RESTORE,
@@ -2351,7 +2689,17 @@ internal class BackupImportHolder(
                             }
                         }
                         postCommit {
-                            if (replace) applySettingsSnapshot(staged.extrasJson)
+                            if (replace) {
+                                try {
+                                    applySettingsSnapshot(staged.extrasJson)
+                                } finally {
+                                    // Refresh ViewModel caches the
+                                    // snapshot wrote behind their back
+                                    // (automation config, hunt8 A3),
+                                    // even if a later field failed.
+                                    onSettingsRestored()
+                                }
+                            }
                         }
                         restorePostCommitWarning = postCommitFailed
 
@@ -2514,3 +2862,12 @@ internal data class RestoreMergeData(
     val finalItems: List<MediaItem>,
     val historyOutcome: WatchHistoryRules.TrimOutcome,
 )
+
+/**
+ * Outcome of confirming a pending restore hand-off (hunt8 A7):
+ * [Busy] keeps the pending confirmation/prompt (and, in the sheet,
+ * the typed password) for a retry; [Stale] dropped it because it
+ * expired or the file changed; [Accepted] handed it to the
+ * preview/restore.
+ */
+enum class PendingConfirmResult { Accepted, Busy, Stale }

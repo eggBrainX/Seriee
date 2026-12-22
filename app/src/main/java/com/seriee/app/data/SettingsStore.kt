@@ -35,11 +35,18 @@ import kotlinx.coroutines.runBlocking
  *
  * Persists are strictly ordered by edit generation: every flush is
  * stamped under [lock] and handed to a single persist thread, and a
- * snapshot whose generation has already been superseded by a successful
- * newer persist is dropped instead of written. An older `apply()` can
- * therefore never roll back a newer `apply()` or `commit()` on disk,
- * however the calling threads race to enqueue. `commit()` waits for its
- * own persist (behind any earlier queued ones); a `commit()` issued
+ * snapshot superseded by a newer edit — already durable or merely
+ * queued behind it — is dropped instead of written (hunt8 D1: slider
+ * bursts used to queue one whole-file rewrite per tick, so the newest
+ * settings stayed non-durable behind the backlog and a `commit()`
+ * blocked behind all of it). The newest queued snapshot always
+ * persists, and it contains every earlier edit, so coalescing loses
+ * nothing. An older `apply()` can therefore never roll back a newer
+ * `apply()` or `commit()` on disk, however the calling threads race
+ * to enqueue. `commit()` waits until a snapshot covering its edit is
+ * durable: its own, or the newer one that superseded it while queued
+ * (which it persists itself instead of returning early). A `commit()`
+ * issued
  * from the persist thread itself runs inline instead of deadlocking,
  * and if that inline newer write lands while an older write is still in
  * flight, the older write re-persists the latest snapshot afterwards so
@@ -80,18 +87,31 @@ internal class SnapshotSharedPreferences(
     }
 
     /**
-     * Writes [snapshot] unless a newer generation is already durable.
+     * Writes [snapshot] unless a newer generation supersedes it.
      * Runs on the persist thread (or inline on it for a reentrant
      * commit), so writes never overlap except for that reentrant case,
-     * which the rewrite loop at the end repairs.
+     * which the rewrite loop at the end repairs. A superseded `apply()`
+     * ([commit] false) drops out — the newer queued snapshot contains
+     * its edit and persists next — while a superseded `commit()`
+     * upgrades to that newer snapshot and persists it, so it only
+     * returns once its edit is durable.
      */
-    private fun runPersist(generation: Long, snapshot: Map<String, Any?>): Boolean {
+    private fun runPersist(
+        generation: Long,
+        snapshot: Map<String, Any?>,
+        commit: Boolean = false,
+    ): Boolean {
         var gen = generation
         var snap = snapshot
         var force = false
         while (true) {
             synchronized(lock) {
                 if (!force && gen <= highestPersistedGeneration) return true
+                if (!force && gen < latestGeneration) {
+                    if (!commit) return true
+                    gen = latestGeneration
+                    snap = LinkedHashMap<String, Any?>(values)
+                }
             }
             if (!runCatching { persist(snap) }.getOrDefault(false)) return false
             val rewrite = synchronized(lock) {
@@ -211,10 +231,12 @@ internal class SnapshotSharedPreferences(
             // Already on the persist thread (reentrant edit from inside
             // a persist): queueing and waiting would deadlock.
             if (Thread.currentThread() === persistThread) {
-                return runPersist(generation, snapshot)
+                return runPersist(generation, snapshot, commit = true)
             }
             return try {
-                persistExecutor.submit(Callable { runPersist(generation, snapshot) }).get()
+                persistExecutor.submit(
+                    Callable { runPersist(generation, snapshot, commit = true) }
+                ).get()
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 false

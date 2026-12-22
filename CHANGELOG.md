@@ -29,6 +29,32 @@ dialog is generated from the `changelog_*` strings in
   commit point is generation-checked atomically against guard
   ownership changes, so a stale export can never flip another
   process to non-cancellable.
+- **Settings save coalescing; restore/migration/automation guards
+  (hunt round 8, package B)**: rapid settings edits (sliders,
+  colours, UI scale) no longer queue one whole-file DataStore
+  rewrite per tick — a snapshot superseded by a newer queued edit
+  coalesces away, the newest snapshot always persists, and a
+  `commit()` superseded while queued persists the newer snapshot
+  instead of blocking behind the backlog or returning before its
+  edit is durable. A pending Replace confirmation and the
+  encrypted-backup password prompt now expire after 30 minutes
+  (held password wiped) and revalidate the picked document's
+  size/mtime fingerprint at confirm time, so a file swapped after
+  the preview/check is refused with a re-pick notice instead of
+  being restored under the old count/prompt. Holder processes
+  (restore, preview, check, backup/catalog export, import apply,
+  auto-backup) refuse to start against a QR-migration
+  transfer/apply or an automation pass, and the pending dialogs
+  disable Confirm with a busy hint meanwhile; a busy refusal keeps
+  the pending confirmation/prompt and typed password for a retry
+  instead of consuming them, and the check/preview callbacks now
+  fire exactly once on busy and cancel too. A Replace restore's
+  carried automation master/rules refresh the ViewModel cache
+  immediately (acted records are kept explicitly, fingerprint-gated
+  as before) instead of reverting on the next toggle/pass, and
+  automation runs, previews and toggles refuse while a restore or
+  migration owns the library.
+
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and
   its jobs moved from the dialog composition into the ViewModel, so

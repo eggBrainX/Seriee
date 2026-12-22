@@ -149,6 +149,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commitItems = { commit(it) },
         onRestored = { finalItems, restoredHistory -> applyRestoredLibrary(finalItems, restoredHistory) },
         clearHistory = { clearHistory() },
+        // Read at call time: both states are declared below this
+        // holder, but no holder process can start during construction.
+        migrationBusyProvider = { migrationBusy },
+        automationBusyProvider = { automationBusy != null },
+        // A Replace restore writes the carried automation master/rules
+        // straight to the repository (hunt8 A3); reload the cache or
+        // the UI/next pass keeps — and writes back — the pre-restore
+        // config until process restart.
+        onSettingsRestored = {
+            _automationConfig.value = repo.loadAutomationConfig()
+        },
     )
     private val progressHolder = ProgressHolder(
         repo = repo,
@@ -377,12 +388,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val automationBusy: AutomationBusyKind? get() = _automationBusy.value
 
     fun setAutomationMasterEnabled(enabled: Boolean) {
+        // A toggle during a restore/migration would be overwritten by
+        // the carried settings snapshot (or overwrite it from the
+        // pre-restore cache): refuse it; the switch snaps back and
+        // the dialog disables the controls meanwhile (hunt8 A3/A11).
+        if (guardedProcessRunning || migrationBusy) return
         val updated = automationConfig.copy(masterEnabled = enabled)
         _automationConfig.value = updated
         repo.saveAutomationConfig(updated)
     }
 
     fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
+        if (guardedProcessRunning || migrationBusy) return
         val current = automationConfig
         val rules = if (enabled) current.enabledRules + rule
         else current.enabledRules - rule
@@ -409,6 +426,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun previewAutomation(onResult: (List<AutomationAction>) -> Unit) {
         if (_automationBusy.value != null) return
+        // Never compute against a library mid-restore/migration
+        // (hunt8 A11); the holder likewise refuses restore work
+        // while a pass is busy, so the two cannot overlap.
+        if (guardedProcessRunning || migrationBusy) {
+            onResult(emptyList())
+            return
+        }
         _automationBusy.value = AutomationBusyKind.Preview
         viewModelScope.launch {
             try {
@@ -455,6 +479,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun runAutomationNow(onDone: (Int) -> Unit = {}) {
         if (_automationBusy.value != null) return
+        if (guardedProcessRunning || migrationBusy) {
+            onDone(0)
+            return
+        }
         _automationBusy.value = AutomationBusyKind.Run
         viewModelScope.launch {
             try {
@@ -526,7 +554,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 repeat(AUTOMATION_ACTED_RETRY_ATTEMPTS) {
                     delay(AUTOMATION_ACTED_RETRY_DELAY_MS)
                     if (withContext(Dispatchers.IO) { repo.flushPendingItems() }) {
-                        if (automationActedStillApplies(items, changed) &&
+                        if (!guardedProcessRunning && !migrationBusy &&
+                            automationActedStillApplies(items, changed) &&
                             automationConfig == currentConfig
                         ) {
                             _automationConfig.value = pendingConfig
@@ -828,18 +857,28 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val processStatus: com.seriee.app.data.ProcessStatusState?
         get() = backupHolder.processStatus
 
-    val pendingReplacePreview: Pair<String, Int>?
+    val pendingReplacePreview: com.seriee.app.data.PendingReplacePreview?
         get() = backupHolder.pendingReplacePreview
 
-    fun consumePendingReplacePreview(): Pair<String, Int>? =
-        backupHolder.consumePendingReplacePreview()
+    /**
+     * Confirms the pending Replace preview in the holder (hunt8
+     * A1/A2/A7): busy keeps it for a retry, expired/changed drops it.
+     */
+    fun confirmPendingReplacePreview(context: Context) =
+        backupHolder.confirmPendingReplacePreview(context)
+
+    fun cancelPendingReplacePreview() =
+        backupHolder.cancelPendingReplacePreview()
 
     /** Encrypted-check result waiting for the sheet's password prompt. */
     val pendingEncryptedCheck: com.seriee.app.data.PendingEncryptedCheck?
         get() = backupHolder.pendingEncryptedCheck
 
-    fun consumePendingEncryptedCheck() =
-        backupHolder.consumePendingEncryptedCheck()
+    fun confirmPendingEncryptedCheck(context: Context, password: CharArray) =
+        backupHolder.confirmPendingEncryptedCheck(context, password)
+
+    fun cancelPendingEncryptedCheck() =
+        backupHolder.cancelPendingEncryptedCheck()
 
     /** Terminal process result waiting to be shown while unlocked. */
     val pendingProcessNotice: com.seriee.app.data.ProcessNotice?
@@ -847,12 +886,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumePendingProcessNotice() =
         backupHolder.consumePendingProcessNotice()
-
-    fun consumePendingReplacePassword(): CharArray? =
-        backupHolder.consumePendingReplacePassword()
-
-    fun clearPendingReplacePassword() =
-        backupHolder.clearPendingReplacePassword()
 
     fun cancelProcess(): Boolean = backupHolder.cancelProcess()
 
@@ -2317,9 +2350,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         replace: Boolean,
         password: CharArray? = null,
         reportNotice: Boolean = true,
+        fromMigration: Boolean = false,
         onResult: (Result<BackupImportResult>) -> Unit = {},
     ) = backupHolder.importBackup(
-        context, uri, replace, password, reportNotice, onResult,
+        context = context,
+        uri = uri,
+        replace = replace,
+        password = password,
+        reportNotice = reportNotice,
+        fromMigration = fromMigration,
+        onResult = onResult,
     )
 
     fun startBackupExport(
@@ -2334,7 +2374,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         context: Context,
         uri: Uri,
         replace: Boolean,
-        onResult: (Boolean) -> Unit = {},
+        onResult: (Boolean?) -> Unit = {},
     ) = backupHolder.startEncryptedCheck(context, uri, replace, onResult)
 
     fun startPreviewBackupTitleCount(
