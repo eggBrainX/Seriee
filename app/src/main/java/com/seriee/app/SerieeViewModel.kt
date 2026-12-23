@@ -70,7 +70,11 @@ import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.normalizeSeasons
 import com.seriee.app.data.episodeKey
+import com.seriee.app.data.ComingSoonRefetcher
 import com.seriee.app.data.MetadataRepository
+import com.seriee.app.data.ReleaseSchedules
+import com.seriee.app.data.ScheduleFetch
+import com.seriee.app.data.ScheduleRefetchState
 import com.seriee.app.feature.discover.DiscoverStateHolder
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.PosterStore
@@ -713,6 +717,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setSettingsTilesEnabled(value: Boolean) =
         settings.setSettingsTilesEnabled(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
+    val comingSoonPeriodicCheck: Boolean get() = settings.comingSoonPeriodicCheck
+    fun setComingSoonPeriodicCheck(value: Boolean) {
+        settings.setComingSoonPeriodicCheck(value)
+        if (value) maybePeriodicScheduleCheck()
+    }
     val language: AppLanguage get() = settings.language
     val posterLanguage: com.seriee.app.data.PosterLanguage get() = settings.posterLanguage
     fun setPosterLanguage(value: com.seriee.app.data.PosterLanguage) = settings.setPosterLanguage(value)
@@ -1569,6 +1578,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             UnmeteredNetwork.unmetered.collect { nowUnmetered ->
                 if (nowUnmetered && !wasUnmetered && isLoaded && settings.dataSaver) {
                     startAiringRefresh()
+                    maybePeriodicScheduleCheck()
                     checkForUpdates(app, manual = false)
                     discoverHolder.loadDiscover(force = false)
                 }
@@ -1674,6 +1684,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAiringRefresh()
+        maybePeriodicScheduleCheck()
         // Automation rules (#426) run once per cold start AFTER the
         // airing refresh settles (chained in startAiringRefresh): rules
         // read airing fields, and firing them on the pre-refresh snapshot
@@ -1790,6 +1801,192 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 runAutomationOnceAfterRefresh()
             }
         }
+    }
+
+    // ---- Coming Soon schedule refetch (TBA / month-year) ----
+
+    private val _scheduleRefetchState = mutableStateOf(ScheduleRefetchState())
+    val scheduleRefetchState: ScheduleRefetchState get() = _scheduleRefetchState.value
+    private var scheduleRefetchJob: Job? = null
+
+    /** TBA/month-year Coming Soon titles a batch refetch would check. */
+    fun scheduleRefetchCandidates(): List<MediaItem> =
+        ReleaseSchedules.comingSoon(items).filter { ReleaseSchedules.needsRefetch(it) }
+
+    /**
+     * Manual batch refetch of every TBA/month-year Coming Soon title.
+     * Explicit user action, so Data Saver does not block it (same
+     * policy as metadata search); progress and per-title results land
+     * in [scheduleRefetchState].
+     */
+    fun refetchComingSoonSchedules() {
+        if (_scheduleRefetchState.value.running) return
+        val candidates = scheduleRefetchCandidates()
+        if (candidates.isEmpty()) {
+            _scheduleRefetchState.value = ScheduleRefetchState()
+            return
+        }
+        runScheduleRefetch(candidates)
+    }
+
+    /**
+     * Optional periodic re-check (Settings toggle, off by default):
+     * runs on app open / unmetered regain for titles not checked in
+     * [ReleaseSchedules.PERIODIC_INTERVAL_MS], and respects Data
+     * Saver exactly like the airing refresh.
+     */
+    private fun maybePeriodicScheduleCheck() {
+        if (!settings.comingSoonPeriodicCheck) return
+        if (_scheduleRefetchState.value.running) return
+        if (!DataSaverPolicy.backgroundRefreshAllowed(
+                settings.dataSaver,
+                UnmeteredNetwork.unmetered.value
+            )
+        ) return
+        val now = System.currentTimeMillis()
+        val due = scheduleRefetchCandidates()
+            .filter { ReleaseSchedules.periodicDue(it, now) }
+        if (due.isEmpty()) return
+        runScheduleRefetch(due)
+    }
+
+    fun cancelScheduleRefetch() {
+        scheduleRefetchJob?.cancel()
+        scheduleRefetchJob = null
+        _scheduleRefetchState.value =
+            _scheduleRefetchState.value.copy(running = false)
+    }
+
+    /** Applies a manual-schedule proposal the user confirmed. */
+    fun confirmScheduleProposal(itemId: String) {
+        val proposed = _scheduleRefetchState.value.pendingConfirmations[itemId]
+            ?: return
+        val item = items.firstOrNull { it.id == itemId } ?: return
+        val applied = ReleaseSchedules.applyFetched(
+            item, proposed, System.currentTimeMillis(), manualConfirmed = true
+        )
+        commit(items.map { if (it.id == itemId) applied.item else it })
+        val app = getApplication<Application>()
+        if (applied.item.reminderEnabled) {
+            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, applied.item)
+            com.seriee.app.reminder.ReminderScheduler.notifyScheduleFound(app, applied.item)
+        } else {
+            com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, itemId)
+        }
+        _scheduleRefetchState.value = _scheduleRefetchState.value.copy(
+            pendingConfirmations =
+                _scheduleRefetchState.value.pendingConfirmations - itemId,
+            entries = _scheduleRefetchState.value.entries.map { entry ->
+                if (entry.itemId == itemId) {
+                    entry.copy(
+                        kind = com.seriee.app.data.ScheduleRefetchKind.Updated,
+                        schedule = ReleaseSchedules.of(applied.item),
+                    )
+                } else {
+                    entry
+                }
+            },
+        )
+    }
+
+    /** Keeps the manual schedule; the proposal is dropped. */
+    fun dismissScheduleProposal(itemId: String) {
+        _scheduleRefetchState.value = _scheduleRefetchState.value.copy(
+            pendingConfirmations =
+                _scheduleRefetchState.value.pendingConfirmations - itemId
+        )
+    }
+
+    fun clearScheduleRefetchResults() {
+        if (_scheduleRefetchState.value.running) return
+        _scheduleRefetchState.value = ScheduleRefetchState(
+            pendingConfirmations = _scheduleRefetchState.value.pendingConfirmations
+        )
+    }
+
+    private fun runScheduleRefetch(candidates: List<MediaItem>) {
+        _scheduleRefetchState.value = ScheduleRefetchState(
+            running = true,
+            total = candidates.size,
+            pendingConfirmations = _scheduleRefetchState.value.pendingConfirmations,
+        )
+        val refetcher = ComingSoonRefetcher(fetch = { item -> fetchScheduleFor(item) })
+        scheduleRefetchJob = viewModelScope.launch {
+            try {
+                val outcome = refetcher.refetch(
+                    candidates = candidates,
+                    currentItems = { items },
+                    onProgress = { done, total, entries ->
+                        _scheduleRefetchState.value =
+                            _scheduleRefetchState.value.copy(
+                                running = true, done = done, total = total,
+                                entries = entries,
+                            )
+                    },
+                )
+                if (outcome.items != items) commit(outcome.items)
+                val app = getApplication<Application>()
+                // Newly exact dates: install the reminder and notify.
+                outcome.newlyDated.forEach { dated ->
+                    val current = items.firstOrNull { it.id == dated.id } ?: dated
+                    if (current.reminderEnabled) {
+                        com.seriee.app.reminder.ReminderScheduler
+                            .scheduleReminder(app, current)
+                    }
+                    com.seriee.app.reminder.ReminderScheduler
+                        .notifyScheduleFound(app, current)
+                }
+                _scheduleRefetchState.value = ScheduleRefetchState(
+                    running = false,
+                    done = candidates.size,
+                    total = candidates.size,
+                    entries = outcome.entries,
+                    pendingConfirmations =
+                        _scheduleRefetchState.value.pendingConfirmations +
+                            outcome.pendingConfirmations,
+                )
+            } catch (e: CancellationException) {
+                _scheduleRefetchState.value =
+                    _scheduleRefetchState.value.copy(running = false)
+                throw e
+            }
+        }
+    }
+
+    /**
+     * One title's schedule from its linked source; unlinked titles
+     * fall back to an exact-title metadata search (AniList/TVMaze/
+     * TMDB/OMDb as configured) so a hand-added TBA title can still be
+     * dated. A search hit must match the title (or an alt title) and
+     * type exactly — a fuzzy match must never date the wrong title.
+     * MyDramaList-linked titles have no fetch source and answer
+     * [ScheduleFetch.NoSource].
+     */
+    private suspend fun fetchScheduleFor(item: MediaItem): ScheduleFetch {
+        if (item.source.isNotBlank() && item.sourceId.isNotBlank()) {
+            val linked = metadataRepo.fetchReleaseSchedule(
+                item, tmdbKey = settings.tmdbKey, omdbKey = settings.omdbKey
+            )
+            if (linked !is ScheduleFetch.NoSource) return linked
+            // MyDramaList (import-only) or a missing TMDB/OMDb key:
+            // fall through to the exact-title search below.
+        }
+        val results = metadataRepo.search(
+            item.title, tmdbKey = settings.tmdbKey, omdbKey = settings.omdbKey
+        ).getOrNull() ?: return ScheduleFetch.Failed
+        fun normalize(value: String) =
+            value.trim().replace(Regex("\\s+"), " ").lowercase()
+        val names = (listOf(item.title) + item.altTitles).map { normalize(it) }.toSet()
+        val match = results.firstOrNull { result ->
+            result.type == item.type &&
+                (normalize(result.title) in names ||
+                    result.altTitles.any { normalize(it) in names }) &&
+                (ReleaseSchedules.releaseYear(item) == null ||
+                    result.releaseSchedule().year == null ||
+                    result.releaseSchedule().year == ReleaseSchedules.releaseYear(item) ||
+                    result.year.toIntOrNull() == ReleaseSchedules.releaseYear(item))
+        } ?: return ScheduleFetch.NoSource
+        return ScheduleFetch.Found(match.releaseSchedule(), match.source)
     }
 
     fun incrementEpisode(id: String) = progressHolder.incrementEpisode(id)

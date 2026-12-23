@@ -387,7 +387,28 @@ data class MediaItem(
     /** Manual weekly schedule override: minute of day 0..1439. */
     val scheduleOverrideMinute: Int? = null,
     /** Hide unaired-episode details until they air. */
-    val spoilerGuardUnaired: Boolean = true
+    val spoilerGuardUnaired: Boolean = true,
+    /**
+     * How precisely the release moment is known. Only
+     * [SchedulePrecision.Exact] carries [releaseDate]; month-year and
+     * TBA titles store no timestamp at all, so calendar, reminder and
+     * countdown surfaces can never invent a fake day for them.
+     * Defaults to Exact so pre-feature rows keep their meaning (a
+     * Coming Soon row without a date reads as TBA — see
+     * [ReleaseSchedules.of]).
+     */
+    val schedulePrecision: SchedulePrecision = SchedulePrecision.Exact,
+    /** Release year for month-year/TBA schedules; null when unknown. */
+    val releaseYear: Int? = null,
+    /** Release month 1..12 for month-year schedules; null otherwise. */
+    val releaseMonth: Int? = null,
+    /**
+     * The user set this schedule by hand. Batch/periodic refetch must
+     * never overwrite a manual schedule without confirmation.
+     */
+    val scheduleManual: Boolean = false,
+    /** When a schedule refetch last checked this title; 0 = never. */
+    val scheduleCheckedAt: Long = 0L
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

@@ -24,7 +24,10 @@ import java.util.concurrent.ConcurrentHashMap
 /** The single future timestamp an item's alarm should use, if any. */
 internal fun reminderTarget(item: MediaItem, now: Long): Long? {
     if (item.status == WatchStatus.ComingSoon) {
-        val release = item.releaseDate?.takeIf { it > now } ?: return null
+        // Only an exact schedule has an instant to remind at;
+        // month-year/TBA never arm an alarm.
+        val release = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+            ?.takeIf { it > now } ?: return null
         val moment = com.seriee.app.data.OngoingSeasonRules.reminderMoment(
             item.reminderTiming, release, java.time.ZoneId.systemDefault()
         )
@@ -34,7 +37,8 @@ internal fun reminderTarget(item: MediaItem, now: Long): Long? {
     // season (a past premiere date never wins), shifted by timing.
     return com.seriee.app.data.OngoingSeasonRules.reminderTarget(
         item, now, java.time.ZoneId.systemDefault()
-    ) ?: item.releaseDate?.takeIf { it > now }
+    ) ?: com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        ?.takeIf { it > now }
 }
 
 object ReminderScheduler {
@@ -426,6 +430,53 @@ object ReminderScheduler {
         }
         return SimpleDateFormat(pattern, locale).also { map[pattern] = Triple(locale, zoneId, it) }
     }
+
+    /**
+     * Schedule label at its real precision: exact date, "Mar 2027"
+     * for month-year, "2027 • TBA" / "TBA" when no day is known.
+     * Month-year formats a month name only — no day is invented.
+     */
+    fun formatSchedule(
+        context: Context,
+        schedule: com.seriee.app.data.ReleaseSchedule,
+    ): String = when (schedule.precision) {
+        com.seriee.app.data.SchedulePrecision.Exact ->
+            if (schedule.releaseDate != null) {
+                formatReleaseDate(context, schedule.releaseDate)
+            } else {
+                context.getString(R.string.schedule_tba_label)
+            }
+        com.seriee.app.data.SchedulePrecision.MonthYear -> {
+            val cal = java.util.Calendar.getInstance()
+            cal.clear()
+            cal.set(java.util.Calendar.YEAR, schedule.year ?: 0)
+            cal.set(java.util.Calendar.MONTH, (schedule.month ?: 1) - 1)
+            formatter("MMM yyyy").format(cal.time)
+        }
+        com.seriee.app.data.SchedulePrecision.Tba ->
+            schedule.year?.let {
+                context.getString(R.string.schedule_tba_year_label, it)
+            } ?: context.getString(R.string.schedule_tba_label)
+    }
+
+    fun formatScheduleLabel(context: Context, item: MediaItem): String =
+        formatSchedule(context, com.seriee.app.data.ReleaseSchedules.of(item))
+
+    /**
+     * "Release date found" notification after a refetch installs an
+     * exact date (and its reminder). Reuses the reminder channel,
+     * tap intent and app-lock redaction.
+     */
+    fun notifyScheduleFound(context: Context, item: MediaItem): Boolean =
+        sendImmediateNotification(
+            context,
+            item.title,
+            context.getString(
+                R.string.schedule_found_notification,
+                formatScheduleLabel(context, item),
+            ),
+            item.id,
+        )
 
     fun formatReleaseDate(context: Context, ts: Long?): String {
         if (ts == null || ts <= 0) return context.getString(R.string.date_not_set)

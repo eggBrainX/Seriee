@@ -189,7 +189,16 @@ fun CalendarScreen(
     padding: PaddingValues,
     onOpen: (MediaItem) -> Unit,
     onAdd: () -> Unit = {},
-    onDiscover: () -> Unit = {}
+    onDiscover: () -> Unit = {},
+    scheduleRefetchState: com.seriee.app.data.ScheduleRefetchState =
+        com.seriee.app.data.ScheduleRefetchState(),
+    comingSoonPeriodicCheck: Boolean = false,
+    onToggleComingSoonPeriodic: (Boolean) -> Unit = {},
+    onRefetchComingSoon: () -> Unit = {},
+    onCancelScheduleRefetch: () -> Unit = {},
+    onConfirmScheduleProposal: (String) -> Unit = {},
+    onDismissScheduleProposal: (String) -> Unit = {},
+    onClearScheduleRefetchResults: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val calendarLoadingText = stringResource(R.string.calendar_loading)
@@ -272,10 +281,13 @@ fun CalendarScreen(
     // Fixed items before the day sections: header, controls, loading
     // row (while grouping), hero, week strip (agenda) — the jump
     // index must match the layout below, loading row included.
+    val comingSoonItems = remember(list) {
+        com.seriee.app.data.ReleaseSchedules.comingSoon(list)
+    }
     val fixedItems = calendarFixedItemCount(
         hasHero = nextEntry != null,
         loading = calendarPending
-    )
+    ) + if (comingSoonItems.isNotEmpty()) 1 else 0
     fun jumpToDate(date: LocalDate) {
         selectedDateText = date.toString()
         selectionAnchorText = today.toString()
@@ -353,6 +365,22 @@ fun CalendarScreen(
                         selected = filter == CalendarFilter.PremiereFinale
                     ) { filterName = CalendarFilter.PremiereFinale.name }
                 }
+            }
+        }
+        if (comingSoonItems.isNotEmpty()) {
+            item(key = "coming-soon") {
+                ComingSoonSection(
+                    items = comingSoonItems,
+                    refetchState = scheduleRefetchState,
+                    periodicCheck = comingSoonPeriodicCheck,
+                    onTogglePeriodic = onToggleComingSoonPeriodic,
+                    onRefetch = onRefetchComingSoon,
+                    onCancelRefetch = onCancelScheduleRefetch,
+                    onConfirmProposal = onConfirmScheduleProposal,
+                    onDismissProposal = onDismissScheduleProposal,
+                    onClearResults = onClearScheduleRefetchResults,
+                    onOpen = onOpen
+                )
             }
         }
         if (calendarPending) {

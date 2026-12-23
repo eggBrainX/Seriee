@@ -6,6 +6,28 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Coming Soon TBA + batch date refetch**: Coming Soon titles now
+  carry a schedule precision — exact date, month-and-year, or TBA
+  (optionally with a known year). Month-year/TBA titles store no
+  timestamp at all, so Calendar, .ics export, countdowns, widgets,
+  and reminders never invent a fake day for them; they show their
+  month/TBA label instead. The add/edit form gains a precision
+  selector (exact date picker / month-year picker / TBA), and the
+  Calendar tab gains a Coming Soon list with **Refetch dates**: it
+  re-checks every TBA/month title against its linked source
+  (AniList `startDate`, TMDB, TVMaze, OMDb as available;
+  MyDramaList has no fetch API and reports no-source, with an
+  exact-title search fallback) showing `x/N` progress and a result
+  per title. A newly found exact date installs the reminder and
+  posts a notification; a date set manually is never overwritten
+  without confirmation. An optional daily auto-check (Settings →
+  Automation, off by default) re-checks stale titles on app open
+  and respects Data Saver. Backups stay compatible both ways: old
+  backups read a dateless Coming Soon title as TBA, and new
+  month-year/TBA rows write no timestamp for older builds.
+
 ### Fixed
 
 - **Progress header duplication and filter placement**: streak and

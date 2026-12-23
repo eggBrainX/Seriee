@@ -90,7 +90,6 @@ internal fun filterLibraryItems(
     val ratingNarrowed = ratingLo > 0f || ratingHi < 5f
     val needLowerTitles = needle.isNotEmpty() || sortBy == LibrarySort.TITLE
     val lowerTitles = if (needLowerTitles) HashMap<String, String>(list.size) else null
-    val yearByTimestamp = if (yearFilterActive) HashMap<Long, Int>() else null
 
     val matched = ArrayList<MediaItem>(list.size)
     for (item in list) {
@@ -109,8 +108,9 @@ internal fun filterLibraryItems(
         if (ratingNarrowed && item.rating == 0) continue
         if (item.rating.coerceIn(0, 5).toFloat() !in ratingLo..ratingHi) continue
         if (yearFilterActive) {
-            val ts = item.releaseDate ?: continue
-            val yr = yearByTimestamp!!.getOrPut(ts) { releaseYearOf(ts) }.toFloat()
+            // Month-year/TBA titles filter by their known year too.
+            val yr = (com.seriee.app.data.ReleaseSchedules.releaseYear(item)
+                ?: continue).toFloat()
             val lo = if (yearMin == 0f) yr else yearMin
             val hi = if (yearMax == 0f) yr else yearMax
             if (yr !in lo..hi) continue

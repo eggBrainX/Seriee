@@ -2348,6 +2348,14 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }
 
+    /** Periodic Coming Soon schedule re-check (opt-in, off by default). */
+    fun loadComingSoonPeriodicCheck(): Boolean =
+        prefs.safeGetBoolean(KEY_COMING_SOON_PERIODIC, false)
+
+    fun saveComingSoonPeriodicCheck(value: Boolean) {
+        prefs.edit().putBoolean(KEY_COMING_SOON_PERIODIC, value).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.safeGetBoolean(KEY_AUTO_BACKUP_ENABLED, false)
 
@@ -2699,7 +2707,16 @@ class SerieeRepository(context: Context) {
         put("streamUrl", m.streamUrl)
         put("videoPath", m.videoPath)
         put("videoUri", m.videoUri)
-        put("releaseDate", m.releaseDate ?: -1L)
+        // Normalized on write: month-year/TBA rows persist no
+        // timestamp, so an older build reading this backup sees "no
+        // date" instead of a fake 1st-of-month release.
+        val schedule = ReleaseSchedules.of(m)
+        put("releaseDate", schedule.releaseDate ?: -1L)
+        put("schedulePrecision", schedule.precision.name)
+        put("releaseYear", schedule.year ?: -1)
+        put("releaseMonth", schedule.month ?: -1)
+        put("scheduleManual", m.scheduleManual)
+        put("scheduleCheckedAt", m.scheduleCheckedAt)
         put("reminderEnabled", m.reminderEnabled)
         val tagsArr = JSONArray()
         m.tags.forEach { tagsArr.put(it) }
@@ -2935,11 +2952,39 @@ class SerieeRepository(context: Context) {
             // Invariant (issue #370): flat watched never exceeds flat total.
             .coerceAtMost(safeTotalEp)
 
+        // Release-schedule precision. Old backups carry none of these
+        // keys: a stored date is exact, a Coming Soon title without
+        // one is TBA. New backups are normalized so month-year/TBA
+        // never resurrect a timestamp a crafted file planted.
+        val parsedStatus = runCatching { WatchStatus.valueOf(o.optString("status")) }
+            .getOrDefault(WatchStatus.Watching)
+        val parsedReleaseDate = saneTimestamp(rel, now, BackupDataCaps.MAX_FUTURE_DATE_MS)
+        val parsedPrecision = SchedulePrecision.fromNameOrNull(o.optString("schedulePrecision"))
+        val parsedSchedule = when (parsedPrecision) {
+            SchedulePrecision.MonthYear -> ReleaseSchedule.monthYear(
+                o.optInt("releaseYear", -1).takeIf { it.isValidScheduleYear() },
+                o.optInt("releaseMonth", -1).takeIf { it in 1..12 },
+            )
+            SchedulePrecision.Tba -> ReleaseSchedule.tba(
+                o.optInt("releaseYear", -1).takeIf { it.isValidScheduleYear() }
+            )
+            SchedulePrecision.Exact -> ReleaseSchedule.exact(parsedReleaseDate)
+            null -> if (parsedReleaseDate != null) {
+                ReleaseSchedule.exact(parsedReleaseDate)
+            } else if (parsedStatus == WatchStatus.ComingSoon) {
+                ReleaseSchedule.tba(
+                    o.optInt("releaseYear", -1).takeIf { it.isValidScheduleYear() }
+                )
+            } else {
+                ReleaseSchedule.exact(null)
+            }
+        }
+
         return MediaItem(
             id = safeId,
             title = o.optString("title").take(BackupDataCaps.MAX_TITLE_CHARS),
             type = runCatching { MediaType.valueOf(o.optString("type")) }.getOrDefault(MediaType.Series),
-            status = runCatching { WatchStatus.valueOf(o.optString("status")) }.getOrDefault(WatchStatus.Watching),
+            status = parsedStatus,
             poster = o.optString("poster").take(BackupDataCaps.MAX_URL_CHARS),
             season = o.optInt("season", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
             currentEp = safeCurrentEp,
@@ -2950,8 +2995,20 @@ class SerieeRepository(context: Context) {
             videoUri = sanitizeVideoUriString(
                 o.optString("videoUri").take(BackupDataCaps.MAX_URL_CHARS)
             ).orEmpty(),
-            releaseDate = saneTimestamp(rel, now, BackupDataCaps.MAX_FUTURE_DATE_MS),
-            reminderEnabled = o.optBoolean("reminderEnabled", false),
+            releaseDate = parsedSchedule.releaseDate,
+            schedulePrecision = parsedSchedule.precision,
+            releaseYear = parsedSchedule.year,
+            releaseMonth = parsedSchedule.month,
+            scheduleManual = o.optBoolean("scheduleManual", false),
+            scheduleCheckedAt = saneTimestamp(
+                o.optLong("scheduleCheckedAt", 0L), now,
+                WatchHistoryRules.MAX_FUTURE_SKEW_MS
+            ) ?: 0L,
+            // No instant to remind at for month-year/TBA (an ongoing
+            // title's episode reminder is the exception).
+            reminderEnabled = o.optBoolean("reminderEnabled", false) &&
+                (parsedSchedule.precision == SchedulePrecision.Exact ||
+                    o.optBoolean("airingStarted", false)),
             tags = parsedTags,
             rating = parsedRating,
             // Missing/invalid updatedAt must not read as "just edited":
@@ -3467,6 +3524,7 @@ class SerieeRepository(context: Context) {
         const val KEY_HIDE_TABS_WHILE_SCROLLING = "seriee_hide_tabs_while_scrolling"
         const val KEY_SETTINGS_TILES = "seriee_settings_tiles"
         const val KEY_DATA_SAVER = "seriee_data_saver"
+        const val KEY_COMING_SOON_PERIODIC = "seriee_coming_soon_periodic_check"
         const val KEY_CHART_GRID_COLUMNS = "seriee_chart_grid_columns"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"

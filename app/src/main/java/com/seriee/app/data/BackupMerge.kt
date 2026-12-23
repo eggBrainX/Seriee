@@ -248,7 +248,13 @@ internal fun stampDeletedFields(
     cleared(DeletedField.SHARE_COMMENT, previous.shareComment.isNotBlank(), current.shareComment.isNotBlank())
     cleared(DeletedField.VIDEO_PATH, previous.videoPath.isNotBlank(), current.videoPath.isNotBlank())
     cleared(DeletedField.VIDEO_URI, previous.videoUri.isNotBlank(), current.videoUri.isNotBlank())
-    cleared(DeletedField.RELEASE_DATE, previous.releaseDate != null, current.releaseDate != null)
+    // The whole schedule (precision + date/month) is one field: clearing
+    // an exact date to TBA, or a month to nothing, is the deletion.
+    cleared(
+        DeletedField.RELEASE_DATE,
+        ReleaseSchedules.of(previous).rank > 0,
+        ReleaseSchedules.of(current).rank > 0
+    )
     // Boolean opt-ins: switching one off is a deletion of the "on"
     // state, so an older backup cannot switch it back on.
     cleared(DeletedField.PINNED, previous.pinned, current.pinned)
@@ -323,7 +329,7 @@ private fun presentDeletedFieldKeys(item: MediaItem): Set<String> {
     if (item.shareComment.isNotBlank()) keys += DeletedField.SHARE_COMMENT
     if (item.videoPath.isNotBlank()) keys += DeletedField.VIDEO_PATH
     if (item.videoUri.isNotBlank()) keys += DeletedField.VIDEO_URI
-    if (item.releaseDate != null) keys += DeletedField.RELEASE_DATE
+    if (ReleaseSchedules.of(item).rank > 0) keys += DeletedField.RELEASE_DATE
     if (item.pinned) keys += DeletedField.PINNED
     if (item.reminderEnabled) keys += DeletedField.REMINDER
     if (item.notificationsMuted) keys += DeletedField.NOTIFICATIONS_MUTED
@@ -516,6 +522,29 @@ internal fun mergeBackupItem(
         newer.status
     }
 
+    // Release schedule merges as one unit (precision + date/month +
+    // manual flag): mixing a newer TBA precision with an older exact
+    // date would resurrect a date the newer side deliberately
+    // dropped, and mixing the manual flag across sides could strip
+    // its overwrite protection. An empty newer schedule (what an old
+    // or sparse backup parses to) falls back to the older one unless
+    // tombstoned, mirroring nullableScalar.
+    val newerSchedule = ReleaseSchedules.of(newer)
+    val olderSchedule = ReleaseSchedules.of(older)
+    val scheduleSide: MediaItem = when {
+        newerSchedule.rank > 0 -> newer
+        olderSchedule.rank == 0 -> newer
+        tombstoned(newer, DeletedField.RELEASE_DATE) -> {
+            counter.deletionsKept++
+            newer
+        }
+        else -> {
+            if (newerAt > olderAt) counter.ambiguousKept++
+            older
+        }
+    }
+    val mergedSchedule = ReleaseSchedules.of(scheduleSide)
+
     val merged = newer.copy(
         // A blank title is never a deliberate edit; keep the real one.
         title = newer.title.ifBlank { older.title },
@@ -528,8 +557,20 @@ internal fun mergeBackupItem(
         streamUrl = scalar(DeletedField.STREAM_URL, newer.streamUrl, older.streamUrl),
         videoPath = scalar(DeletedField.VIDEO_PATH, newer.videoPath, older.videoPath),
         videoUri = scalar(DeletedField.VIDEO_URI, newer.videoUri, older.videoUri),
-        releaseDate = nullableScalar(
-            DeletedField.RELEASE_DATE, newer.releaseDate, older.releaseDate
+        releaseDate = mergedSchedule.releaseDate,
+        schedulePrecision = mergedSchedule.precision,
+        releaseYear = mergedSchedule.year,
+        releaseMonth = mergedSchedule.month,
+        // Manual protection follows the side that provided the
+        // schedule; identical schedules keep it if either side had it.
+        scheduleManual = if (newerSchedule == olderSchedule) {
+            local.scheduleManual || imported.scheduleManual
+        } else {
+            scheduleSide.scheduleManual
+        },
+        scheduleCheckedAt = maxOf(
+            local.scheduleCheckedAt.coerceIn(0L, now),
+            imported.scheduleCheckedAt.coerceIn(0L, now)
         ),
         reminderEnabled = optIn(
             DeletedField.REMINDER, newer.reminderEnabled, older.reminderEnabled

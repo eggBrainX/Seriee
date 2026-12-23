@@ -135,7 +135,12 @@ private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
     TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 
 private fun releaseYear(item: MediaItem): String =
-    item.releaseDate?.takeIf { it > 0 }?.let {
+    com.seriee.app.data.ReleaseSchedules.of(item).year?.toString()
+        ?: releaseYearFromExactDate(item)
+
+private fun releaseYearFromExactDate(item: MediaItem): String =
+    com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        ?.takeIf { it > 0 }?.let {
         runCatching {
             Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).year
                 .takeIf { year -> year in 1..9999 }?.toString() ?: ""

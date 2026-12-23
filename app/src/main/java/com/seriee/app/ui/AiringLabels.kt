@@ -49,7 +49,9 @@ internal fun airingSuffix(context: Context, item: MediaItem, now: Long): String?
 
 /** The schedule card owns the date now, so it shows whenever one is relevant. */
 fun showScheduleCard(item: MediaItem): Boolean =
-    item.status == WatchStatus.ComingSoon || item.releaseDate != null || AiringRules.isOngoing(item)
+    item.status == WatchStatus.ComingSoon ||
+        com.seriee.app.data.ReleaseSchedules.of(item).rank > 0 ||
+        AiringRules.isOngoing(item)
 
 /**
  * Short label for the 68 dp Progress poster: `Ep 9`, `Ongoing` for an
@@ -80,8 +82,18 @@ fun libraryBadgeLabel(context: Context, item: MediaItem, now: Long): String? =
 fun libraryBadgeLine(context: Context, item: MediaItem, now: Long): String? {
     libraryBadgeLabel(context, item, now)?.let { return it }
     if (item.status != WatchStatus.ComingSoon) return null
-    return ReminderScheduler.countdownShortBadge(context, item.releaseDate, now)
-        .takeIf { it.isNotBlank() }
+    // Month-year/TBA shows its month/TBA label, never a countdown
+    // to an invented day.
+    if (com.seriee.app.data.ReleaseSchedules.of(item).precision !=
+        com.seriee.app.data.SchedulePrecision.Exact
+    ) {
+        return ReminderScheduler.formatScheduleLabel(context, item)
+    }
+    return ReminderScheduler.countdownShortBadge(
+        context,
+        com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item),
+        now
+    ).takeIf { it.isNotBlank() }
 }
 
 /** The bottom countdown strip belongs to premieres, never to airing episodes. */

@@ -183,6 +183,10 @@ internal class SettingsStateHolder(
     private val _dataSaver = mutableStateOf(repo.loadDataSaver())
     val dataSaver: Boolean get() = _dataSaver.value
 
+    private val _comingSoonPeriodicCheck =
+        mutableStateOf(repo.loadComingSoonPeriodicCheck())
+    val comingSoonPeriodicCheck: Boolean get() = _comingSoonPeriodicCheck.value
+
     private val _chartGridColumns = mutableStateOf(repo.loadChartGridColumns())
     val chartGridColumns: Int get() = _chartGridColumns.value
 
@@ -272,6 +276,12 @@ internal class SettingsStateHolder(
         if (_dataSaver.value == value) return
         _dataSaver.value = value
         repo.saveDataSaver(value)
+    }
+
+    fun setComingSoonPeriodicCheck(value: Boolean) {
+        if (_comingSoonPeriodicCheck.value == value) return
+        _comingSoonPeriodicCheck.value = value
+        repo.saveComingSoonPeriodicCheck(value)
     }
 
     private val _language = mutableStateOf(repo.loadLanguage())

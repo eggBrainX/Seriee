@@ -80,11 +80,16 @@ fun escapeCsvField(raw: String): String {
  * Missing or non-positive timestamps export blank, never 1970.
  */
 private fun releaseYear(item: MediaItem, zone: ZoneId): String =
+    com.seriee.app.data.ReleaseSchedules.of(item).year?.toString()
+        ?: releaseYearFromExactDate(item, zone)
+
+private fun releaseYearFromExactDate(item: MediaItem, zone: ZoneId): String =
     // A crafted/corrupt releaseDate degrades to a blank year instead of
     // exporting an absurd one (issue #195), and the year is read in the
     // device's local zone like the UI (issue #196); non-positive dates
     // export blank, never 1970.
-    item.releaseDate?.takeIf { it > 0 }?.let {
+    com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        ?.takeIf { it > 0 }?.let {
         runCatching {
             Instant.ofEpochMilli(it).atZone(zone).year
                 .takeIf { year -> year in 1..9999 }?.toString() ?: ""

@@ -75,10 +75,8 @@ private fun titleKeys(title: String, altTitles: List<String>): Set<String> =
         .filter { it.isNotEmpty() }
         .toHashSet()
 
-private fun libraryItemYear(item: MediaItem): Int? = item.releaseDate?.let {
-    java.time.Instant.ofEpochMilli(it)
-        .atZone(java.time.ZoneId.systemDefault()).year
-}
+private fun libraryItemYear(item: MediaItem): Int? =
+    ReleaseSchedules.releaseYear(item)
 
 private fun yearsCompatible(a: Int?, b: Int?): Boolean =
     a == null || b == null || a == b

@@ -82,10 +82,7 @@ object SharedList {
                     source = item.source.take(40),
                     sourceId = item.sourceId.take(80),
                     totalEp = item.totalEpisodes.coerceIn(1, 100_000),
-                    year = item.releaseDate?.let { millis ->
-                        java.util.Calendar.getInstance().apply { timeInMillis = millis }
-                            .get(java.util.Calendar.YEAR)
-                    } ?: 0,
+                    year = ReleaseSchedules.releaseYear(item) ?: 0,
                     // Only remote posters can travel; local files stay home.
                     poster = item.poster.takeIf {
                         it.startsWith("https://") || it.startsWith("http://")
@@ -301,10 +298,8 @@ object SharedList {
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
 
-    private fun yearOf(item: MediaItem): Int = item.releaseDate?.let { millis ->
-        java.util.Calendar.getInstance().apply { timeInMillis = millis }
-            .get(java.util.Calendar.YEAR)
-    } ?: 0
+    private fun yearOf(item: MediaItem): Int =
+        ReleaseSchedules.releaseYear(item) ?: 0
 
     private fun match(existing: List<MediaItem>, entry: Entry): MediaItem? {
         if (entry.source.isNotBlank() && entry.sourceId.isNotBlank()) {
@@ -407,12 +402,10 @@ object SharedList {
                     sourceId = entry.sourceId,
                     sourceTrusted = false,
                     lists = listOf(payload.name),
-                    releaseDate = entry.year.takeIf { it > 0 }?.let { year ->
-                        java.util.Calendar.getInstance().apply {
-                            set(year, 0, 1, 0, 0, 0)
-                            set(java.util.Calendar.MILLISECOND, 0)
-                        }.timeInMillis
-                    },
+                    // A shared year is not a Jan 1 release date:
+                    // keep it as TBA-with-year, no fake timestamp.
+                    schedulePrecision = SchedulePrecision.Tba,
+                    releaseYear = entry.year.takeIf { it.isValidScheduleYear() },
                     updatedAt = nowMs,
                 )
             }

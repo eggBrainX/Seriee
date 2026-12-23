@@ -370,7 +370,34 @@ object ImportMapper {
             ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
-            releaseDate = local.releaseDate ?: imported.releaseDate,
+            // Schedule merges as one unit: a local month-year/TBA
+            // schedule must not gain the imported row's timestamp.
+            releaseDate = if (ReleaseSchedules.of(local).rank > 0) {
+                local.releaseDate
+            } else {
+                imported.releaseDate
+            },
+            schedulePrecision = if (ReleaseSchedules.of(local).rank > 0) {
+                ReleaseSchedules.of(local).precision
+            } else {
+                ReleaseSchedules.of(imported).precision
+            },
+            releaseYear = if (ReleaseSchedules.of(local).rank > 0) {
+                ReleaseSchedules.of(local).year
+            } else {
+                ReleaseSchedules.of(imported).year
+            },
+            releaseMonth = if (ReleaseSchedules.of(local).rank > 0) {
+                ReleaseSchedules.of(local).month
+            } else {
+                ReleaseSchedules.of(imported).month
+            },
+            scheduleManual = if (ReleaseSchedules.of(local).rank > 0) {
+                local.scheduleManual
+            } else {
+                imported.scheduleManual
+            },
+            scheduleCheckedAt = maxOf(local.scheduleCheckedAt, imported.scheduleCheckedAt),
             episodeDurationMin = if (local.episodeDurationMin > 0) {
                 local.episodeDurationMin
             } else imported.episodeDurationMin,

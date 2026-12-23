@@ -1383,14 +1383,35 @@ private fun ProgressCard(
             )
         }
     // Memoize date-derived strings (they call SimpleDateFormat etc.)
-    val badgeText = remember(item.releaseDate, item.status, now) {
-        if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownShortBadge(context, item.releaseDate, now) else ""
+    // Month-year/TBA premieres show their month/TBA label; only an
+    // exact date gets a countdown.
+    val exactRelease = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+    val scheduleLabel = remember(item, now) {
+        ReminderScheduler.formatScheduleLabel(context, item)
     }
-    val badgeLong = remember(item.releaseDate, item.status, now) {
-        if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownBadgeText(context, item.releaseDate, now) else ""
+    val badgeText = remember(item, now) {
+        when {
+            item.status != WatchStatus.ComingSoon -> ""
+            exactRelease != null ->
+                ReminderScheduler.countdownShortBadge(context, exactRelease, now)
+            else -> scheduleLabel
+        }
     }
-    val detailedText = remember(item.releaseDate, item.status, now) {
-        if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownDetailedText(context, item.releaseDate, now) else ""
+    val badgeLong = remember(item, now) {
+        when {
+            item.status != WatchStatus.ComingSoon -> ""
+            exactRelease != null ->
+                ReminderScheduler.countdownBadgeText(context, exactRelease, now)
+            else -> scheduleLabel
+        }
+    }
+    val detailedText = remember(item, now) {
+        when {
+            item.status != WatchStatus.ComingSoon -> ""
+            exactRelease != null ->
+                ReminderScheduler.countdownDetailedText(context, exactRelease, now)
+            else -> scheduleLabel
+        }
     }
     // Airing episodes get the short pill; premieres keep their countdown badge.
     val airingBadge = remember(item, now) { progressBadgeLabel(context, item, now) }
@@ -1399,8 +1420,8 @@ private fun ProgressCard(
     // screen's rememberNow(), which already parks while off-screen /
     // animations are inactive, so the label cannot go stale on screen.
     val relTime = remember(item.updatedAt, now / 60_000L) { relativeTime(context, item.updatedAt, now) }
-    val visualProgress = remember(item.releaseDate, now) {
-        val daysLeft = ReminderScheduler.daysUntilRelease(item.releaseDate, now)
+    val visualProgress = remember(item, now) {
+        val daysLeft = ReminderScheduler.daysUntilRelease(exactRelease, now)
         ((30 - daysLeft).coerceIn(1, 30) / 30f)
     }
 
