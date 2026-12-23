@@ -55,8 +55,17 @@ class StorePersistOrderingTest {
             commitResult = prefs.edit().putInt("value", 3).commit()
         }
         commitThread.start()
+        // Wait until the commit edit has landed in memory (generation 3)
+        // while the older persist is still held; a fixed sleep would
+        // race the commit thread's first scheduling, and releasing
+        // before generation 3 is stamped would let the queued apply
+        // (2) persist as the then-newest snapshot.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (prefs.getInt("value", 0) != 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+        assertEquals(3, prefs.getInt("value", 0))
         // The commit cannot complete while the older persist is held.
-        commitThread.join(300)
         assertTrue(commitThread.isAlive)
 
         releaseFirstPersist.countDown()
@@ -93,10 +102,27 @@ class StorePersistOrderingTest {
         assertTrue(firstPersistEntered.await(5, TimeUnit.SECONDS))
         // Slider-style burst queued behind the in-flight write.
         for (value in 2..50) prefs.edit().putInt("value", value).apply()
-        releaseFirstPersist.countDown()
         // A commit after the burst must not wait behind 49 whole-file
-        // rewrites, and must itself be durable when it returns.
-        assertTrue(prefs.edit().putInt("value", 51).commit())
+        // rewrites, and must itself be durable when it returns. Stamp
+        // the commit edit while the first write is still held: releasing
+        // first would let the persist thread drain the queue and write
+        // 50 (still the newest edit at that moment, so legitimately
+        // persisted) before 51 is even stamped — the main-CI failure
+        // this ordering removes (expected [1, 51], was [1, 50, 51]).
+        var commitResult: Boolean? = null
+        val commitThread = Thread {
+            commitResult = prefs.edit().putInt("value", 51).commit()
+        }
+        commitThread.start()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (prefs.getInt("value", 0) != 51 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+        assertEquals(51, prefs.getInt("value", 0))
+        releaseFirstPersist.countDown()
+        commitThread.join(5_000)
+        assertFalse(commitThread.isAlive)
+        assertEquals(true, commitResult)
 
         val values = synchronized(persisted) { persisted.map { it["value"] as Int } }
         assertEquals(listOf(1, 51), values)
