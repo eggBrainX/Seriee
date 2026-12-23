@@ -148,7 +148,144 @@ fun remainingMinutes(item: MediaItem, now: Long = System.currentTimeMillis()): I
         item.type == MediaType.Movie -> return 0
         else -> 24
     }
+
     return left * per
+}
+
+/**
+ * Whether "mark next episode" may run for [item] right now (hunt8 H1/H2).
+ * Every entry point — hero button, card stepper, card swipe — must agree
+ * with this gate, otherwise a locked or caught-up (next episode unaired)
+ * title can still be advanced, or a no-op tap offers an Undo that removes
+ * a real watched episode.
+ */
+fun canMarkNextEpisode(item: MediaItem, progressLocked: Boolean, now: Long): Boolean =
+    !progressLocked && item.status != WatchStatus.ComingSoon &&
+        EpisodeProgressRules.canIncrement(item, now)
+
+/** Whether a card may be snoozed (hunt8 H2): never while locked, and never
+ * for a finished or not-yet-released title. */
+fun canSnoozeProgress(item: MediaItem, progressLocked: Boolean): Boolean =
+    !progressLocked && item.status != WatchStatus.Completed &&
+        item.status != WatchStatus.ComingSoon &&
+        item.watchedEpisodes < item.totalEpisodes
+
+enum class ProgressSwipeAction { MarkNext, Snooze, None }
+
+/**
+ * Which action a finished card swipe triggers (hunt8 H2). [thresholdPx] is
+ * density-converted by the caller (the old raw 120px was ~40dp on a
+ * high-density phone and ~120dp on mdpi), and each direction is gated by
+ * the same rules as its button equivalent.
+ */
+fun progressSwipeAction(
+    totalPx: Float,
+    thresholdPx: Float,
+    canMarkNext: Boolean,
+    canSnooze: Boolean
+): ProgressSwipeAction = when {
+    totalPx > thresholdPx && canMarkNext -> ProgressSwipeAction.MarkNext
+    totalPx < -thresholdPx && canSnooze -> ProgressSwipeAction.Snooze
+    else -> ProgressSwipeAction.None
+}
+
+/**
+ * How many episode dots fit [availableWidthDp] (hunt8 H5): 7dp dots with
+ * 4dp gaps, capped at 24 and at the episode total, so a long season
+ * scales its dots down instead of overflowing the card column.
+ */
+fun progressDotCount(totalEpisodes: Int, availableWidthDp: Int): Int {
+    val fits = ((availableWidthDp + 4) / 11).coerceAtLeast(1)
+    return minOf(totalEpisodes.coerceAtLeast(1), 24, fits)
+}
+
+/**
+ * One rendered block of the Progress list (hunt8 H3 + M1/M2): a section,
+ * or one dated day sub-group of Watching, or the flat Smart Order list
+ * ([section] == null). [items] is exactly what renders, in render order,
+ * so drag/TalkBack reorder can operate on this group alone — swapping
+ * across a section/day boundary could never show, because section and
+ * day are derived from the title, not from its position.
+ */
+data class ProgressRenderGroup(
+    val section: ProgressSection?,
+    val day: LocalDate?,
+    val items: List<MediaItem>,
+    val showSectionHeader: Boolean,
+    val showDayHeader: Boolean,
+    /** Titles in the whole section (for its header), even when hidden
+     *  or rendered as the hero. */
+    val sectionCount: Int = items.size
+)
+
+/**
+ * Builds the rendered groups from the already-ordered [displayed] list,
+ * preserving that order inside every group (hunt8 H3, reconciled with
+ * the hunt8 M1/M2 sections):
+ * - Smart Order renders flat, so the ranked order is the shown order.
+ * - Watching sub-groups by actual next-air date ([orderedDayGroups]),
+ *   chronological with undated titles last under their own header.
+ * - Not started / Finished & paused are collapsible; hidden ones yield
+ *   a header-only group so their Show toggle stays reachable.
+ * The hero is excluded from items (it renders in the header) but counts
+ * toward its section's header count.
+ */
+fun progressRenderGroups(
+    displayed: List<MediaItem>,
+    heroId: String?,
+    heroSection: ProgressSection?,
+    now: Long,
+    showNotStarted: Boolean,
+    showFinishedPaused: Boolean,
+    quickFilter: ProgressQuickFilter,
+    smartOrder: Boolean
+): List<ProgressRenderGroup> {
+    val visible = displayed.filter { it.id != heroId }
+    if (smartOrder) {
+        return if (visible.isEmpty()) emptyList() else listOf(
+            ProgressRenderGroup(null, null, visible, showSectionHeader = false, showDayHeader = false)
+        )
+    }
+    val sectioned = visible.groupBy { progressSectionOf(it, now) }
+    fun sectionCount(section: ProgressSection, items: List<MediaItem>): Int =
+        items.size + if (heroSection == section) 1 else 0
+    fun expanded(section: ProgressSection): Boolean = when (section) {
+        ProgressSection.NotStarted -> showNotStarted ||
+            quickFilter == ProgressQuickFilter.NotStarted ||
+            (sectioned[ProgressSection.Watching].isNullOrEmpty() &&
+                sectioned[ProgressSection.Tonight].isNullOrEmpty() &&
+                sectioned[ProgressSection.FinishedPaused].isNullOrEmpty())
+        ProgressSection.FinishedPaused -> showFinishedPaused ||
+            (sectioned[ProgressSection.Watching].isNullOrEmpty() &&
+                sectioned[ProgressSection.Tonight].isNullOrEmpty() &&
+                sectioned[ProgressSection.NotStarted].isNullOrEmpty())
+        else -> true
+    }
+    val groups = mutableListOf<ProgressRenderGroup>()
+    for (section in ProgressSection.entries) {
+        val sectionItems = sectioned[section].orEmpty()
+        if (sectionItems.isEmpty()) continue
+        val count = sectionCount(section, sectionItems)
+        if (!expanded(section)) {
+            groups += ProgressRenderGroup(section, null, emptyList(), true, false, count)
+            continue
+        }
+        if (section != ProgressSection.Watching) {
+            groups += ProgressRenderGroup(section, null, sectionItems, true, false, count)
+            continue
+        }
+        orderedDayGroups(sectionItems, now).forEachIndexed { index, (day, dayItems) ->
+            groups += ProgressRenderGroup(
+                section = section,
+                day = day,
+                items = dayItems,
+                showSectionHeader = index == 0,
+                showDayHeader = true,
+                sectionCount = count
+            )
+        }
+    }
+    return groups
 }
 
 fun newTodayCount(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Int {
@@ -511,8 +648,7 @@ fun EpisodeDots(item: MediaItem, onDark: Boolean = false) {
     BoxWithConstraints(
         Modifier.clearAndSetSemantics { contentDescription = description }
     ) {
-        val maxDots = ((maxWidth + 4.dp) / 11.dp).toInt().coerceIn(1, 24)
-        val total = item.totalEpisodes.coerceIn(1, maxDots)
+        val total = progressDotCount(item.totalEpisodes, maxWidth.value.toInt())
         var watched = (item.watchedEpisodes.toFloat() * total /
             item.totalEpisodes.coerceAtLeast(1)).roundToInt().coerceIn(0, total)
         if (item.watchedEpisodes > 0 && watched == 0 && total > 1) watched = 1

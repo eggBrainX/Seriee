@@ -124,11 +124,22 @@ internal fun dragEdgeScrollDirection(
 @Composable
 internal fun rememberDragReorderState(): DragReorderState = remember { DragReorderState() }
 
-/** This list re-sorted into [order]; unknown ids keep their relative place at the end. */
+/**
+ * This list with the live drag [order] applied in place (hunt8 H3):
+ * slots occupied by ids in [order] are refilled in that order and every
+ * other title keeps its exact slot. [order] may be a subset of the list
+ * (one Progress section/day group), where a plain sort would yank the
+ * whole group to the front of the screen for the length of the drag.
+ * When [order] covers the whole list this is exactly that order.
+ */
 internal fun List<MediaItem>.inDragOrder(order: List<String>?): List<MediaItem> {
     if (order == null) return this
-    val rank = order.withIndex().associate { (i, id) -> id to i }
-    return sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    val byId = associateBy { it.id }
+    val ordered = order.distinct().filter { it in byId }
+    if (ordered.size < 2) return this
+    val orderedSet = ordered.toSet()
+    val queue = ArrayDeque(ordered.map { byId.getValue(it) })
+    return map { item -> if (item.id in orderedSet) queue.removeFirst() else item }
 }
 
 /**

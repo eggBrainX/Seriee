@@ -786,6 +786,7 @@
         <item>@string/changelog_116</item>
         <item>@string/changelog_115</item>
         <item>@string/changelog_118</item>
+        <item>@string/changelog_114</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1976,6 +1977,8 @@
     <string name="progress_remaining">Sisa sekitar %1$d menit</string>
     <string name="progress_snoozed">Ditunda sampai besok</string>
     <string name="progress_stats_week">%1$d episode minggu ini</string>
+    <string name="progress_quick_filter_active">Filter cepat: %1$s</string>
+    <string name="changelog_114">Perbaikan Progress: Tandai episode berikutnya dan geser kartu kini menghormati kunci progress dan episode yang belum tayang (tidak ada lagi Urungkan palsu), geser memakai jarak yang tepat dengan umpan balik visual dan tunda mendapat Urungkan, Urutan Pintar menjaga peringkatnya dan atur ulang seret/TalkBack tetap di dalam tiap seksi atau grup hari, Hapus filter juga menghapus filter cepat dan tunda (ditampilkan di bar lengket), titik episode dan badge muat di kartu sempit, dan chip target cocok dengan target mingguan di bawahnya</string>
     <string name="changelog_113">Progress didesain ulang: header sapaan dengan chip streak dan target, hero Lanjut Nonton, seksi Malam ini/Sedang ditonton/Belum mulai, titik episode, badge status, countdown, filter cepat, geser untuk tandai atau tunda, kepadatan kartu, dan confetti selesai season — semua mengikuti tema</string>
     <string name="changelog_116">Perbaikan Undo, Discover, kesehatan library, migrasi, dan ekspor: jendela Undo judul yang dihapus kini berakhir tepat waktu meski HP diputar, jadi hapusan lama tidak bisa muncul lagi di Undo berikutnya; Discover dan chart musiman mencoba lagi refresh yang parsial atau gagal setelah jeda singkat, bukan menyajikan daftar lama selama berjam-jam; perbaikan kesehatan library tidak lagi membatalkan perbaikan manual yang kamu buat saat prosesnya berjalan; sheet migrasi antar-HP tidak bisa lagi macet di status Menerapkan; dan membatalkan ekspor PDF atau CSV tidak akan pernah menghapus file yang sudah ada, dengan ekspor bagikan tetap bisa dibatalkan sampai file benar-benar ditulis</string>
     <string name="changelog_115">Keamanan pengaturan, restore, dan otomatisasi: perubahan pengaturan yang cepat (slider, warna, skala) sekarang disimpan sebagai satu snapshot terbaru, bukan antrean tulis ulang penuh per gerakan, jadi pengaturan terbaru lebih cepat tersimpan dan penyimpanan tidak tertahan antrean; konfirmasi Ganti atau prompt password backup terenkripsi kedaluwarsa setelah 30 menit dan ditolak jika file yang dipilih berubah sejak diperiksa, bukan memulihkan file lain dari yang dijelaskan; konfirmasi saat migrasi antar-HP, otomatisasi, atau backup otomatis sedang berjalan akan menunggu dengan konfirmasi tetap tersimpan, bukan berjalan bersamaan atau hilang; pengaturan otomatisasi hasil restore langsung berlaku, bukan kembali lagi pada toggle berikutnya, dan otomatisasi tidak lagi berjalan atau diubah saat pustaka sedang di-restore atau dimigrasi</string>
