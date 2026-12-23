@@ -97,6 +97,7 @@ internal class MigrationSession {
 
     fun requestCancel() {
         cancelled = true
+        enteredCode = null
         closeSockets()
     }
 
@@ -210,6 +211,17 @@ internal class MigrationUiState(
         confirmRejected = false
         failedWasSend = false
         sendRetryUntilMs = 0L
+        // Hunt8 C14: no stale secrets/state after close.
+        enteredCode = ""
+        confirmAttempt = 1
+        transferJob = null
+        applying = false
+        receiverStartedGeneration = -1
+        receivedBytes = 0L
+        transferringIsSend = true
+        sendPhase = MigrationSendPhase.Exporting
+        sendTransfer = null
+        applyMode = QrMigration.ApplyMode.Merge
     }
 }
 
@@ -309,6 +321,12 @@ fun QrMigrationDialog(
     }
 
     fun closeAndReset() {
+        // Done/Failed close also ends the session (hunt8 C14).
+        if (!applying) {
+            sessions.current?.requestCancel()
+            sessions.current?.cleanupFiles()
+            transferJob?.cancel()
+        }
         m.resetToChoose()
         onDismiss()
     }

@@ -583,6 +583,7 @@ internal fun ThemeQrScanDialog(
     }
     var denied by remember { mutableStateOf(false) }
     var invalidSeen by remember { mutableStateOf(false) }
+    var invalidSeenCount by remember { mutableStateOf(0) }
     // Camera bind state (issue #536): Preparing until CameraX binds,
     // Failed (with retry) if the provider/bind errors — previously a
     // black screen with a "point the camera" hint covered all three.
@@ -610,8 +611,10 @@ internal fun ThemeQrScanDialog(
     }
     // The foreign-QR hint expires instead of sticking for the whole
     // session after the code leaves the frame (hunt7 B).
-    LaunchedEffect(invalidSeen) {
-        if (!invalidSeen) return@LaunchedEffect
+    // Keyed on the count, not the boolean (hunt8 C15): a second
+    // foreign code while the hint shows restarts the expiry.
+    LaunchedEffect(invalidSeenCount) {
+        if (invalidSeenCount == 0) return@LaunchedEffect
         delay(QR_INVALID_HINT_MS)
         invalidSeen = false
     }
@@ -634,6 +637,7 @@ internal fun ThemeQrScanDialog(
                             // scanning (#462) — returning false leaves
                             // the scanner armed for the next code.
                             invalidSeen = true
+                            invalidSeenCount++
                             false
                         }
                         }
@@ -782,6 +786,7 @@ private fun QrCameraPreview(
     // the scanner for the rest of the dialog despite the hint.
     var delivered by remember { mutableStateOf(false) }
     var lastRejected by remember { mutableStateOf<String?>(null) }
+    var lastRejectedAtMs by remember { mutableStateOf(0L) }
     // CameraX handles for disposal: bound use cases must be unbound
     // when the dialog leaves composition, and a provider future that
     // resolves after disposal must not bind a camera with no UI.
@@ -824,7 +829,11 @@ private fun QrCameraPreview(
                     try {
                         if (!delivered) {
                             val payload = decodeImageProxy(proxy)
-                            if (payload != null && payload != lastRejected) {
+                            if (payload != null &&
+                                (payload != lastRejected ||
+                                    System.currentTimeMillis() - lastRejectedAtMs >
+                                        QR_INVALID_HINT_MS)
+                            ) {
                                 // Analyzer thread -> main for the callback.
                                 ContextCompat.getMainExecutor(ctx).execute {
                                     if (!delivered && !camera.disposed) {
@@ -832,6 +841,8 @@ private fun QrCameraPreview(
                                             delivered = true
                                         } else {
                                             lastRejected = payload
+                                            lastRejectedAtMs =
+                                                System.currentTimeMillis()
                                         }
                                     }
                                 }

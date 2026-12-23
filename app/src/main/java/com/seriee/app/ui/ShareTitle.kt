@@ -184,10 +184,23 @@ internal const val SHARE_CARD_POSTER_HEIGHT = 1350
 internal fun sharePosterSampleSize(width: Int, height: Int): Int {
     if (width <= 0 || height <= 0) return 1
     var sample = 1
-    // Bound by the longest edge: decoded posters stay within 2x of
-    // the card's long edge whatever the source aspect ratio.
-    while (maxOf(width, height) / (sample * 2) >= SHARE_CARD_POSTER_HEIGHT) {
-        sample *= 2
+    // Bound total pixels AND the long edge (hunt8 C16): long-edge
+    // alone let a near-square poster decode ~2700x2700 (~29 MB) for
+    // a 1080x1350 card. Keep doubling while the next sample still
+    // covers the card's pixel count, or its long edge is still at
+    // least twice the card height (thin panoramas).
+    val cardPixels = SHARE_CARD_POSTER_WIDTH.toLong() * SHARE_CARD_POSTER_HEIGHT
+    while (sample < (1 shl 20)) {
+        val nextWidth = width / (sample * 2)
+        val nextHeight = height / (sample * 2)
+        val nextPixels = nextWidth.toLong() * nextHeight
+        if (nextPixels >= cardPixels ||
+            maxOf(nextWidth, nextHeight) >= SHARE_CARD_POSTER_HEIGHT * 2
+        ) {
+            sample *= 2
+        } else {
+            break
+        }
     }
     return sample
 }

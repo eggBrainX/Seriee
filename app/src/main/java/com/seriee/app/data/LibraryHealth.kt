@@ -71,7 +71,13 @@ private fun seasonIdentity(item: MediaItem): String =
         "movie"
     } else {
         val seasons = item.effectiveSeasons.map { it.number }.distinct().sorted()
-        "s${seasons.joinToString(",")}|linked=${item.linkedSeason ?: "-"}"
+        // Canonicalise the single-season case (hunt8 C8): an entry
+        // holding only Season 1 with no linked season and its copy
+        // linked to Season 1 represent the same season, so they are
+        // duplicates. Multi-season vs single-season stays distinct —
+        // health never proposes that destructive merge on a guess.
+        val linked = item.linkedSeason ?: seasons.singleOrNull()
+        "s${seasons.joinToString(",")}|linked=${linked ?: "-"}"
     }
 
 /** A poster value the app can actually render: remote http(s) or a local path. */

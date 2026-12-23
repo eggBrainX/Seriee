@@ -108,6 +108,17 @@ internal class DiscoverStateHolder(
     private var pendingForceMode: Int? = null
 
     /**
+     * Cross-load gate (hunt8 C12): Chart and Discover paging share
+     * one AniList load at a time — switching mode mid-load used to
+     * start a second multi-page load in parallel (429 risk). A load
+     * requested while the other side is paging is remembered here
+     * (with its force flag) and run when that load finishes, if its
+     * target is still on screen.
+     */
+    private var pendingDiscoverLoadForce: Boolean? = null
+    private var pendingChartLoadForce: Boolean? = null
+
+    /**
      * Held here so each Discover mode keeps its own scroll position. One
      * shared state would carry Trending's position over to This season (and
      * vice versa), dropping the user halfway down a list they just opened.
@@ -151,6 +162,33 @@ internal class DiscoverStateHolder(
     private val chartPartialByKey = mutableMapOf<String, Pair<List<MetadataResult>, Int?>>()
     /** In-flight paging progress per selection, restored on return. */
     private val chartProgressByKey = mutableMapOf<String, SeasonalChartProgress>()
+
+    /**
+     * Caps per-selection state (hunt8 C12): each cached lineup is
+     * up to ~300 results, and the maps grew per season/year for the
+     * process lifetime. Eldest entries (never the selection on
+     * screen) evict beyond [MAX_CHART_CACHE_ENTRIES].
+     */
+    private fun trimChartMaps() {
+        fun <V> trim(map: MutableMap<String, V>) {
+            while (map.size > MAX_CHART_CACHE_ENTRIES) {
+                val eldest = map.keys.firstOrNull {
+                    it != chartSelection.cacheKey
+                } ?: break
+                map.remove(eldest)
+            }
+        }
+        trim(chartCache)
+        trim(chartPartialByKey)
+        trim(chartProgressByKey)
+        trim(chartFailedAt)
+        while (chartFailedKeys.size > MAX_CHART_CACHE_ENTRIES) {
+            val eldest = chartFailedKeys.firstOrNull {
+                it != chartSelection.cacheKey
+            } ?: break
+            chartFailedKeys.remove(eldest)
+        }
+    }
 
     /**
      * Selection a forced chart refresh was requested for while a load
@@ -248,6 +286,13 @@ internal class DiscoverStateHolder(
     }
 
     fun loadChart(force: Boolean = false) {
+        if (discoverLoading && !chartLoading) {
+            // Shared AniList gate (hunt8 C12): run after the
+            // Discover load finishes instead of paging in parallel.
+            pendingChartLoadForce =
+                (pendingChartLoadForce ?: false) || force
+            return
+        }
         if (chartLoading) {
             // Pull-to-refresh during a load used to be swallowed; queue
             // it for the selection on screen now (#516, hunt7 B2). The
@@ -360,6 +405,7 @@ internal class DiscoverStateHolder(
                 chartLoading = false
                 throw e
             }
+            trimChartMaps()
             chartLoading = false
             chartProgressByKey.remove(key)
             if (chartSelection == selection) chartProgress = null
@@ -375,6 +421,17 @@ internal class DiscoverStateHolder(
                 // guard above skipped it while loading).
                 chartSelection != selection -> loadChart()
                 // A queued force for another season/mode is dropped.
+            }
+            // Shared gate: a Discover load queued behind this chart
+            // load runs now if Discover is back on screen (C12).
+            val pendingDiscover = pendingDiscoverLoadForce
+            if (pendingDiscover != null && discoverMode != 2 &&
+                !chartLoading && !discoverLoading
+            ) {
+                pendingDiscoverLoadForce = null
+                loadDiscover(force = pendingDiscover)
+            } else if (discoverMode == 2) {
+                pendingDiscoverLoadForce = null
             }
         }
     }
@@ -404,6 +461,11 @@ internal class DiscoverStateHolder(
             return
         }
         val mode = discoverMode
+        if (chartLoading && !discoverLoading) {
+            pendingDiscoverLoadForce =
+                (pendingDiscoverLoadForce ?: false) || force
+            return
+        }
         if (discoverLoading) {
             // Pull-to-refresh during a load used to be swallowed; queue
             // it for the mode on screen now (#289, hunt7 B2).
@@ -525,6 +587,18 @@ internal class DiscoverStateHolder(
                 // and that load was skipped by the guard — run it now.
                 discoverMode != mode -> loadDiscover()
             }
+            val pendingChart = pendingChartLoadForce
+            if (pendingChart != null && discoverMode == 2 &&
+                !chartLoading && !discoverLoading
+            ) {
+                pendingChartLoadForce = null
+                loadChart(force = pendingChart)
+            } else if (discoverMode != 2) {
+                pendingChartLoadForce = null
+            }
         }
     }
 }
+
+/** Per-selection Chart cache cap (hunt8 C12). */
+internal const val MAX_CHART_CACHE_ENTRIES = 8

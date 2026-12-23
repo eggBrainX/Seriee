@@ -116,6 +116,39 @@ dialog is generated from the `changelog_*` strings in
   automation Preview/Run-now results live in the ViewModel (preview
   invalidated by a library/config change), so rotation or dialog
   dismiss/reopen no longer loses them.
+- **Assorted hunt8 fixes (package F)**: Indonesian What's New no longer
+  duplicates one entry or hides two others and two loading entries are
+  listed again; unreadable encrypted backups report the read failure
+  instead of posing as plain, cancelled/failed backup exports remove the
+  picker-created empty file (never a non-empty pre-existing destination),
+  password copies are wiped even when the file turns out plain, and
+  process results queue behind the app lock instead of overwriting each
+  other. Screenshot import no longer auto-adds a same-title remake on a
+  missing year or an alt-title-only match; cancelling a metadata search
+  disconnects its in-flight HTTP and detail fetches; Data Saver also
+  listens to the default network so Wi-Fi becoming active is noticed;
+  duplicate detection treats a single-season entry and its linked-season
+  copy as the same identity; folder-scan Apply passes duplicate copies
+  to the matcher's cancel-out rule and scan saved-state is versioned;
+  `discoverTrending` no longer swallows cancellation; Chart/Discover
+  AniList loads share one gate and per-selection caches are capped;
+  migration reset clears the entered code/job/transfer state and closing
+  cleans the session; a second foreign QR restarts the hint and the same
+  code can re-trigger it after expiry; share-card poster decode is
+  bounded by pixels and long edge. Dialog drafts no longer resurrect
+  after cancel, startup Retry skips the splash replay, Settings search
+  survives rotation, Insights daily activity counts series episodes
+  only, background computation caches weakly and survives compute
+  failures, library-issue and write-failure banners stack, and the
+  process banner clears the Undo snackbar. Rating filter ranges are
+  clamped, the filter block re-measures when content shrinks, Insights
+  share is disabled while stale/busy, process byte counts format GB and
+  clamp negatives, transfer ETA uses a recent window and recovers from
+  clock jumps, Coming Soon automation lapses when manually returned,
+  and shell saved state is validated. Progress gains a night greeting,
+  honest new-today title counts with real plurals, denser compact
+  cards, corrected episode-dot scaling/alignment, and Spin skips
+  snoozed titles.
 
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and
@@ -310,6 +343,32 @@ dialog is generated from the `changelog_*` strings in
   Reduce Motion. Data Saver,
   the adult-title filter, and cache TTL/backoff rules are unchanged.
 
+- **Library view modes**: the Library view button now cycles Grid 3,
+  Grid 2, List, Compact (dense rows), Banner (wide cards) and Shelf
+  (grouped by watch status); long-press opens a picker and the choice
+  is remembered. An existing grid/list preference maps to Grid 3 /
+  List. The old Grid/List quick buttons are gone — the cycling view
+  button covers every mode.
+- **Migration / import / PDF progress**: the QR migration sender now
+  names its phase (preparing backup → encrypting → connecting →
+  sending) instead of sitting at a determinate 0% during export, and
+  the sending phase shows MB sent of total, percent, speed and a
+  rough time-left estimate. Applying an external import
+  (AniList/Trakt/Simkl/file) now runs off the main thread with entry
+  percent; cancelling before the commit point leaves the library and
+  its reminders untouched and returns to the preview, and once
+  committing starts the sheet says so instead of offering a cancel
+  that cannot be honoured. The PDF catalog export/share shows page
+  and title percent (pages done of planned, titles done of scope)
+  with an explicit cancel that stops rendering; dismissing the sheet
+  no longer silently cancels it. All three loading surfaces follow
+  the active theme — palette tokens and theme shape throughout
+  (Metro square accent, Cyber chamfered neon, Glass/Liquid
+  translucent sheen over the custom background, Frost matte glass,
+  Neo-Brutalist thick borders) for the bar, the migration step row
+  and the progress banner card — with TalkBack live announcements,
+  Reduce Motion and EN + ID strings.
+
 ### Changed
 
 - **Library tools loading states**: episode folder scan is one phase
@@ -348,8 +407,6 @@ dialog is generated from the `changelog_*` strings in
   with static skeletons and a frozen spinner under Reduce Motion.
   Status text is announced to TalkBack.
 
-### Changed
-
 - **Settings tiles**: Settings is now a two-column tile grid whose shape
   follows the active theme — sharp accent-filled Metro tiles, chamfered
   Cyber panels, rounded Glass/Liquid/Frost tiles, Neo-Brutalist hard
@@ -370,35 +427,6 @@ dialog is generated from the `changelog_*` strings in
   an Agenda/Month toggle with a mini-poster month grid, and
   All/Watching/Premiere-finale filters — in theme tile shapes over the
   custom background.
-### Added
-
-- **Library view modes**: the Library view button now cycles Grid 3,
-  Grid 2, List, Compact (dense rows), Banner (wide cards) and Shelf
-  (grouped by watch status); long-press opens a picker and the choice
-  is remembered. An existing grid/list preference maps to Grid 3 /
-  List. The old Grid/List quick buttons are gone — the cycling view
-  button covers every mode.
-- **Migration / import / PDF progress**: the QR migration sender now
-  names its phase (preparing backup → encrypting → connecting →
-  sending) instead of sitting at a determinate 0% during export, and
-  the sending phase shows MB sent of total, percent, speed and a
-  rough time-left estimate. Applying an external import
-  (AniList/Trakt/Simkl/file) now runs off the main thread with entry
-  percent; cancelling before the commit point leaves the library and
-  its reminders untouched and returns to the preview, and once
-  committing starts the sheet says so instead of offering a cancel
-  that cannot be honoured. The PDF catalog export/share shows page
-  and title percent (pages done of planned, titles done of scope)
-  with an explicit cancel that stops rendering; dismissing the sheet
-  no longer silently cancels it. All three loading surfaces follow
-  the active theme — palette tokens and theme shape throughout
-  (Metro square accent, Cyber chamfered neon, Glass/Liquid
-  translucent sheen over the custom background, Frost matte glass,
-  Neo-Brutalist thick borders) for the bar, the migration step row
-  and the progress banner card — with TalkBack live announcements,
-  Reduce Motion and EN + ID strings.
-
-### Changed
 
 - **Library toolbar**: Countdown widget, Import collection, Scan
   episode folder, Watch together, Library health and the

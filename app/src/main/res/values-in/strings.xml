@@ -775,12 +775,15 @@
         <item>@string/changelog_100</item>
         <item>@string/changelog_103</item>
         <item>@string/changelog_101</item>
+        <item>@string/changelog_102</item>
         <item>@string/changelog_104</item>
+        <item>@string/changelog_105</item>
+        <item>@string/changelog_106</item>
         <item>@string/changelog_108</item>
-        <item>@string/changelog_106</item>
         <item>@string/changelog_107</item>
+        <item>@string/changelog_110</item>
+        <item>@string/changelog_111</item>
         <item>@string/changelog_109</item>
-        <item>@string/changelog_106</item>
         <item>@string/changelog_112</item>
         <item>@string/changelog_113</item>
         <item>@string/changelog_116</item>
@@ -788,6 +791,7 @@
         <item>@string/changelog_118</item>
         <item>@string/changelog_114</item>
         <item>@string/changelog_117</item>
+        <item>@string/changelog_119</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1954,7 +1958,9 @@
     <string name="progress_greeting_morning">Selamat pagi</string>
     <string name="progress_greeting_afternoon">Selamat siang</string>
     <string name="progress_greeting_evening">Selamat malam</string>
-    <string name="progress_new_today">%1$d judul dengan episode baru hari ini</string>
+    <plurals name="progress_new_today">
+        <item quantity="other">%1$d judul dengan episode baru hari ini</item>
+    </plurals>
     <string name="progress_streak_chip">Streak %1$d hari</string>
     <string name="progress_goal_chip">Target %1$d/%2$d minggu ini</string>
     <string name="progress_density">Kepadatan kartu</string>
@@ -1974,7 +1980,9 @@
     <string name="progress_badge_finale">Finale segera</string>
     <string name="progress_badge_hiatus">Hiatus</string>
     <string name="progress_badge_almost">Hampir selesai</string>
-    <string name="progress_countdown_days">Episode berikutnya dalam %1$d hari</string>
+    <plurals name="progress_countdown_days">
+        <item quantity="other">Episode berikutnya dalam %1$d hari</item>
+    </plurals>
     <string name="progress_remaining">Sisa sekitar %1$d menit</string>
     <string name="progress_snoozed">Ditunda sampai besok</string>
     <string name="progress_stats_week">%1$d episode minggu ini</string>
@@ -2001,4 +2009,5 @@
     <string name="progress_day_no_upcoming">Tidak ada episode mendatang</string>
     <string name="changelog_118">Poles Progress: seksi dan filter cepat kini menghormati status tontonan (judul selesai dan dijeda punya seksi tertutup sendiri), hero Lanjut Nonton menyebut season dan episode berikutnya yang sebenarnya, grup hari berurutan menurut tanggal, penundaan berlaku sampai besok pagi dengan Urungkan dan aksi TalkBack, filter cepat menampilkan jumlah dan tetap terlihat saat scroll, aksi header berlabel, badge, countdown, dan sisa waktu hanya menghitung episode yang sudah tayang, selesai season dirayakan dengan confetti, dan titik, chip, serta hero mengikuti temamu di font besar</string>
     <string name="changelog_117">Perbaikan Kalender, Pustaka, dan automation: tab Kalender dan ekspor .ics-nya kini sepakat — judul Selesai dan Dropped tidak lagi tampil sebagai akan tayang dan episode proyeksi mingguan bisa diekspor; filter tag dan list cocok dengan judul yang tag atau list tersimpannya punya spasi berlebih, dan automation tidak lagi menggandakan list Favorites yang ber-spasi; override automation yang terlupakan selagi sakelar utama mati tidak lagi memblokir aturan selamanya setelah terpicu lagi; hasil ekspor PDF dan CSV serta lembar bagikan menunggu aplikasi terbuka alih-alih muncul di atas layar kunci; Pindah naik/turun di tampilan Shelf bertukar dengan tetangga yang benar-benar kamu lihat; dan hasil Pratinjau serta Jalankan automation bertahan saat memutar layar atau membuka ulang dialog</string>
+    <string name="changelog_119">Perbaikan beragam: Apa yang Baru bahasa Indonesia tidak lagi mengulang satu entri atau menyembunyikan dua lainnya, dan dua entri loading kini terdaftar lagi; backup terenkripsi yang tidak terbaca kini mengatakannya alih-alih berpura-pura polos, ekspor backup yang dibatalkan tidak lagi meninggalkan file kosong yang tampak seperti backup, dan hasil proses mengantre alih-alih saling menimpa di balik kunci; impor tangkapan layar tidak lagi otomatis menambahkan remake berjudul sama karena tahun yang hilang, membatalkan pencarian menghentikan permintaan jaringannya, Penghemat Data menyadari saat Wi-Fi menjadi jaringan aktif, deteksi duplikat mengenali salinan satu season, Pasang pindaian folder melewati salinan duplikat yang ambigu dan hasil pindaian lama dibuang setelah pembaruan, pemuatan Discover tidak lagi menumpuk paralel, migrasi dan petunjuk QR membersihkan dirinya, dan kartu bagikan mendekode poster seukuran kartu; draf dialog tidak lagi bangkit setelah batal, mencoba lagi startup melewati pengulangan splash, pencarian Pengaturan bertahan saat rotasi, aktivitas Insights hanya menghitung episode, banner menumpuk alih-alih saling menyembunyikan, dan Progress mendapat sapaan malam, hitungan baru-hari-ini yang jujur, kartu ringkas yang lebih padat, dan spin yang melewati judul yang ditunda</string>
 </resources>

@@ -128,6 +128,32 @@ object UnmeteredNetwork {
             val request = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
+            // Default-network callback too (hunt8 C6): when Wi-Fi
+            // becomes available while mobile is still active, the
+            // all-networks callback publishes the (metered) active
+            // state; the later switch of the default network to
+            // that already-available Wi-Fi fires no new onAvailable
+            // for it, so without this the state stuck on metered.
+            runCatching {
+                cm.registerDefaultNetworkCallback(
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            _unmetered.value = appContext.isUnmeteredNetwork()
+                        }
+
+                        override fun onLost(network: Network) {
+                            _unmetered.value = appContext.isUnmeteredNetwork()
+                        }
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            capabilities: NetworkCapabilities,
+                        ) {
+                            _unmetered.value = capabilities.isUnmetered()
+                        }
+                    }
+                )
+            }
             runCatching {
                 cm.registerNetworkCallback(
                     request,

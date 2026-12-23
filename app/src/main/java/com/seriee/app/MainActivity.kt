@@ -279,6 +279,12 @@ class MainActivity : AppCompatActivity() {
                     LocalReduceMotion provides vm.reduceMotion
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
+                        // Startup failure ends the splash (hunt8 D10):
+                        // a successful Retry must not replay the full
+                        // splash minimum + letter animation.
+                        LaunchedEffect(vm.startupLoadFailed) {
+                            if (vm.startupLoadFailed) splashDone = true
+                        }
                     // Ask only once, ever: the asked flag is persisted, so a
                     // denial is not re-asked on the next cold start (the
                     // per-task rememberSaveable alone re-asked every launch

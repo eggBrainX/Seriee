@@ -100,6 +100,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -1505,7 +1506,8 @@ private fun ProgressCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (smartReason != SmartReason.None) {
+                if (smartReason != SmartReason.None &&
+                    density == ProgressDensity.Comfortable) {
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -1674,8 +1676,9 @@ private fun ProgressCard(
                                     when (countdownDays) {
                                         0 -> stringResource(R.string.progress_countdown_today)
                                         1 -> stringResource(R.string.progress_countdown_tomorrow)
-                                        else -> stringResource(
-                                            R.string.progress_countdown_days, countdownDays
+                                        else -> pluralStringResource(
+                                            R.plurals.progress_countdown_days,
+                                            countdownDays, countdownDays
                                         )
                                     },
                                     fontSize = 11.sp, color = p.muted,
@@ -1702,7 +1705,8 @@ private fun ProgressCard(
                             }
                         }
                     }
-                    if (catchup != null) {
+                    if (catchup != null &&
+                        density == ProgressDensity.Comfortable) {
                         Spacer(Modifier.height(4.dp))
                         val locale = LocalConfiguration.current.primaryLocale()
                         val paceText = String.format(locale, "%.1f", catchup.pacePerDay)

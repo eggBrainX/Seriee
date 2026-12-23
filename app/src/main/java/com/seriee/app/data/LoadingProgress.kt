@@ -37,23 +37,34 @@ data class TransferProgress(
 }
 
 /**
- * Turns (bytes, time) samples into a [TransferProgress]. The rate is the
- * average since the first sample, which is stable on a LAN and does not
- * whipsaw per chunk; it is only reported after [MIN_RATE_WINDOW_MS] so a
- * fast first chunk cannot promise an absurd ETA.
+ * Turns (bytes, time) samples into a [TransferProgress]. The rate is
+ * averaged over a recent window, stable on a LAN without whipsawing
+ * per chunk or staying optimistic after a stall; it is only reported
+ * after [TransferRateTracker.MIN_RATE_WINDOW_MS] so a fast first
+ * chunk cannot promise an absurd ETA.
  */
 class TransferRateTracker {
-    private var firstDone: Long = -1L
-    private var firstAtMs: Long = 0L
+    // Recent-window samples (hunt8 D15): average-since-first kept
+    // ETA optimistic after a long stall, and a backwards clock
+    // suppressed the rate until it caught up. Keep the last
+    // RATE_WINDOW_MS of samples; a backwards clock resets.
+    private val samples = ArrayDeque<Pair<Long, Long>>() // done to atMs
 
     fun sample(doneBytes: Long, totalBytes: Long, nowMs: Long): TransferProgress {
         val done = doneBytes.coerceAtLeast(0L)
-        if (firstDone < 0L || done < firstDone) {
-            firstDone = done
-            firstAtMs = nowMs
+        val last = samples.lastOrNull()
+        if (last != null && (done < last.first || nowMs < last.second)) {
+            samples.clear()
         }
-        val elapsedMs = nowMs - firstAtMs
-        val moved = done - firstDone
+        samples.addLast(done to nowMs)
+        while (samples.size > 2 &&
+            nowMs - samples.first().second > RATE_WINDOW_MS
+        ) {
+            samples.removeFirst()
+        }
+        val first = samples.first()
+        val elapsedMs = nowMs - first.second
+        val moved = done - first.first
         if (elapsedMs < MIN_RATE_WINDOW_MS || moved <= 0L) {
             return TransferProgress(done, totalBytes)
         }
@@ -65,6 +76,7 @@ class TransferRateTracker {
 
     companion object {
         const val MIN_RATE_WINDOW_MS = 500L
+        const val RATE_WINDOW_MS = 5_000L
     }
 }
 

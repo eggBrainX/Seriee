@@ -213,37 +213,64 @@ fun InsightsScreen(
                 val noneFinished = stringResource(R.string.share_template_none_finished)
                 val noneThisMonth = stringResource(R.string.share_template_none_this_month)
                 val shareFailed = stringResource(R.string.share_card_failed)
+                // Busy guard (hunt8 D15): no double-tap multi-share,
+                // and no sharing possibly-stale figures while a
+                // recompute is pending.
+                var shareBusy by remember { mutableStateOf(false) }
+                val shareEnabled = !insightsPending && !shareBusy
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (list.isNotEmpty()) {
-                        TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
+                        TextButton(
+                            enabled = shareEnabled,
+                            onClick = {
+                                shareBusy = true
+                                shareScope.launch {
+                                    try {
+                                        shareStatsCard(shareContext, insights)
+                                    } finally {
+                                        shareBusy = false
+                                    }
+                                }
+                            }
+                        ) {
                             Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
                         }
                         // Round-3 templates (#424): most recently finished
                         // title and this month's top 5, theme-aware cards.
-                        TextButton(onClick = {
+                        TextButton(enabled = shareEnabled, onClick = {
                             val finished = ShareTemplates.justFinished(list, history)
                             if (finished == null) {
                                 Toast.makeText(shareContext, noneFinished, Toast.LENGTH_SHORT).show()
                             } else {
+                                shareBusy = true
                                 shareScope.launch {
+                                    try {
                                     if (!shareJustFinishedCard(shareContext, finished, p)) {
                                         Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                    } finally {
+                                        shareBusy = false
                                     }
                                 }
                             }
                         }) {
                             Text(stringResource(R.string.share_template_just_finished_button), fontSize = 13.sp)
                         }
-                        TextButton(onClick = {
+                        TextButton(enabled = shareEnabled, onClick = {
                             val top = ShareTemplates.topThisMonth(list, history)
                             if (top.isEmpty()) {
                                 Toast.makeText(shareContext, noneThisMonth, Toast.LENGTH_SHORT).show()
                             } else {
                                 val monthLabel = java.time.YearMonth.now()
                                     .format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                                shareBusy = true
                                 shareScope.launch {
+                                    try {
                                     if (!shareTopMonthCard(shareContext, top, monthLabel, p)) {
                                         Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                    } finally {
+                                        shareBusy = false
                                     }
                                 }
                             }

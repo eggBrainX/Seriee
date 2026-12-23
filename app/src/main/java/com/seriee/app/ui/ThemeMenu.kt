@@ -484,7 +484,7 @@ fun SerieeOverflowMenu(
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
-    var page by remember { mutableStateOf(MenuPage.Root) }
+    var page by rememberSaveable { mutableStateOf(MenuPage.Root) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     // Same height cap as the Look & Feel page: on short screens
     // (landscape, split-screen, large font scale) the root page's rows
@@ -497,11 +497,17 @@ fun SerieeOverflowMenu(
         LocalConfiguration.current.screenHeightDp.dp * 0.90f
     ).coerceAtLeast(120.dp)
 
+    // Reset only on a false->true open (hunt8 D11): the effect also
+    // runs on first composition after rotation, which used to wipe
+    // the typed search and sub-page. wasExpanded is saveable, so a
+    // rotation with Settings open is not a fresh open.
+    var wasExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(expanded) {
-        if (expanded) {
+        if (expanded && !wasExpanded) {
             page = MenuPage.Root
             settingsQuery = ""
         }
+        wasExpanded = expanded
     }
 
     if (expanded) {

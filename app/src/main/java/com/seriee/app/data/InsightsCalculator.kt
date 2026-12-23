@@ -238,7 +238,9 @@ object InsightsCalculator {
         val start = today.minusDays(ACTIVITY_DAYS - 1)
         val counts = mutableMapOf<LocalDate, Int>()
 
-        history.forEach { event ->
+        // Series only (hunt8 D12): the heatmap total is announced
+        // as an episode count, like episodesLast90Days/monthly.
+        history.filter { it.type == MediaType.Series }.forEach { event ->
             val date = runCatching {
                 Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
             }.getOrNull() ?: return@forEach

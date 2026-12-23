@@ -162,6 +162,20 @@ import kotlinx.coroutines.withContext
  * value (e.g. 2010..2015 against data bounds 2018..2024) throws (#111).
  * The end is clamped against the clamped start so start <= end always holds.
  */
+/**
+ * Effective rating RangeSlider value (hunt8 D15): a restored/corrupt
+ * inverted or out-of-range pair is clamped into 0..5 with
+ * start <= end, like the year range — RangeSlider throws otherwise.
+ */
+internal fun clampedRatingRange(
+    ratingMin: Float,
+    ratingMax: Float,
+): ClosedFloatingPointRange<Float> {
+    val start = ratingMin.coerceIn(0f, 5f)
+    val end = ratingMax.coerceIn(start, 5f)
+    return start..end
+}
+
 internal fun clampedYearRange(
     yearMin: Float,
     yearMax: Float,
@@ -342,6 +356,9 @@ fun LibraryScreen(
     // Saveable by id (not the captured item) so rotation keeps the dialog
     // and saving always applies to the current copy of the title (#365).
     var ratingEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Session key (hunt8 D9): a cancelled draft must not resurrect
+    // on reopen via the saved-state registry; rotation keeps it.
+    var ratingEditSession by rememberSaveable { mutableIntStateOf(0) }
     var showListExport by rememberSaveable { mutableStateOf(false) }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
@@ -734,8 +751,15 @@ fun LibraryScreen(
                     Modifier
                         .then(
                             if (filterHeightPx > 0) {
-                                Modifier.height(
-                                    with(density) {
+                                // heightIn, not height (hunt8 D15):
+                                // if the content shrinks while
+                                // partially collapsed, the measured
+                                // height drops below the slice and
+                                // onSizeChanged can re-derive the
+                                // natural height instead of keeping
+                                // a stale collapse distance.
+                                Modifier.heightIn(
+                                    max = with(density) {
                                         (filterHeightPx - filterCollapsePx).coerceAtLeast(0f).toDp()
                                     }
                                 )
@@ -752,7 +776,16 @@ fun LibraryScreen(
                             // measured and collapse stayed dead (#555).
                             // Later measures only count while expanded:
                             // collapsed, the size is the remaining slice.
-                            if (it.height > 0 &&
+                            if (it.height > 0 && filterHeightPx > 0 &&
+                                filterCollapsePx > 0f &&
+                                it.height < filterHeightPx - filterCollapsePx
+                            ) {
+                                // Content shrank under the slice:
+                                // natural height is measured +
+                                // collapsed distance.
+                                filterHeightPx =
+                                    (it.height + filterCollapsePx).toInt()
+                            } else if (it.height > 0 &&
                                 (filterHeightPx == 0 || filterCollapsePx == 0f)
                             ) {
                                 val firstMeasure = filterHeightPx == 0
@@ -943,13 +976,14 @@ fun LibraryScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            "${ratingMin.toInt()} – ${ratingMax.toInt()} ★",
+                            "${clampedRatingRange(ratingMin, ratingMax).start.toInt()} – " +
+                                "${clampedRatingRange(ratingMin, ratingMax).endInclusive.toInt()} ★",
                             fontSize = 12.sp,
                             color = p.muted
                         )
                     }
                     RangeSlider(
-                        value = ratingMin..ratingMax,
+                        value = clampedRatingRange(ratingMin, ratingMax),
                         onValueChange = { range ->
                             ratingMin = range.start
                             ratingMax = range.endInclusive
@@ -1160,7 +1194,7 @@ fun LibraryScreen(
                             now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
-                            onRate = { ratingEditId = item.id },
+                            onRate = { ratingEditSession++; ratingEditId = item.id },
                             // Manual mode: long-press belongs to reorder.
                             onQuickStatus = if (manualSort) null else onQuickStatus,
                             // Placement only: a fade-in spec runs for every
@@ -1229,7 +1263,7 @@ fun LibraryScreen(
                                         now = now,
                                         onClick = { onOpen(item) },
                                         onPin = { onPin(item.id) },
-                                        onRate = { ratingEditId = item.id },
+                                        onRate = { ratingEditSession++; ratingEditId = item.id },
                                         onQuickStatus = if (manualSort) null else onQuickStatus,
                                         modifier = Modifier
                                             .width(112.dp)
@@ -1325,7 +1359,7 @@ fun LibraryScreen(
                                 now = now,
                                 onClick = { onOpen(item) },
                                 onPin = { onPin(item.id) },
-                                onRate = { ratingEditId = item.id },
+                                onRate = { ratingEditSession++; ratingEditId = item.id },
                                 onQuickStatus = if (manualSort) null else onQuickStatus,
                                 modifier = itemModifier
                             )
@@ -1334,7 +1368,7 @@ fun LibraryScreen(
                                 now = now,
                                 onClick = { onOpen(item) },
                                 onPin = { onPin(item.id) },
-                                onRate = { ratingEditId = item.id },
+                                onRate = { ratingEditSession++; ratingEditId = item.id },
                                 // Manual mode: long-press drag wins
                                 // over the quick-status menu.
                                 onQuickStatus = if (manualSort) null else onQuickStatus,
@@ -1410,7 +1444,7 @@ fun LibraryScreen(
 
     // Vetro P3c: in-place rating dialog opened from a card's score badge.
     list.firstOrNull { it.id == ratingEditId }?.let { target ->
-        var draft by rememberSaveable(target.id) { mutableIntStateOf(target.rating) }
+        var draft by rememberSaveable(target.id, ratingEditSession) { mutableIntStateOf(target.rating) }
         // Display size: the dialog is a separate window at window
         // density, so MainActivity's scaled LocalDensity is captured
         // here and re-provided inside each dialog slot.
