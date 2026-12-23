@@ -18,8 +18,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -49,14 +51,23 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.DataSaverOn
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HourglassTop
@@ -81,9 +92,9 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -127,7 +138,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -241,8 +255,11 @@ private val NeoTone.labelRes: Int
     }
 
 /**
- * Theme popup opened from its own top-bar button. [onOpenStudio] launches the
- * full-screen Theme Studio for deep customisation.
+ * Look & Feel panel opened from its own top-bar button (#583): the same
+ * blurred Dialog presentation as Settings — same backdrop spec, dismiss
+ * and back behaviour — instead of the old narrow dropdown list. There is
+ * deliberately no search field. [onOpenStudio] launches the full-screen
+ * Theme Studio for deep customisation.
  */
 @Composable
 fun SerieeThemeMenu(
@@ -252,22 +269,20 @@ fun SerieeThemeMenu(
     onOpenStudio: () -> Unit
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val systemDark = isSystemInDarkTheme()
     // Display size: MainActivity scales LocalDensity for the activity
-    // composition, but the DropdownMenu popup is a separate window and
-    // its content renders at window density, so the scaled density is
-    // captured here and re-provided inside the menu content below.
-    // The menu container itself (width, shape, border) is measured in
-    // the popup window too, so its dp values are pre-multiplied by the
-    // same factor; screenWidthDp/screenHeightDp are window dp.
+    // composition, but a Dialog is a separate window and its content
+    // renders at window density, so the scaled density is captured here
+    // and re-provided inside the panel content below. The panel container
+    // itself (width, padding, border) is measured in the dialog window
+    // too, so its dp values are pre-multiplied by the same factor;
+    // screenWidthDp/screenHeightDp are window dp.
     val scaledDensity = LocalDensity.current
     val uiScale = vm.uiScalePercent / 100f
-    // Tall enough for the whole Look & Feel page: the old 560 dp cap
-    // kept the lower settings below the fold no matter how compact the
-    // content got, so the cap rises together with the compact layout.
-    // maxHeight is applied inside the scaled content, so the screen
-    // cap is divided by the scale to keep the physical height at 90%
-    // of the screen at every display size.
+    // maxHeight is applied inside the scaled content, so the screen cap
+    // is divided by the scale to keep the physical height at 90% of the
+    // screen at every display size.
     val maxHeight = minOf(
         760.dp,
         LocalConfiguration.current.screenHeightDp.dp * 0.90f / uiScale
@@ -279,8 +294,8 @@ fun SerieeThemeMenu(
     // once, when the thumb is released. Reset on every open, so an
     // interrupted drag never leaves a stale preview behind.
     var previewPercent by remember { mutableStateOf(vm.uiScalePercent) }
-    // Poster language lives in Look & Feel now (#532): a sub-page of
-    // the palette panel instead of a Settings row.
+    // Poster language lives in Look & Feel (#532): a sub-page of the
+    // panel instead of a Settings row.
     var showPosterLanguage by remember { mutableStateOf(false) }
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -288,64 +303,134 @@ fun SerieeThemeMenu(
             showPosterLanguage = false
         }
     }
-    BackHandler(enabled = expanded && showPosterLanguage) {
-        showPosterLanguage = false
-    }
 
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = {
-            // Accessibility/keyboard slider adjustment may change the value
-            // without ever firing onValueChangeFinished; committing a
-            // differing preview on dismiss keeps that path from silently
-            // discarding the change.
-            if (previewPercent != vm.uiScalePercent) {
-                vm.setUiScalePercent(previewPercent)
+    if (expanded) {
+        Dialog(
+            onDismissRequest = {
+                // Accessibility/keyboard slider adjustment may change the
+                // value without ever firing onValueChangeFinished;
+                // committing a differing preview on dismiss keeps that
+                // path from silently discarding the change.
+                if (previewPercent != vm.uiScalePercent) {
+                    vm.setUiScalePercent(previewPercent)
+                }
+                onDismiss()
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            // Back presses are delivered to the dialog's own window.
+            // Only intercept on the poster-language sub-page (return to
+            // the panel); at the root, let the Dialog's own
+            // predictive-back handling dismiss via onDismissRequest —
+            // the same rule the Settings dialog follows.
+            BackHandler(enabled = showPosterLanguage) {
+                showPosterLanguage = false
             }
-            onDismiss()
-        },
-        shape = if (p.isNeoBrutalist) {
-            RoundedCornerShape(8.dp * uiScale)
-        } else {
-            RoundedCornerShape(24.dp * uiScale)
-        },
-        containerColor = p.popupContainerColor(),
-        tonalElevation = 0.dp,
-        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp * uiScale,
-        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp * uiScale, p.border) else null,
-        // Never wider than the window: fixed 336dp clipped in narrow
-        // windows / split-screen (#367). The 336dp is scaled content
-        // width, so it is pre-multiplied for the popup window; the
-        // screen cap and the 240dp floor stay in window dp.
-        modifier = Modifier.width(
-            minOf(336.dp * uiScale, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
-                .coerceAtLeast(240.dp)
-        )
-    ) {
-        CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        if (showPosterLanguage) {
-            PosterLanguagePage(
-                maxHeight = maxHeight,
-                selected = vm.posterLanguage,
-                onBack = { showPosterLanguage = false },
-                onSelect = vm::setPosterLanguage
-            )
-        } else {
-            ThemePage(
-                vm = vm,
-                systemDark = systemDark,
-                maxHeight = maxHeight,
-                onBack = onDismiss,
-                onCustomize = {
-                    onDismiss()
-                    onOpenStudio()
+            val backdrop = overflowBackdropSpec(p)
+            OverflowPopupBackdrop(backdrop)
+            Surface(
+                shape = backdrop.shape,
+                color = p.overflowContainerColor(backdrop.cardAlpha),
+                border = if (p.isNeoBrutalist) {
+                    BorderStroke(2.5.dp * uiScale, p.border)
+                } else {
+                    null
                 },
-                previewPercent = previewPercent,
-                onPreviewChange = { previewPercent = it },
-                onPreviewFinished = { vm.setUiScalePercent(previewPercent) },
-                onPosterLanguage = { showPosterLanguage = true }
-            )
-        }
+                shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp * uiScale,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    // Same 420dp cap as Settings, pre-multiplied so the
+                    // scaled content keeps its layout width; never wider
+                    // than the window (split-screen / narrow windows).
+                    .widthIn(
+                        max = minOf(
+                            420.dp * uiScale,
+                            LocalConfiguration.current.screenWidthDp.dp - 32.dp
+                        ).coerceAtLeast(240.dp)
+                    )
+                    .fillMaxWidth()
+                    .testTag("lookfeel-panel")
+            ) {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    AnimatedContent(
+                        targetState = showPosterLanguage,
+                        label = "lookFeelPage",
+                        transitionSpec = {
+                            val slideSpec = motionSpecOrSnap(
+                                reduceMotion,
+                                tween<androidx.compose.ui.unit.IntOffset>(
+                                    durationMillis = 220,
+                                    easing = SerieeMotion.EaseOutExpo
+                                )
+                            )
+                            val fadeInSpec = motionSpecOrSnap(
+                                reduceMotion,
+                                tween<Float>(
+                                    durationMillis = 190,
+                                    easing = SerieeMotion.StandardEasing
+                                )
+                            )
+                            val fadeOutSpec = motionSpecOrSnap(
+                                reduceMotion,
+                                tween<Float>(
+                                    durationMillis = 130,
+                                    easing = SerieeMotion.StandardEasing
+                                )
+                            )
+                            val transition = if (targetState) {
+                                (slideInHorizontally(slideSpec) { it / 4 } +
+                                    fadeIn(fadeInSpec)) togetherWith
+                                    (slideOutHorizontally(slideSpec) { -it / 4 } +
+                                        fadeOut(fadeOutSpec))
+                            } else {
+                                (slideInHorizontally(slideSpec) { -it / 4 } +
+                                    fadeIn(fadeInSpec)) togetherWith
+                                    (slideOutHorizontally(slideSpec) { it / 4 } +
+                                        fadeOut(fadeOutSpec))
+                            }
+                            transition using SizeTransform(
+                                clip = true,
+                                sizeAnimationSpec = { _, _ ->
+                                    motionSpecOrSnap(
+                                        reduceMotion,
+                                        tween(
+                                            durationMillis = 220,
+                                            easing = SerieeMotion.EaseOutExpo
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    ) { posterLanguagePage ->
+                        if (posterLanguagePage) {
+                            PosterLanguagePage(
+                                maxHeight = maxHeight,
+                                selected = vm.posterLanguage,
+                                onBack = { showPosterLanguage = false },
+                                onSelect = vm::setPosterLanguage
+                            )
+                        } else {
+                            ThemePage(
+                                vm = vm,
+                                systemDark = systemDark,
+                                maxHeight = maxHeight,
+                                onBack = onDismiss,
+                                onCustomize = {
+                                    onDismiss()
+                                    onOpenStudio()
+                                },
+                                previewPercent = previewPercent,
+                                onPreviewChange = { previewPercent = it },
+                                onPreviewFinished = {
+                                    vm.setUiScalePercent(previewPercent)
+                                },
+                                onPosterLanguage = { showPosterLanguage = true }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1494,16 +1579,39 @@ private fun ThemePage(
         highContrast = vm.customHighContrast,
         extras = vm.customExtras
     )
+    val onLabel = stringResource(R.string.automation_on)
+    val offLabel = stringResource(R.string.automation_off)
+    val onOff = { on: Boolean -> if (on) onLabel else offLabel }
+    // Battery-saver AMOLED only replaces Classic in dark mode (#328):
+    // elsewhere the tile is inert, so disable it and let its long-press
+    // detail say why instead of promising pure black that never arrives.
+    val batteryAmoledApplies = vm.themeStyle == AppThemeStyle.Classic && !p.isLight
+
     Column(
         Modifier
             .fillMaxWidth()
             .heightIn(max = maxHeight)
             .verticalScroll(rememberScrollState())
+            .testTag("lookfeel-list")
     ) {
         MenuHeader(stringResource(R.string.theme), onBack)
+        Text(
+            stringResource(R.string.lookfeel_long_press_hint),
+            fontSize = 11.sp,
+            color = p.muted,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+        )
 
-        SectionLabel(stringResource(R.string.theme_appearance))
-        Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+        // ---- Theme --------------------------------------------------
+        SectionLabel(stringResource(LookFeelCategory.Theme.labelRes))
+        Text(
+            stringResource(R.string.theme_appearance),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
+            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp)
+        )
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             // Symbols only: the three modes read fine as icons (system =
             // half-and-half, light = sun, dark = moon). The text labels
             // stay as content descriptions so TalkBack still names them.
@@ -1518,27 +1626,37 @@ private fun ThemePage(
                 onSelect = { index -> vm.setThemeMode(AppThemeMode.entries[index]) }
             )
         }
-
-        SectionLabel(stringResource(R.string.theme_style))
+        Text(
+            stringResource(R.string.theme_style),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
+        )
         Column(
-            Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Four-column grid of vertical cells (swatch over name):
-            // even the two-column grid left this page tall enough that
-            // the switches below stayed hidden until a scroll. A cell
-            // now carries swatch + name only; the selected style's
-            // description sits under the grid, and its extra controls
-            // (Metro accents, Neo tones, the Custom editor) open below.
-            AppThemeStyle.entries.chunked(4).forEach { rowStyles ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowStyles.forEach { style ->
+            // Two-column theme preview tiles (#583), shaped like the
+            // Settings tiles for the active theme, with the existing
+            // swatch as the mini preview and an accent border on the
+            // active style. The selected style's description sits under
+            // the grid; its extra controls (Metro accents, Neo tones,
+            // Cyber accents, the Custom editor) open below.
+            AppThemeStyle.entries.chunked(2).forEachIndexed { rowIndex, rowStyles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowStyles.forEachIndexed { columnIndex, style ->
+                        val index = rowIndex * 2 + columnIndex
                         val isSelected = style == vm.themeStyle
                         // Material You needs Android 12+ dynamic colour;
                         // pre-12 it silently fell back, so don't offer it
                         // as selectable there (#362).
                         val styleEnabled = style != AppThemeStyle.MaterialYou ||
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        val tileShape = settingsTileShape(p)
                         val selectedBg by animateColorAsState(
                             targetValue = when {
                                 !isSelected -> Color.Transparent
@@ -1546,42 +1664,57 @@ private fun ThemePage(
                                 p.isMetro -> p.accent
                                 else -> p.accentSoft
                             },
-                            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
-                            label = "themeCellBg_${style.name}"
+                            animationSpec = motionSpec(
+                                tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)
+                            ),
+                            label = "themeTileBg_${style.name}"
                         )
-                        val cellShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 14.dp)
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 70.dp)
-                                .clip(cellShape)
-                                .background(selectedBg)
+                                .fillMaxHeight()
+                                .heightIn(min = 104.dp)
+                                .focusRing(p.accentForeground, tileShape)
+                                .settingsTileBackground(p, tileShape, index)
+                                .then(
+                                    if (isSelected && !p.isMetro) {
+                                        Modifier.background(selectedBg, tileShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .border(
                                     BorderStroke(
-                                        if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                        when {
+                                            isSelected -> 2.dp
+                                            p.isNeoBrutalist -> 2.dp
+                                            else -> 1.dp
+                                        },
                                         when {
                                             p.isNeoBrutalist -> NeoBrutalistColors.Black
                                             isSelected -> p.accentForeground
                                             else -> p.border
                                         }
                                     ),
-                                    cellShape
+                                    tileShape
                                 )
+                                .semantics(mergeDescendants = true) {}
                                 .selectable(
                                     selected = isSelected,
                                     enabled = styleEnabled,
                                     role = Role.RadioButton
                                 ) {
                                     vm.setThemeStyle(style)
-                                    // Custom is an editor, not a dead end: selecting it opens
-                                    // the colour/surface controls straight away.
+                                    // Custom is an editor, not a dead end:
+                                    // selecting it opens the colour/surface
+                                    // controls straight away.
                                     if (style == AppThemeStyle.Custom) onCustomize()
                                 }
-                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 ThemeSwatch(
                                     mode = vm.themeMode,
@@ -1590,44 +1723,64 @@ private fun ThemePage(
                                     custom = custom,
                                     reduceTransparency = vm.reduceTransparency
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    stringResource(style.labelRes),
-                                    fontSize = 10.sp,
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = when {
-                                        p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
-                                        p.isNeoBrutalist -> p.text
-                                        p.isMetro && isSelected -> p.onAccent
-                                        isSelected -> p.accentForeground
-                                        else -> p.text
-                                    },
-                                    // Two lines before ellipsizing: names
-                                    // like "Material You" clipped in the
-                                    // ~70dp cells at larger fonts (#386).
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 12.sp
-                                )
+                                Spacer(Modifier.weight(1f))
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = when {
+                                            p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                            p.isMetro -> p.onAccent
+                                            else -> p.accentForeground
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                stringResource(style.labelRes),
+                                fontSize = 14.sp,
+                                fontFamily = if (p.isCyber) {
+                                    FontFamily.Monospace
+                                } else {
+                                    FontFamily.Default
+                                },
+                                fontWeight = if (p.isNeoBrutalist) {
+                                    FontWeight.ExtraBold
+                                } else {
+                                    FontWeight.Bold
+                                },
+                                color = when {
+                                    p.isNeoBrutalist && isSelected ->
+                                        NeoBrutalistColors.Black
+                                    p.isMetro && index % 2 == 0 -> p.onAccent
+                                    p.isMetro -> p.onPrimary
+                                    !styleEnabled -> p.muted
+                                    else -> p.text
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 17.sp
+                            )
                             if (isSelected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = when {
+                                Text(
+                                    stringResource(R.string.lookfeel_theme_active),
+                                    fontSize = 11.sp,
+                                    color = when {
                                         p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                        p.isMetro -> p.onAccent
+                                        p.isMetro && index % 2 == 0 ->
+                                            p.onAccent.copy(alpha = 0.85f)
+                                        p.isMetro -> p.onPrimary.copy(alpha = 0.85f)
                                         else -> p.accentForeground
                                     },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(14.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-                    repeat(4 - rowStyles.size) {
+                    if (rowStyles.size == 1) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
@@ -1843,152 +1996,176 @@ private fun ThemePage(
                     }
                 }
             }
-            if (vm.themeStyle == AppThemeStyle.Custom) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(onClick = onCustomize)
-                        .padding(start = 2.dp, top = 2.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.Palette,
-                        contentDescription = null,
-                        tint = if (p.isNeoBrutalist) p.text else p.accentForeground,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.theme_customize),
-                        fontSize = 12.sp,
-                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                        color = if (p.isNeoBrutalist) p.text else p.accentForeground
-                    )
-                }
-            }
+        }
+        if (vm.themeStyle == AppThemeStyle.Custom) {
+            SettingsTileGrid(
+                listOf(
+                    SettingsTileEntry(
+                        icon = Icons.Filled.Palette,
+                        title = stringResource(R.string.theme_customize),
+                        value = stringResource(vm.themeStyle.labelRes),
+                        wide = true
+                    ) { onCustomize() }
+                )
+            )
         }
 
-        HorizontalDivider(
-            color = p.border,
-            thickness = if (p.isNeoBrutalist) 2.dp else 1.dp,
-            modifier = Modifier.padding(top = 2.dp)
+        // ---- Display ------------------------------------------------
+        SectionLabel(stringResource(LookFeelCategory.Display.labelRes))
+        SettingsTileGrid(
+            listOf(
+                SettingsTileEntry(
+                    icon = Icons.Filled.Tab,
+                    title = stringResource(R.string.settings_hide_tabs_scrolling),
+                    value = onOff(vm.hideTabsWhileScrolling),
+                    checked = vm.hideTabsWhileScrolling,
+                    onToggle = vm::setHideTabsWhileScrolling,
+                    description = stringResource(
+                        R.string.settings_hide_tabs_scrolling_desc
+                    )
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.GridView,
+                    title = stringResource(R.string.settings_layout_tiles),
+                    value = onOff(vm.settingsTilesEnabled),
+                    checked = vm.settingsTilesEnabled,
+                    onToggle = vm::setSettingsTilesEnabled,
+                    description = stringResource(R.string.settings_layout_tiles_desc)
+                )
+            )
         )
-        SwitchRow(
-            title = stringResource(R.string.theme_reduce_transparency),
-            subtitle = stringResource(R.string.theme_reduce_transparency_desc),
-            checked = vm.reduceTransparency,
-            onCheckedChange = vm::setReduceTransparency,
-            compact = true
+        FabStyleRow(
+            selected = vm.fabStyle,
+            onSelect = vm::setFabStyle
         )
-        SwitchRow(
-            title = stringResource(R.string.settings_reduce_motion),
-            subtitle = stringResource(R.string.settings_reduce_motion_desc),
-            checked = vm.reduceMotion,
-            onCheckedChange = vm::setReduceMotion,
-            compact = true
+
+        // ---- Poster -------------------------------------------------
+        SectionLabel(stringResource(LookFeelCategory.Poster.labelRes))
+        SettingsTileGrid(
+            listOf(
+                SettingsTileEntry(
+                    icon = Icons.Filled.ColorLens,
+                    title = stringResource(R.string.settings_poster_accent),
+                    value = onOff(vm.posterAccentEnabled),
+                    checked = vm.posterAccentEnabled,
+                    onToggle = vm::setPosterAccent,
+                    description = stringResource(R.string.settings_poster_accent_desc)
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.Movie,
+                    title = stringResource(R.string.settings_animated_poster),
+                    value = onOff(vm.animatedPoster),
+                    checked = vm.animatedPoster,
+                    onToggle = vm::setAnimatedPoster,
+                    description = stringResource(R.string.settings_animated_poster_desc)
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.Image,
+                    title = stringResource(R.string.poster_language),
+                    value = stringResource(vm.posterLanguage.labelRes)
+                ) { onPosterLanguage() }
+            )
         )
-        SwitchRow(
-            title = stringResource(R.string.settings_poster_accent),
-            subtitle = stringResource(R.string.settings_poster_accent_desc),
-            checked = vm.posterAccentEnabled,
-            onCheckedChange = vm::setPosterAccent,
-            compact = true
-        )
-        SwitchRow(
-            title = stringResource(R.string.settings_animated_poster),
-            subtitle = stringResource(R.string.settings_animated_poster_desc),
-            checked = vm.animatedPoster,
-            onCheckedChange = vm::setAnimatedPoster,
-            compact = true
-        )
-        // Poster language moved here from Settings (#532).
-        SettingRow(
-            icon = Icons.Filled.Image,
-            title = stringResource(R.string.poster_language),
-            value = stringResource(vm.posterLanguage.labelRes)
-        ) { onPosterLanguage() }
-        SwitchRow(
-            title = stringResource(R.string.settings_hide_tabs_scrolling),
-            subtitle = stringResource(R.string.settings_hide_tabs_scrolling_desc),
-            checked = vm.hideTabsWhileScrolling,
-            onCheckedChange = vm::setHideTabsWhileScrolling,
-            compact = true
-        )
-        SwitchRow(
-            title = stringResource(R.string.settings_layout_tiles),
-            subtitle = stringResource(R.string.settings_layout_tiles_desc),
-            checked = vm.settingsTilesEnabled,
-            onCheckedChange = vm::setSettingsTilesEnabled,
-            compact = true
-        )
+
+        // ---- Background & screen ------------------------------------
+        SectionLabel(stringResource(LookFeelCategory.BackgroundScreen.labelRes))
         CustomBackgroundControls(vm)
-        SwitchRow(
-            title = stringResource(R.string.settings_data_saver),
-            subtitle = if (vm.dataSaver &&
-                vm.posterLanguage != PosterLanguage.Original
-            ) {
-                // Poster-language search spends an extra TMDB image
-                // request per hit even on metered data; say so where
-                // the user turned data saver on (hunt4-I).
-                stringResource(R.string.settings_data_saver_desc) + "\n" +
-                    stringResource(R.string.settings_data_saver_poster_language_note)
-            } else {
-                stringResource(R.string.settings_data_saver_desc)
-            },
-            checked = vm.dataSaver,
-            onCheckedChange = vm::setDataSaver,
-            compact = true
-        )
-        // Battery-saver AMOLED only replaces Classic in dark mode (#328):
-        // elsewhere the switch is inert, so disable it and say why instead
-        // of promising pure black that never arrives.
-        val batteryAmoledApplies = vm.themeStyle == AppThemeStyle.Classic && !p.isLight
-        SwitchRow(
-            title = stringResource(R.string.theme_battery_amoled),
-            subtitle = stringResource(
-                if (batteryAmoledApplies) {
-                    R.string.theme_battery_amoled_desc
-                } else {
-                    R.string.theme_battery_amoled_inert_desc
-                }
-            ),
-            checked = vm.batterySaverAmoled,
-            onCheckedChange = vm::setBatterySaverAmoled,
-            compact = true,
-            enabled = batteryAmoledApplies
-        )
-        SwitchRow(
-            title = stringResource(R.string.settings_hide_status_bar),
-            subtitle = stringResource(R.string.settings_hide_status_bar_desc),
-            checked = vm.hideStatusBar,
-            onCheckedChange = vm::setHideStatusBar,
-            compact = true
-        )
-        SwitchRow(
-            title = stringResource(R.string.settings_hide_nav_bar),
-            subtitle = stringResource(R.string.settings_hide_nav_bar_desc),
-            checked = vm.hideNavigationBar,
-            onCheckedChange = vm::setHideNavigationBar,
-            compact = true
-        )
-        SwitchRow(
-            title = stringResource(R.string.settings_keep_screen_on),
-            subtitle = stringResource(R.string.settings_keep_screen_on_desc),
-            checked = vm.keepScreenOn,
-            onCheckedChange = vm::setKeepScreenOn,
-            compact = true
-        )
         UiSizeRow(
             percent = previewPercent,
             committedPercent = vm.uiScalePercent,
             onSelect = onPreviewChange,
             onFinished = onPreviewFinished
         )
-        FabStyleRow(
-            selected = vm.fabStyle,
-            onSelect = vm::setFabStyle
+        SettingsTileGrid(
+            listOf(
+                SettingsTileEntry(
+                    icon = Icons.Filled.DataSaverOn,
+                    title = stringResource(R.string.settings_data_saver),
+                    value = onOff(vm.dataSaver),
+                    checked = vm.dataSaver,
+                    onToggle = vm::setDataSaver,
+                    description = if (vm.dataSaver &&
+                        vm.posterLanguage != PosterLanguage.Original
+                    ) {
+                        // Poster-language search spends an extra TMDB
+                        // image request per hit even on metered data;
+                        // say so where the user turned data saver on
+                        // (hunt4-I).
+                        stringResource(R.string.settings_data_saver_desc) + "\n" +
+                            stringResource(
+                                R.string.settings_data_saver_poster_language_note
+                            )
+                    } else {
+                        stringResource(R.string.settings_data_saver_desc)
+                    }
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.BatterySaver,
+                    title = stringResource(R.string.theme_battery_amoled),
+                    value = onOff(vm.batterySaverAmoled),
+                    checked = vm.batterySaverAmoled,
+                    onToggle = vm::setBatterySaverAmoled,
+                    enabled = batteryAmoledApplies,
+                    description = stringResource(
+                        if (batteryAmoledApplies) {
+                            R.string.theme_battery_amoled_desc
+                        } else {
+                            R.string.theme_battery_amoled_inert_desc
+                        }
+                    )
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.VisibilityOff,
+                    title = stringResource(R.string.settings_hide_status_bar),
+                    value = onOff(vm.hideStatusBar),
+                    checked = vm.hideStatusBar,
+                    onToggle = vm::setHideStatusBar,
+                    description = stringResource(R.string.settings_hide_status_bar_desc)
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.Fullscreen,
+                    title = stringResource(R.string.settings_hide_nav_bar),
+                    value = onOff(vm.hideNavigationBar),
+                    checked = vm.hideNavigationBar,
+                    onToggle = vm::setHideNavigationBar,
+                    description = stringResource(R.string.settings_hide_nav_bar_desc)
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.StayCurrentPortrait,
+                    title = stringResource(R.string.settings_keep_screen_on),
+                    value = onOff(vm.keepScreenOn),
+                    checked = vm.keepScreenOn,
+                    onToggle = vm::setKeepScreenOn,
+                    description = stringResource(R.string.settings_keep_screen_on_desc)
+                )
+            )
         )
+
+        // ---- Accessibility ------------------------------------------
+        SectionLabel(stringResource(LookFeelCategory.Accessibility.labelRes))
+        SettingsTileGrid(
+            listOf(
+                SettingsTileEntry(
+                    icon = Icons.Filled.Opacity,
+                    title = stringResource(R.string.theme_reduce_transparency),
+                    value = onOff(vm.reduceTransparency),
+                    checked = vm.reduceTransparency,
+                    onToggle = vm::setReduceTransparency,
+                    description = stringResource(
+                        R.string.theme_reduce_transparency_desc
+                    )
+                ),
+                SettingsTileEntry(
+                    icon = Icons.Filled.Animation,
+                    title = stringResource(R.string.settings_reduce_motion),
+                    value = onOff(vm.reduceMotion),
+                    checked = vm.reduceMotion,
+                    onToggle = vm::setReduceMotion,
+                    description = stringResource(R.string.settings_reduce_motion_desc)
+                )
+            )
+        )
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -2152,13 +2329,12 @@ private fun UiSizeRow(
                 color = if (p.isNeoBrutalist) p.text else p.accentForeground
             )
         }
+        // Full description, never truncated (#583).
         Text(
             stringResource(R.string.settings_ui_size_desc),
             fontSize = 10.sp,
             color = p.muted,
-            lineHeight = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            lineHeight = 14.sp
         )
         Slider(
             value = percent.toFloat(),
@@ -2254,9 +2430,43 @@ private data class SettingsTileEntry(
     // Background action in flight (issue #536): spinner instead of the
     // chevron, tile locked, status announced as a polite live region.
     val loading: Boolean = false,
+    // False when the setting cannot take effect in the current state
+    // (e.g. AMOLED in battery saver outside Classic dark, #328). The tile
+    // still long-presses to its detail so the reason stays reachable.
+    val enabled: Boolean = true,
+    // Long description shown in a detail dialog on long-press instead of
+    // truncating inside the tile (#583). Null keeps the plain tile.
+    val description: String? = null,
     // Last so navigation entries can use a trailing lambda for the click.
     val onClick: () -> Unit = {}
 )
+
+/** Tile silhouette for the active theme, shared by Settings and Look & Feel tiles. */
+private fun settingsTileShape(p: SeriePalette): Shape = when {
+    p.isMetro -> RoundedCornerShape(0.dp)
+    p.isCyber -> CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp)
+    p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+    p.isGlass -> RoundedCornerShape(24.dp)
+    else -> RoundedCornerShape(18.dp)
+}
+
+/**
+ * Tile fill for the active theme: Metro solid accent/primary squares
+ * (alternating by [index] like Windows Phone), Cyber chamfer / Neo hard
+ * shadow / glass sheen via [liquidGlass], otherwise a palette card. A
+ * custom background photo shows through the glass/card treatments the
+ * same way it does behind Settings tiles.
+ */
+@Composable
+private fun Modifier.settingsTileBackground(
+    p: SeriePalette,
+    shape: Shape,
+    index: Int
+): Modifier = when {
+    p.isMetro -> clip(shape).background(if (index % 2 == 0) p.accent else p.primary)
+    p.isCyber || p.isNeoBrutalist || p.isGlass -> liquidGlass(shape = shape)
+    else -> clip(shape).background(p.card).border(1.dp, p.border, shape)
+}
 
 /** Two-column Settings tile grid; wide tiles span both columns. */
 @Composable
@@ -2301,34 +2511,80 @@ private fun SettingsTileGrid(entries: List<SettingsTileEntry>) {
  * [liquidGlass]), Glass/Liquid/Frost rounded glass, and every other style
  * a palette card. One merged TalkBack node per tile.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val shape: Shape = when {
-        p.isMetro -> RoundedCornerShape(0.dp)
-        p.isCyber -> CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp)
-        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
-        p.isGlass -> RoundedCornerShape(24.dp)
-        else -> RoundedCornerShape(18.dp)
-    }
+    val shape: Shape = settingsTileShape(p)
+    // Long-press detail (#583): the full description lives here, never
+    // truncated inside the tile.
+    var showDetail by remember(entry.title, entry.description) { mutableStateOf(false) }
+    val detailLabel = stringResource(R.string.lookfeel_detail_action)
     // Metro tiles are solid accent/primary fills like Windows Phone; the
     // foreground tokens keep text AA on either fill.
     val metroFill = if (index % 2 == 0) p.accent else p.primary
-    val foreground = if (p.isMetro) {
+    val baseForeground = if (p.isMetro) {
         if (index % 2 == 0) p.onAccent else p.onPrimary
     } else {
         p.text
     }
-    val mutedForeground = if (p.isMetro) foreground.copy(alpha = 0.85f) else p.muted
+    val foreground = if (entry.enabled) baseForeground else baseForeground.copy(alpha = 0.55f)
+    val mutedForeground = when {
+        !entry.enabled -> p.muted.copy(alpha = 0.6f)
+        p.isMetro -> foreground.copy(alpha = 0.85f)
+        else -> p.muted
+    }
     val toggle = entry.onToggle
+    val onLongClick: (() -> Unit)? = if (entry.description != null) {
+        { showDetail = true }
+    } else {
+        null
+    }
     val interaction = if (toggle != null && entry.checked != null) {
+        if (onLongClick != null) {
+            // combinedClickable keeps tap = toggle and long-press =
+            // detail; the switch state is announced via toggleableState
+            // so TalkBack hears the same node toggleable() would give.
+            // A disabled tile still opens its detail (that is where the
+            // reason lives), it just does not toggle.
+            Modifier
+                .semantics(mergeDescendants = true) {
+                    toggleableState = if (entry.checked) {
+                        ToggleableState.On
+                    } else {
+                        ToggleableState.Off
+                    }
+                    if (!entry.enabled) disabled()
+                }
+                .combinedClickable(
+                    enabled = !entry.loading,
+                    role = Role.Switch,
+                    onLongClickLabel = detailLabel,
+                    onLongClick = onLongClick,
+                    onClick = { if (entry.enabled) toggle(!entry.checked) }
+                )
+        } else {
+            Modifier
+                .semantics(mergeDescendants = true) {}
+                .toggleable(
+                    value = entry.checked,
+                    enabled = entry.enabled && !entry.loading,
+                    role = Role.Switch
+                ) { toggle(it) }
+        }
+    } else if (onLongClick != null) {
         Modifier
-            .semantics(mergeDescendants = true) {}
-            .toggleable(
-                value = entry.checked,
+            .semantics(mergeDescendants = true) {
+                if (entry.loading) liveRegion = LiveRegionMode.Polite
+                if (!entry.enabled) disabled()
+            }
+            .combinedClickable(
                 enabled = !entry.loading,
-                role = Role.Switch
-            ) { toggle(it) }
+                role = Role.Button,
+                onLongClickLabel = detailLabel,
+                onLongClick = onLongClick,
+                onClick = { if (entry.enabled) entry.onClick() }
+            )
     } else {
         Modifier
             .semantics(mergeDescendants = true) {
@@ -2336,7 +2592,7 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
             }
             .clickable(
                 role = Role.Button,
-                enabled = !entry.loading,
+                enabled = entry.enabled && !entry.loading,
                 onClick = entry.onClick
             )
     }
@@ -2347,19 +2603,7 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
             // vertically (hunt7 P3). The tile grows instead.
             .heightIn(min = if (entry.wide) 88.dp else 104.dp)
             .focusRing(p.accentForeground, shape)
-            .then(
-                when {
-                    p.isMetro -> Modifier.clip(shape).background(metroFill)
-                    // liquidGlass renders the Cyber chamfer, the
-                    // Neo-Brutalist hard shadow and the glass sheen.
-                    p.isCyber || p.isNeoBrutalist || p.isGlass ->
-                        Modifier.liquidGlass(shape = shape)
-                    else -> Modifier
-                        .clip(shape)
-                        .background(p.card)
-                        .border(1.dp, p.border, shape)
-                }
-            )
+            .settingsTileBackground(p, shape, index)
             .then(interaction)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
@@ -2385,6 +2629,7 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
             if (toggle != null && entry.checked != null) {
                 Switch(
                     checked = entry.checked,
+                    enabled = entry.enabled,
                     // Visual only: the tile owns the toggle.
                     onCheckedChange = null,
                     colors = SwitchDefaults.colors(
@@ -2432,6 +2677,62 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+    if (showDetail && entry.description != null) {
+        Dialog(onDismissRequest = { showDetail = false }) {
+            Surface(
+                shape = shape,
+                color = p.overflowContainerColor(1f),
+                border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+                shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth().testTag("lookfeel-tile-detail")
+            ) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            entry.icon,
+                            contentDescription = null,
+                            tint = if (p.isNeoBrutalist) p.text else p.accentForeground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            entry.title,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (entry.checked != null) {
+                            Text(
+                                stringResource(lookFeelTileStatusRes(entry.checked)),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.muted
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        entry.description,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = p.muted
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = { showDetail = false },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(
+                            stringResource(R.string.close),
+                            color = if (p.isNeoBrutalist) p.text else p.accentForeground
+                        )
+                    }
+                }
+            }
         }
     }
 }
