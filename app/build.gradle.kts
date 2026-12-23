@@ -234,7 +234,7 @@ dependencies {
     // #441, watch-together #448): ZXing core only for encode/decode;
     // CameraX powers the live scanner (CAMERA permission requested only
     // when Scan is tapped).
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
