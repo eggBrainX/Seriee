@@ -306,7 +306,7 @@ internal class BackupImportHolder(
      * composition that rotation, sheet close or re-lock already took.
      */
     internal fun postProcessNotice(notice: ProcessNotice) {
-        pendingProcessNotice = notice
+        enqueueProcessNotice(notice)
     }
 
     /** Acquires the guard and publishes [state]; returns the generation. */
@@ -2119,6 +2119,8 @@ internal class BackupImportHolder(
                     message = error.localizedMessage
                         ?: app.getString(R.string.error_read_backup),
                 ))
+                // Exactly one callback per check (hunt8 A7).
+                onResult(null)
             }
             encrypted?.let { isEncrypted ->
                 if (isEncrypted) {
