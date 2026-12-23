@@ -314,4 +314,25 @@ class ProcessStatusTest {
         // Re-entering the commit point stays committed.
         assertTrue(writeFirst.tryCommit())
     }
+
+    @Test
+    fun `catalog share notice only opens a sheet for a finished share file`() {
+        // Hunt8 D6: share sheets launch from the notice while unlocked.
+        val share = ProcessNotice(
+            kind = ProcessKind.EXPORT_PDF,
+            success = true,
+            sharePath = "/cache/shared/seriee-collection.pdf",
+        )
+        assertTrue(share.isCatalogShare)
+        assertTrue(
+            share.copy(kind = ProcessKind.EXPORT_CSV).isCatalogShare
+        )
+        // Cancelled, failed, path-less and non-catalog notices toast.
+        assertFalse(share.copy(cancelled = true).isCatalogShare)
+        assertFalse(share.copy(success = false).isCatalogShare)
+        assertFalse(share.copy(sharePath = null).isCatalogShare)
+        assertFalse(share.copy(kind = ProcessKind.EXPORT_BACKUP).isCatalogShare)
+        assertFalse(share.copy(kind = ProcessKind.RESTORE).isCatalogShare)
+    }
+
 }

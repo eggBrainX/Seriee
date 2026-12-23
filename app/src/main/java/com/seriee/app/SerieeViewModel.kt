@@ -95,8 +95,8 @@ import com.seriee.app.data.ProcessProgressUnit
 import com.seriee.app.data.ProcessStatusState
 import com.seriee.app.data.ProcessStep
 import com.seriee.app.ui.MigrationUiState
-import com.seriee.app.ui.shareCollectionCsv
-import com.seriee.app.ui.shareCollectionPdf
+import com.seriee.app.ui.renderCollectionCsvShareFile
+import com.seriee.app.ui.renderCollectionPdfShareFile
 import com.seriee.app.ui.writeCollectionCsv
 import com.seriee.app.ui.writeCollectionPdf
 import com.seriee.app.ui.NeoTone
@@ -387,12 +387,30 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _automationBusy = mutableStateOf<AutomationBusyKind?>(null)
     val automationBusy: AutomationBusyKind? get() = _automationBusy.value
 
+    /**
+     * Last preview / run result, owned here instead of the dialog's
+     * `remember` (hunt8 D8): rotating or closing/reopening the dialog
+     * mid-pass used to land the result in a disposed composition, so
+     * the spinner finished and nothing was ever shown. The preview is
+     * keyed to the exact library/config snapshots it described — a
+     * background refresh or a toggle change under the open dialog
+     * invalidates it instead of leaving a stale action list on screen.
+     */
+    private val _automationPreview = mutableStateOf<AutomationPreviewState?>(null)
+    val automationPreview: List<AutomationAction>?
+        get() = _automationPreview.value?.takeIf {
+            it.itemsSnapshot === items && it.configSnapshot === automationConfig
+        }?.actions
+    private val _automationLastRunCount = mutableStateOf<Int?>(null)
+    val automationLastRunCount: Int? get() = _automationLastRunCount.value
+
     fun setAutomationMasterEnabled(enabled: Boolean) {
         // A toggle during a restore/migration would be overwritten by
         // the carried settings snapshot (or overwrite it from the
         // pre-restore cache): refuse it; the switch snaps back and
         // the dialog disables the controls meanwhile (hunt8 A3/A11).
         if (guardedProcessRunning || migrationBusy) return
+        _automationPreview.value = null
         val updated = automationConfig.copy(masterEnabled = enabled)
         _automationConfig.value = updated
         repo.saveAutomationConfig(updated)
@@ -400,6 +418,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
         if (guardedProcessRunning || migrationBusy) return
+        _automationPreview.value = null
         val current = automationConfig
         val rules = if (enabled) current.enabledRules + rule
         else current.enabledRules - rule
@@ -421,22 +440,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * What the enabled rules would change right now, without changing it.
      * Computed on [Dispatchers.Default] over the whole library (issue
      * #536): a large library must not freeze the dialog on the main
-     * thread. [onResult] runs on the main thread; it is not called if a
-     * pass is already running (the dialog disables the buttons then).
+     * thread. The result lands in [automationPreview] (hunt8 D8), so it
+     * survives rotation and dialog dismiss/reopen; a no-op while a pass
+     * is already running (the dialog disables the buttons then).
      */
-    fun previewAutomation(onResult: (List<AutomationAction>) -> Unit) {
+    fun previewAutomation() {
         if (_automationBusy.value != null) return
         // Never compute against a library mid-restore/migration
         // (hunt8 A11); the holder likewise refuses restore work
         // while a pass is busy, so the two cannot overlap.
         if (guardedProcessRunning || migrationBusy) {
-            onResult(emptyList())
+            _automationPreview.value = null
             return
         }
+        _automationPreview.value = null
         _automationBusy.value = AutomationBusyKind.Preview
         viewModelScope.launch {
             try {
                 var actions: List<AutomationAction> = emptyList()
+                var snapshotItems: List<MediaItem> = items
+                var snapshotConfig: AutomationConfig = automationConfig
                 var snapshotCurrent = false
                 // Recompute if the library/config moved under the pass
                 // (background refresh), so the preview never describes a
@@ -444,8 +467,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 // the cap, report nothing rather than a stale preview
                 // (issue #555).
                 for (attempt in 0 until AUTOMATION_SNAPSHOT_ATTEMPTS) {
-                    val snapshotItems = items
-                    val snapshotConfig = automationConfig
+                    snapshotItems = items
+                    snapshotConfig = automationConfig
                     actions = withContext(Dispatchers.Default) {
                         AutomationRules.preview(
                             snapshotItems, snapshotConfig, System.currentTimeMillis()
@@ -455,7 +478,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         items === snapshotItems && automationConfig === snapshotConfig
                     if (snapshotCurrent) break
                 }
-                onResult(if (snapshotCurrent) actions else emptyList())
+                // A snapshot that never settled shows no preview at
+                // all rather than a stale one (issue #555); the user
+                // can tap Preview again once the library is quiet.
+                _automationPreview.value = if (snapshotCurrent) {
+                    AutomationPreviewState(actions, snapshotItems, snapshotConfig)
+                } else {
+                    null
+                }
             } finally {
                 _automationBusy.value = null
             }
@@ -464,8 +494,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Runs the enabled rules once, commits any changes through the normal
-     * commit path, and records the run in the log. [onDone] receives how
-     * many titles changed, on the main thread. A no-op (master off /
+     * commit path, and records the run in the log. A no-op (master off /
      * nothing to do) still logs only when it actually changed something,
      * so the log stays meaningful.
      *
@@ -476,17 +505,30 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * while the pass computes (background refresh, widget edit), the pass
      * recomputes on the fresh snapshot instead of committing over the
      * newer edit.
+     *
+     * [recordResult] is set only for the dialog's Run-now button: its
+     * count lands in [automationLastRunCount] (hunt8 D8) so rotation or
+     * dismiss/reopen cannot lose it, while cold-start passes never
+     * greet the dialog with a stale count.
      */
-    fun runAutomationNow(onDone: (Int) -> Unit = {}) {
+    fun runAutomationNow(recordResult: Boolean = false) {
         if (_automationBusy.value != null) return
         if (guardedProcessRunning || migrationBusy) {
-            onDone(0)
+            if (recordResult) {
+                _automationPreview.value = null
+                _automationLastRunCount.value = 0
+            }
             return
+        }
+        if (recordResult) {
+            _automationPreview.value = null
+            _automationLastRunCount.value = null
         }
         _automationBusy.value = AutomationBusyKind.Run
         viewModelScope.launch {
             try {
-                onDone(runAutomationPass())
+                val count = runAutomationPass()
+                if (recordResult) _automationLastRunCount.value = count
             } finally {
                 _automationBusy.value = null
             }
@@ -907,77 +949,128 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * PDF/CSV catalog export as guarded holder processes (hunt7 B):
      * same card/banner/cancel as backup export, so closing the sheet
      * or rotating never kills a render, and a catalog export can
-     * never overlap a restore (or vice versa). [onCancelled] fires
-     * only for a cancel accepted before the Write commit point.
+     * never overlap a restore (or vice versa).
+     *
+     * Terminal results go through the holder's [ProcessNotice] path
+     * (hunt8 D6), exactly like backup/restore: the shell shows them
+     * only while unlocked, so a long render finishing after sheet
+     * close, rotation or re-lock never toasts from a destroyed
+     * composition or over the app-lock gate. Share variants render to
+     * the cache and hand the file to the notice; the shell opens the
+     * share sheet when it consumes it unlocked. Work runs against the
+     * application context, never a captured activity.
      */
     fun startPdfCatalogExport(
-        context: Context,
         uri: Uri,
         scope: PdfCatalogScope,
-        onCancelled: () -> Unit,
-        onResult: (Result<Int>) -> Unit,
     ) {
         val snapshot = items
+        val app = getApplication<Application>()
         launchCatalogProcess(
             state = ProcessStatusState.exportPdf(),
-            onCancelled = onCancelled,
-            onResult = onResult,
+            noticeFor = { result ->
+                result.fold(
+                    onSuccess = { count ->
+                        com.seriee.app.data.ProcessNotice(
+                            kind = com.seriee.app.data.ProcessKind.EXPORT_PDF,
+                            success = true,
+                            count = count,
+                        )
+                    },
+                    onFailure = { err -> catalogFailureNotice(
+                        com.seriee.app.data.ProcessKind.EXPORT_PDF, err
+                    ) },
+                )
+            },
         ) { reportPages, onWriting ->
-            writeCollectionPdf(context, uri, snapshot, scope, reportPages, onWriting)
+            writeCollectionPdf(app, uri, snapshot, scope, reportPages, onWriting)
         }
     }
 
-    fun startPdfCatalogShare(
-        context: Context,
-        scope: PdfCatalogScope,
-        onCancelled: () -> Unit,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
+    fun startPdfCatalogShare(scope: PdfCatalogScope) {
         val snapshot = items
+        val app = getApplication<Application>()
         launchCatalogProcess(
             state = ProcessStatusState.exportPdf(),
-            onCancelled = onCancelled,
-            onResult = onResult,
+            noticeFor = { result ->
+                result.fold(
+                    onSuccess = { file ->
+                        com.seriee.app.data.ProcessNotice(
+                            kind = com.seriee.app.data.ProcessKind.EXPORT_PDF,
+                            success = true,
+                            sharePath = file.absolutePath,
+                        )
+                    },
+                    onFailure = { err -> catalogFailureNotice(
+                        com.seriee.app.data.ProcessKind.EXPORT_PDF, err
+                    ) },
+                )
+            },
         ) { reportPages, onWriting ->
-            shareCollectionPdf(context, snapshot, scope, reportPages, onWriting)
+            renderCollectionPdfShareFile(app, snapshot, scope, reportPages, onWriting)
         }
     }
 
-    fun startCsvCatalogExport(
-        context: Context,
-        uri: Uri,
-        onCancelled: () -> Unit,
-        onResult: (Result<Int>) -> Unit,
-    ) {
+    fun startCsvCatalogExport(uri: Uri) {
         val snapshot = items
+        val app = getApplication<Application>()
         launchCatalogProcess(
             state = ProcessStatusState.exportCsv(),
-            onCancelled = onCancelled,
-            onResult = onResult,
+            noticeFor = { result ->
+                result.fold(
+                    onSuccess = { count ->
+                        com.seriee.app.data.ProcessNotice(
+                            kind = com.seriee.app.data.ProcessKind.EXPORT_CSV,
+                            success = true,
+                            count = count,
+                        )
+                    },
+                    onFailure = { err -> catalogFailureNotice(
+                        com.seriee.app.data.ProcessKind.EXPORT_CSV, err
+                    ) },
+                )
+            },
         ) { _, onWriting ->
-            writeCollectionCsv(context, uri, snapshot, onWriting)
+            writeCollectionCsv(app, uri, snapshot, onWriting)
         }
     }
 
-    fun startCsvCatalogShare(
-        context: Context,
-        onCancelled: () -> Unit,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
+    fun startCsvCatalogShare() {
         val snapshot = items
+        val app = getApplication<Application>()
         launchCatalogProcess(
             state = ProcessStatusState.exportCsv(),
-            onCancelled = onCancelled,
-            onResult = onResult,
+            noticeFor = { result ->
+                result.fold(
+                    onSuccess = { file ->
+                        com.seriee.app.data.ProcessNotice(
+                            kind = com.seriee.app.data.ProcessKind.EXPORT_CSV,
+                            success = true,
+                            sharePath = file.absolutePath,
+                        )
+                    },
+                    onFailure = { err -> catalogFailureNotice(
+                        com.seriee.app.data.ProcessKind.EXPORT_CSV, err
+                    ) },
+                )
+            },
         ) { _, onWriting ->
-            shareCollectionCsv(context, snapshot, onWriting)
+            renderCollectionCsvShareFile(app, snapshot, onWriting)
         }
     }
+
+    private fun catalogFailureNotice(
+        kind: com.seriee.app.data.ProcessKind,
+        err: Throwable,
+    ) = com.seriee.app.data.ProcessNotice(
+        kind = kind,
+        success = false,
+        message = err.localizedMessage ?: "",
+    )
 
     private fun <T> launchCatalogProcess(
         state: ProcessStatusState,
-        onCancelled: () -> Unit,
-        onResult: (Result<T>) -> Unit,
+        noticeFor: (Result<T>) -> com.seriee.app.data.ProcessNotice,
         block: suspend (
             reportPages: (PdfExportProgress) -> Unit,
             onWriting: () -> Unit,
@@ -985,12 +1078,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val generation = backupHolder.tryBeginExternalProcess(state)
         if (generation == null) {
-            onResult(
-                Result.failure(
+            backupHolder.postProcessNotice(
+                catalogFailureNotice(
+                    state.kind,
                     IllegalStateException(
                         getApplication<Application>()
                             .getString(R.string.process_busy)
-                    )
+                    ),
                 )
             )
             return
@@ -1021,9 +1115,25 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 backupHolder.endExternalProcess(generation)
             }
-            withContext(Dispatchers.Main) {
-                if (cancelled) onCancelled() else result?.let(onResult)
-            }
+            // Posted to the holder, not a sheet callback (hunt8 D6):
+            // the shell consumes it only while unlocked, whenever
+            // that is, and a share file in the notice opens its sheet
+            // then — never over the lock gate.
+            backupHolder.postProcessNotice(
+                if (cancelled) {
+                    com.seriee.app.data.ProcessNotice(
+                        kind = state.kind,
+                        success = false,
+                        cancelled = true,
+                    )
+                } else {
+                    noticeFor(
+                        result ?: Result.failure(
+                            IllegalStateException("catalog export produced no result")
+                        )
+                    )
+                }
+            )
         }
         backupHolder.registerExternalProcessJob(generation, job)
     }
@@ -2443,6 +2553,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 /** A finished restore: how many items came in, plus the backup entries skipped while parsing. */
 /** Which automation pass is running off the main thread (issue #536). */
 enum class AutomationBusyKind { Preview, Run }
+
+/** A preview plus the snapshots it described (hunt8 D8 invalidation). */
+private data class AutomationPreviewState(
+    val actions: List<AutomationAction>,
+    val itemsSnapshot: List<MediaItem>,
+    val configSnapshot: AutomationConfig,
+)
 
 /** Snapshot recomputes before an automation pass commits as-is. */
 private const val AUTOMATION_SNAPSHOT_ATTEMPTS = 4

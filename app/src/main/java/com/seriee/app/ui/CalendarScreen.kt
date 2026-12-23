@@ -208,7 +208,7 @@ fun CalendarScreen(
         keyParts = listOf(list, today, zone.id)
     ) {
         calendarState(list, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone) to
-            upcomingCalendarEvents(list, today.atStartOfDay(zone).toInstant().toEpochMilli())
+            upcomingCalendarEvents(list, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
     }
     val state = calendarComputed?.first ?: CalendarState(today, emptyMap())
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
@@ -896,33 +896,26 @@ internal data class CalendarEntry(
 /**
  * Groups upcoming airings and releases by local day, soonest first. Days
  * before [today] are dropped — the calendar only looks forward, so elapsed
- * releases do not pile up in the tab forever (issue #105).
+ * releases do not pile up in the tab forever (issue #105). Candidates come
+ * from [upcomingCalendarEvents], the derivation shared with the .ics
+ * export (hunt8 D3): Completed/Dropped titles and weekly projections are
+ * treated identically on both surfaces, so a title the tab shows (or the
+ * "Next up" hero picks) is always exportable, and vice versa.
  */
 internal fun groupCalendarEntries(
     list: List<MediaItem>,
     zone: ZoneId,
     today: LocalDate
 ): Map<LocalDate, List<CalendarEntry>> {
-    val entries = list.mapNotNull { item ->
-        // Earliest upcoming of the two known dates: a stale past
-        // nextAirAt must not hide a future releaseDate (issue #288).
-        val projected = com.seriee.app.data.OngoingSeasonRules.projectedNextAir(
-            item, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone
-        )
-        val at = listOfNotNull(projected, item.nextAirAt, item.releaseDate)
-            .filter { !Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) }
-            .minOrNull() ?: return@mapNotNull null
-        val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-        // A tie (premiere: release and first airing are the same
-        // instant) counts as the airing, like the .ics export.
+    val fromMillis = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    val entries = upcomingCalendarEvents(list, fromMillis, zone).map { candidate ->
         CalendarEntry(
-            date = date,
-            at = at,
-            item = item,
-            isRelease = at == item.releaseDate && at != item.nextAirAt
+            date = Instant.ofEpochMilli(candidate.at).atZone(zone).toLocalDate(),
+            at = candidate.at,
+            item = candidate.item,
+            isRelease = candidate.isRelease
         )
-    }
-        .sortedWith(compareBy({ it.date }, { it.at }))
+    }.sortedWith(compareBy({ it.date }, { it.at }))
     return entries.groupBy { it.date }
 }
 

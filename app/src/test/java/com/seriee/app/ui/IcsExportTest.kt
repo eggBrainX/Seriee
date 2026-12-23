@@ -2,8 +2,10 @@ package com.seriee.app.ui
 
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
+import com.seriee.app.data.Season
 import com.seriee.app.data.WatchStatus
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -177,4 +179,42 @@ class IcsExportTest {
         assertEquals(30, icsDurationMinutes(item(episodeDurationMin = 99_999)))
         assertEquals(45, icsDurationMinutes(item(episodeDurationMin = 45)))
     }
+
+    @Test
+    fun `projected episode is exportable and completed dropped stay out of tab and export`() {
+        // Hunt8 D3: the tab and the .ics export share one derivation.
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 22)
+        val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val dayMs = 24L * 60 * 60 * 1000
+        fun airing(id: String, status: WatchStatus) = item(
+            id = id,
+            status = status,
+            nextAirAt = from - dayMs,
+            nextEpisode = 3,
+            nextEpisodeSeason = 1,
+        ).copy(
+            seasons = listOf(Season(number = 1, currentEp = 2, totalEp = 12)),
+            airing = true,
+        )
+        val items = listOf(
+            airing("watching", WatchStatus.Watching),
+            airing("done", WatchStatus.Completed),
+            airing("dropped", WatchStatus.Dropped),
+            item(id = "future", status = WatchStatus.Completed, nextAirAt = from + dayMs),
+        )
+        val candidates = upcomingCalendarEvents(items, from, zone)
+        assertEquals(listOf("watching"), candidates.map { it.item.id })
+        // Weekly projection: stored airing was yesterday, next is +6 days.
+        assertEquals(from + 6 * dayMs, candidates[0].at)
+        assertFalse(candidates[0].isRelease)
+        // The tab groups exactly the export candidates.
+        val grouped = groupCalendarEntries(items, zone, today)
+        assertEquals(
+            candidates.map { it.item.id },
+            grouped.values.flatten().map { it.item.id },
+        )
+        assertEquals(listOf(today.plusDays(6)), grouped.keys.toList())
+    }
+
 }

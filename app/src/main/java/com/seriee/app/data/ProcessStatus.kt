@@ -405,4 +405,17 @@ data class ProcessNotice(
     val fullBackup: Boolean = false,
     /** Failure detail, already localized where the holder knows how. */
     val message: String? = null,
-)
+    /** A cancel accepted before the commit point (hunt8 D6). */
+    val cancelled: Boolean = false,
+    /**
+     * Rendered catalog file waiting for its share sheet (hunt8 D6):
+     * the shell launches the chooser only while unlocked/foreground,
+     * instead of the render job popping it over the app-lock gate.
+     */
+    val sharePath: String? = null,
+) {
+    /** True when this notice should open a catalog share sheet. */
+    val isCatalogShare: Boolean
+        get() = success && !cancelled && sharePath != null &&
+            (kind == ProcessKind.EXPORT_PDF || kind == ProcessKind.EXPORT_CSV)
+}
