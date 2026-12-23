@@ -266,6 +266,7 @@ fun ProgressScreen(
                 )
                 if (result == SnackbarResult.ActionPerformed) {
                     if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
+                }
             }
         }
     }
@@ -1002,6 +1003,7 @@ fun ProgressScreen(
                             } else null
                         )
                     }
+                }
                 if (group.showDayHeader && section == ProgressSection.Watching) {
                     item(
                         key = "day-" + section.name + (group.day?.toString() ?: "none"),
