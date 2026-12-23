@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,8 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ExpandLess
@@ -52,7 +49,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +74,42 @@ enum class ProgressQuickFilter { All, NewEpisode, AlmostDone, NotStarted }
 enum class ProgressSection { Tonight, Watching, NotStarted, FinishedPaused }
 enum class ProgressDensity { Comfortable, Compact }
 enum class ProgressBadgeKind { NewEpisode, Finale, AlmostDone, Hiatus }
+
+/**
+ * One entry in the Progress filter dropdown beside Search. The quick
+ * filters (All / New episode / Almost done / Not started) live in that
+ * dropdown instead of a chip row; status filters stay available below
+ * them. Picking an entry sets both dimensions at once, so the dropdown
+ * always names exactly what is shown.
+ */
+internal data class ProgressFilterChoice(
+    val status: LibraryFilter,
+    val quick: ProgressQuickFilter
+)
+
+internal fun progressFilterChoices(): List<ProgressFilterChoice> =
+    listOf(ProgressFilterChoice(LibraryFilter.All, ProgressQuickFilter.All)) +
+        ProgressQuickFilter.entries
+            .filter { it != ProgressQuickFilter.All }
+            .map { ProgressFilterChoice(LibraryFilter.All, it) } +
+        libraryFilters
+            .filter { it != LibraryFilter.All }
+            .map { ProgressFilterChoice(it, ProgressQuickFilter.All) }
+
+/** The dropdown entry matching the current state, or null for a legacy
+ *  status+quick combination no single entry names. */
+internal fun progressFilterChoiceFor(
+    status: LibraryFilter,
+    quick: ProgressQuickFilter
+): ProgressFilterChoice? =
+    progressFilterChoices().firstOrNull { it.status == status && it.quick == quick }
+
+/**
+ * Streak/goal chips are the collapsed header's summary; when the header
+ * is expanded the streak card below already shows both, so the chips
+ * must not repeat them.
+ */
+fun showProgressStatChips(headerCollapsed: Boolean): Boolean = headerCollapsed
 
 private fun localDate(at: Long, zone: ZoneId): LocalDate =
     Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
@@ -495,7 +527,7 @@ fun ProgressGreetingHeader(
                 )
             )
         }
-        if (!collapsed) {
+        if (showProgressStatChips(collapsed)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -509,6 +541,8 @@ fun ProgressGreetingHeader(
                     stringResource(R.string.progress_goal_chip, weeklyWatched, weeklyGoal), p.success
                 )
             }
+        }
+        if (!collapsed) {
             // Labelled actions, not icon-only mystery buttons (hunt8 M5):
             // spin/marathon/density say what they do and what state they hold.
             FlowRow(
@@ -713,49 +747,6 @@ fun EpisodeDots(item: MediaItem, onDark: Boolean = false) {
                                     .copy(alpha = 0.35f)
                             }
                         )
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ProgressQuickFilterRow(
-    selected: ProgressQuickFilter,
-    counts: Map<ProgressQuickFilter, Int> = emptyMap(),
-    onSelect: (ProgressQuickFilter) -> Unit
-) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ProgressQuickFilter.entries.forEach { filter ->
-            val active = filter == selected
-            val label = stringResource(
-                when (filter) {
-                    ProgressQuickFilter.All -> R.string.filter_all
-                    ProgressQuickFilter.NewEpisode -> R.string.progress_filter_new
-                    ProgressQuickFilter.AlmostDone -> R.string.progress_filter_almost
-                    ProgressQuickFilter.NotStarted -> R.string.progress_filter_not_started
-                }
-            )
-            val count = counts[filter]
-            Box(
-                Modifier.heightIn(min = 48.dp)
-                    .liquidGlass(
-                        shape = themeCardShape(),
-                        tint = if (active) p.primary else p.chip
-                    )
-                    .selectable(selected = active, role = Role.RadioButton) { onSelect(filter) }
-                    .semantics { this.selected = active }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (count != null) "$label ($count)" else label,
-                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    color = if (active) p.onPrimary else p.text
                 )
             }
         }

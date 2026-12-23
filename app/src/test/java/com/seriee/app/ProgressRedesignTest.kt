@@ -24,6 +24,11 @@ import com.seriee.app.ui.progressDotCount
 import com.seriee.app.ui.progressRenderGroups
 import com.seriee.app.ui.progressSectionOf
 import com.seriee.app.ui.progressSwipeAction
+import com.seriee.app.ui.LibraryFilter
+import com.seriee.app.ui.progressFilterChoiceFor
+import com.seriee.app.ui.progressFilterChoices
+import com.seriee.app.ui.progressSectionOf
+import com.seriee.app.ui.showProgressStatChips
 import com.seriee.app.ui.remainingMinutes
 import com.seriee.app.ui.snoozeUntilTomorrow
 import org.junit.Assert.assertEquals
@@ -369,5 +374,46 @@ class ProgressRedesignTest {
             items.inDragOrder(listOf("d", "c", "b", "a")).map { it.id }
         )
         assertEquals(items, items.inDragOrder(null))
+    }
+    @Test fun statChipsOnlyWhenHeaderCollapsed() {
+        // Expanded header shows the streak card; chips would duplicate it.
+        assertTrue(showProgressStatChips(headerCollapsed = true))
+        assertFalse(showProgressStatChips(headerCollapsed = false))
+    }
+
+    @Test fun filterDropdownListsQuickFiltersThenStatuses() {
+        val choices = progressFilterChoices()
+        assertEquals(
+            listOf(
+                ProgressQuickFilter.All,
+                ProgressQuickFilter.NewEpisode,
+                ProgressQuickFilter.AlmostDone,
+                ProgressQuickFilter.NotStarted
+            ),
+            choices.take(4).map { it.quick }
+        )
+        assertTrue(choices.take(4).all { it.status == LibraryFilter.All })
+        // Status filters follow, without a second All entry.
+        assertEquals(
+            LibraryFilter.entries.filter { it != LibraryFilter.All },
+            choices.drop(4).map { it.status }
+        )
+        assertTrue(choices.drop(4).all { it.quick == ProgressQuickFilter.All })
+        assertEquals(choices.size, choices.distinct().size)
+    }
+
+    @Test fun filterChoiceForCurrentState() {
+        assertEquals(
+            ProgressQuickFilter.NewEpisode,
+            progressFilterChoiceFor(LibraryFilter.All, ProgressQuickFilter.NewEpisode)?.quick
+        )
+        assertEquals(
+            LibraryFilter.Watching,
+            progressFilterChoiceFor(LibraryFilter.Watching, ProgressQuickFilter.All)?.status
+        )
+        // Legacy combined state has no single dropdown entry.
+        assertNull(
+            progressFilterChoiceFor(LibraryFilter.Watching, ProgressQuickFilter.NewEpisode)
+        )
     }
 }
