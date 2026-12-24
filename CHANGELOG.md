@@ -6,6 +6,21 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Progress tab total redesign**: compact header with streak/goal ring
+  chips (tap for the detail card), icon-only toolbar (search, filter,
+  smart order, lock, view, spin, marathon; long-press names an icon),
+  and ten icon-only view styles — Hero, Focus, Card, Compact, Grid 2,
+  Grid 3, Banner, Rail, Timeline, Episode queue — chosen by tap-to-cycle
+  or a long-press preview picker that also reorders sections. Smart
+  sections (Finale this week, Almost done, Not continued for a while)
+  move titles out of Watching without duplicating them; every section
+  collapses, empty sections hide, and quick actions (+1, snooze, finish
+  season, spin from a section) reuse the existing lock/unaired gates.
+  Swipe, snooze, manual/smart order and the old density preference
+  (migrated to Card/Compact) are preserved.
+
 ### Added
 
 - **Easy share-list creation**: Share a list no longer needs
