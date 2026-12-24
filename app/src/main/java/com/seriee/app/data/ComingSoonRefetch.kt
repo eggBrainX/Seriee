@@ -81,6 +81,10 @@ internal class ComingSoonRefetcher(
         val newlyDated = ArrayList<MediaItem>()
         var working = currentItems()
         candidates.forEachIndexed { index, candidate ->
+            // Re-read per title: an edit or deletion made while this
+            // (potentially long, sequential-network) batch runs wins
+            // over the snapshot the batch started from.
+            working = currentItems()
             val current = working.firstOrNull { it.id == candidate.id }
             if (current == null || !ReleaseSchedules.needsRefetch(current)) {
                 // Deleted, or given an exact date while the batch ran.

@@ -1924,7 +1924,29 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             )
                     },
                 )
-                if (outcome.items != items) commit(outcome.items)
+                // Merge schedule fields only, onto the freshest items:
+                // committing the batch snapshot wholesale would clobber
+                // edits/additions/deletions made while the batch ran
+                // (the periodic pass runs in the background).
+                val outcomeById = outcome.items.associateBy { it.id }
+                val merged = items.map { cur ->
+                    val updated = outcomeById[cur.id]
+                    if (updated == null || updated == cur) {
+                        cur
+                    } else {
+                        cur.copy(
+                            schedulePrecision = updated.schedulePrecision,
+                            releaseDate = updated.releaseDate,
+                            releaseYear = updated.releaseYear,
+                            releaseMonth = updated.releaseMonth,
+                            scheduleManual = updated.scheduleManual,
+                            scheduleCheckedAt = updated.scheduleCheckedAt,
+                            reminderEnabled = updated.reminderEnabled,
+                            updatedAt = updated.updatedAt,
+                        )
+                    }
+                }
+                if (merged != items) commit(merged)
                 val app = getApplication<Application>()
                 // Newly exact dates: install the reminder and notify.
                 outcome.newlyDated.forEach { dated ->
