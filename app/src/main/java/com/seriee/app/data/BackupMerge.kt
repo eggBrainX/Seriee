@@ -608,6 +608,9 @@ internal fun mergeBackupItem(
         episodeNotes = mergeMap(local, imported, localAt, importedAt, now, { it.episodeNotes }, DeletedField::episodeNote, counter),
         rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
         lists = mergeValues(local, imported, localAt, importedAt, now, { it.lists }, DeletedField::list, counter),
+        // Drag order follows the newer side per list; positions for
+        // lists the merge dropped are pruned below with the result.
+        listPositions = older.listPositions + newer.listPositions,
         episodeDurationMin = maxOf(local.episodeDurationMin, imported.episodeDurationMin),
         shareComment = scalar(DeletedField.SHARE_COMMENT, newer.shareComment, older.shareComment),
         notificationsMuted = optIn(

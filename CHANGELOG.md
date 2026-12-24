@@ -8,6 +8,19 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Easy share-list creation**: Share a list no longer needs
+  detail-page editing first. Create a list in the dialog with a
+  multi-select picker (search/filter, select all filtered, drag to
+  reorder — order persists per list), start from the current Library
+  view or a tag/status/genre slice, or long-press a Library title to
+  select many at once and add them to a list. Saved lists show an
+  automatic poster-collage cover and can be edited, duplicated, and
+  reshared. Per-share privacy toggles decide what rides along
+  (rating on by default; watch progress and share notes off);
+  extras seed only newly imported titles, never overwrite the
+  receiver's own data, and older builds ignore the extra columns
+  and import as before.
+
 - **Coming Soon TBA + batch date refetch**: Coming Soon titles now
   carry a schedule precision — exact date, month-and-year, or TBA
   (optionally with a known year). Month-year/TBA titles store no
