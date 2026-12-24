@@ -27,6 +27,22 @@ dialog is generated from the `changelog_*` strings in
   and respects Data Saver. Backups stay compatible both ways: old
   backups read a dateless Coming Soon title as TBA, and new
   month-year/TBA rows write no timestamp for older builds.
+### Changed
+
+- **Look & Feel tile redesign** (#583): Look & Feel now opens as the same
+  blurred panel as Settings (same backdrop, dismiss and back behaviour,
+  no search field) with two-column theme-shaped tiles grouped into
+  Theme, Display, Poster, Background & screen and Accessibility. Theme
+  styles are preview tiles with an accent border on the active style;
+  toggles are tiles with icon, name, On/Off status and the switch on the
+  tile, and their long descriptions open in a detail dialog on
+  long-press instead of truncating. Every existing Look & Feel control
+  is preserved (appearance mode, Metro/Neo/Cyber accents, Custom studio,
+  poster accent/language, custom background, display size, data saver,
+  AMOLED in battery saver, status/navigation bar, keep screen on,
+  reduce transparency/motion, add-button style), Settings search still
+  routes into Look & Feel, and the popup display-size density behaviour
+  is unchanged.
 
 ### Fixed
 
