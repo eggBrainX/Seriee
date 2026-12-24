@@ -54,6 +54,17 @@ class CustomListsTest {
     }
 
     @Test
+    fun `copyName terminates for a taken max-length name`() {
+        // Base already at the 80-char cap and taken: appending " 2"
+        // truncated back to the same candidate forever before the fix.
+        val base = "a".repeat(74) + " copy"
+        val items = listOf(item("1", listOf(base)))
+        val name = CustomLists.copyName(items, "a".repeat(74), "copy")
+        assertEquals(80, name.length)
+        assertEquals(false, name.equals(base, ignoreCase = true))
+    }
+
+    @Test
     fun `duplicate copies members and order under a free name`() {
         val items = CustomLists.save(
             listOf(item("1"), item("2")), "Faves", listOf("2", "1"), nowMs = 1L

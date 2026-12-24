@@ -112,7 +112,11 @@ object CustomLists {
         if (base.lowercase() !in taken) return base
         var n = 2
         while (true) {
-            val candidate = "$base $n".take(MAX_NAME_CHARS)
+            // Shrink the stem as the numbered suffix grows: appending
+            // to an already-max-length base truncated back to the
+            // same candidate forever when that candidate was taken.
+            val suffix = " $n"
+            val candidate = base.take(MAX_NAME_CHARS - suffix.length).trimEnd() + suffix
             if (candidate.lowercase() !in taken) return candidate
             n++
         }
