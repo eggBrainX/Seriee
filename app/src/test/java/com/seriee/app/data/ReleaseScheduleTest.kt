@@ -307,6 +307,42 @@ class ReleaseScheduleTest {
     }
 
     @Test
+    fun `batch refetch re-reads freshest items without losing earlier updates`() = runBlocking {
+        val dated = item(id = "dated", title = "Moonlit Harbor")
+        val still = item(
+            id = "still", title = "Paper Comet",
+            precision = SchedulePrecision.MonthYear, year = 2027, month = 9
+        )
+        var library = listOf(dated, still)
+        val refetcher = ComingSoonRefetcher(
+            fetch = { candidate ->
+                if (candidate.id == "dated") {
+                    // The user edits another title while the batch runs.
+                    library = library.map {
+                        if (it.id == "still") it.copy(title = "Edited Comet") else it
+                    }
+                    ScheduleFetch.Found(
+                        ReleaseSchedule.exact(now + 86_400_000L), "AniList"
+                    )
+                } else {
+                    ScheduleFetch.Found(ReleaseSchedule.tba(2027), "TMDB")
+                }
+            },
+            now = { now },
+        )
+        val outcome = refetcher.refetch(
+            candidates = library,
+            currentItems = { library },
+        )
+        val byId = outcome.items.associateBy { it.id }
+        // Earlier title's update survives the per-title re-reads...
+        assertTrue(byId.getValue("dated").reminderEnabled)
+        // ...and the mid-batch edit is applied onto, not clobbered.
+        assertEquals("Edited Comet", byId.getValue("still").title)
+        assertEquals(now, byId.getValue("still").scheduleCheckedAt)
+    }
+
+    @Test
     fun `merge keeps schedule as one unit with its manual flag`() {
         val local = item(
             precision = SchedulePrecision.MonthYear, year = 2027, month = 9,

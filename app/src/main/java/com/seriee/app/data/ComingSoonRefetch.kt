@@ -80,11 +80,14 @@ internal class ComingSoonRefetcher(
         val pending = LinkedHashMap<String, ReleaseSchedule>()
         val newlyDated = ArrayList<MediaItem>()
         var working = currentItems()
+        // Accumulated per-title applies, merged onto the freshest
+        // library read at each iteration: a re-read alone would lose
+        // earlier titles' updates (the caller only commits at the
+        // end), while never re-reading would clobber edits made
+        // while this (potentially long, sequential-network) batch runs.
+        val appliedById = mutableMapOf<String, MediaItem>()
         candidates.forEachIndexed { index, candidate ->
-            // Re-read per title: an edit or deletion made while this
-            // (potentially long, sequential-network) batch runs wins
-            // over the snapshot the batch started from.
-            working = currentItems()
+            working = currentItems().map { appliedById[it.id] ?: it }
             val current = working.firstOrNull { it.id == candidate.id }
             if (current == null || !ReleaseSchedules.needsRefetch(current)) {
                 // Deleted, or given an exact date while the batch ran.
@@ -106,6 +109,7 @@ internal class ComingSoonRefetcher(
                         val applied = ReleaseSchedules.applyFetched(
                             current, result.schedule, now()
                         )
+                        appliedById[current.id] = applied.item
                         working = working.map {
                             if (it.id == current.id) applied.item else it
                         }
@@ -136,12 +140,10 @@ internal class ComingSoonRefetcher(
                         // Stamp the check so the periodic pass does not
                         // re-ask a source that cannot answer every day;
                         // a manual batch still retries on demand.
+                        val stamped = current.copy(scheduleCheckedAt = now())
+                        appliedById[current.id] = stamped
                         working = working.map {
-                            if (it.id == current.id) {
-                                it.copy(scheduleCheckedAt = now())
-                            } else {
-                                it
-                            }
+                            if (it.id == current.id) stamped else it
                         }
                         entries += ScheduleRefetchEntry(
                             current.id, current.title, current.source,
