@@ -366,6 +366,11 @@ fun SerieeApp(
     val context = LocalContext.current
     var showFolderScan by rememberSaveable { mutableStateOf(false) }
     var showCountdownWidget by rememberSaveable { mutableStateOf(false) }
+    // Share-list dialog seeds: current Library view ids, plus a
+    // long-press multi-select pick that opens straight in the editor.
+    var sharedListViewIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var sharedListPickIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var sharedListStartInEditor by rememberSaveable { mutableStateOf(false) }
     var showContinueReminder by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
@@ -1098,7 +1103,17 @@ fun SerieeApp(
                                 },
                                 onScanEpisodeFolder = { showFolderScan = true },
                                 onWatchTogether = { shell.showWatchTogether = true },
-                                onShareList = { shell.showSharedList = true },
+                                onShareList = { viewIds ->
+                                    sharedListViewIds = viewIds
+                                    sharedListPickIds = emptyList()
+                                    sharedListStartInEditor = false
+                                    shell.showSharedList = true
+                                },
+                                onCreateListFromSelection = { pickIds ->
+                                    sharedListPickIds = pickIds
+                                    sharedListStartInEditor = true
+                                    shell.showSharedList = true
+                                },
                                 onLibraryHealth = { shell.showLibraryHealth = true },
                                 continueReminderEnabled = vm.staleWatchingReminderEnabled,
                                 continueReminderDays = vm.staleWatchingReminderDays,
@@ -1250,6 +1265,9 @@ fun SerieeApp(
                 },
                 onOpenSharedList = {
                     goToTab(1)
+                    sharedListViewIds = emptyList()
+                    sharedListPickIds = emptyList()
+                    sharedListStartInEditor = false
                     shell.showSharedList = true
                 },
                 onOpenContinueReminder = {
@@ -1710,7 +1728,10 @@ fun SerieeApp(
     if (shell.showSharedList && !appLocked) {
         SharedListDialog(
             vm = vm,
-            onDismiss = { shell.showSharedList = false }
+            onDismiss = { shell.showSharedList = false },
+            currentViewIds = sharedListViewIds,
+            initialSelectionIds = sharedListPickIds,
+            startInEditor = sharedListStartInEditor
         )
     }
 

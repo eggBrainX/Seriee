@@ -831,6 +831,7 @@
         <item>@string/changelog_120</item>
         <item>@string/changelog_122</item>
         <item>@string/changelog_121</item>
+        <item>@string/changelog_124</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1685,6 +1686,42 @@
     <string name="shared_list_preview_counts">%1$d new titles, %2$d already in your library, %3$d already in this list.</string>
     <string name="shared_list_add_button">Add list</string>
     <string name="shared_list_imported">List "%1$s" added</string>
+    <string name="shared_list_create">+ Create new list</string>
+    <string name="shared_list_current_view">Share current view (%1$d titles)</string>
+    <string name="shared_list_current_view_name">My library view</string>
+    <string name="shared_list_current_view_desc">Everything matching your Library filters right now</string>
+    <string name="shared_list_from_slice">From tag / status / genre</string>
+    <string name="shared_list_from_slice_desc">Start a list from a tag, a watch status, or a genre tag</string>
+    <string name="shared_list_my_lists">My lists</string>
+    <string name="shared_list_no_lists_easy">No lists yet. Create one here — no need to open each title\'s detail page.</string>
+    <string name="shared_list_edit">Edit list</string>
+    <string name="shared_list_duplicate">Duplicate</string>
+    <string name="shared_list_duplicated">List \"%1$s\" created</string>
+    <string name="shared_list_copy_suffix">copy</string>
+    <string name="shared_list_editor_title_new">New list</string>
+    <string name="shared_list_editor_title_edit">Edit list</string>
+    <string name="shared_list_name_label">List name</string>
+    <string name="shared_list_name_hint">e.g. Favourites 2026</string>
+    <string name="shared_list_search_hint">Search titles to add…</string>
+    <string name="shared_list_select_all">Select all filtered (%1$d)</string>
+    <string name="shared_list_selected_count">%1$d selected</string>
+    <string name="shared_list_drag_hint">Drag the handle to reorder. Long-press a Library title to select many at once.</string>
+    <string name="shared_list_save_share">Save &amp; share (%1$d selected)</string>
+    <string name="shared_list_save_only">Save list</string>
+    <string name="shared_list_saved">List \"%1$s\" saved</string>
+    <string name="shared_list_name_taken">A list with that name already exists</string>
+    <string name="shared_list_move_up">Move %1$s up</string>
+    <string name="shared_list_move_down">Move %1$s down</string>
+    <string name="shared_list_privacy_title">What to include</string>
+    <string name="shared_list_include_progress">Include my watch progress</string>
+    <string name="shared_list_include_rating">Include my rating</string>
+    <string name="shared_list_include_notes">Include my share notes</string>
+    <string name="shared_list_cover_desc">Cover collage from the list posters</string>
+    <string name="shared_list_back">Back</string>
+    <string name="library_select_titles">Select titles</string>
+    <string name="library_selected_count">%1$d selected</string>
+    <string name="library_add_to_list">Add to list</string>
+    <string name="library_selection_done">Done selecting</string>
     <!-- Marathon focus mode -->
     <string name="marathon_title">Marathon</string>
     <string name="marathon_invite">Pick a title and a daily pace — Seriee counts down the finish.</string>
@@ -2068,6 +2105,7 @@
     <string name="changelog_120">Progress header tidied: streak and weekly goal no longer appear twice (the chips show only while the header is collapsed, the card shows them when expanded), the All / New episode / Almost done / Not started filters moved from a chip row into the filter dropdown beside Search with their counts, and the empty-state Add button is no longer clipped by the tab bar</string>
     <string name="changelog_122">Coming Soon titles can now be TBA or month-and-year only — no fake calendar day is invented, so they stay out of Calendar, .ics export, countdowns, and reminders until an exact date exists. The Calendar tab gains a Coming Soon list with Refetch dates: it re-checks every TBA/month title (AniList, TMDB, TVMaze, OMDb as available) with progress and per-title results, installs the reminder and notifies you when an exact date is found, and never overwrites a date you set manually without asking. An optional daily auto-check (Settings, Automation) respects Data Saver</string>
     <string name="changelog_121">Look &amp; Feel redesigned like Settings: a blurred panel with two-column theme-shaped tiles grouped into Theme, Display, Poster, Background &amp; screen and Accessibility — theme preview tiles with an accent border on the active style, toggle tiles with icon, name, On/Off status and the switch on the tile, and long descriptions behind a long-press instead of truncating; every existing Look &amp; Feel setting is still there, and there is no search field</string>
+    <string name="changelog_124">Share a list is now easy: create a list right in the dialog with a multi-select picker (search, select all filtered, drag to reorder), start from the current Library view or a tag/status/genre slice, or long-press a Library title to select many at once. Saved lists get an automatic poster-collage cover and can be edited, duplicated, and reshared. Privacy toggles choose what rides along — rating on by default, watch progress and share notes off — and older Seriee builds still import the code as before</string>
     <string name="changelog_118">Progress polish: sections and quick filters now respect watch status (finished and paused titles get their own collapsed section), the Continue Watching hero names the real next season and episode, day groups run in date order, snoozing lasts until tomorrow morning with Undo and a TalkBack action, quick filters show counts and stay visible while scrolling, header actions are labelled, badges, countdowns and remaining time count only aired episodes, season finishes celebrate with confetti, and dots, chips and the hero follow your theme at large fonts</string>
     <string name="changelog_117">Calendar, Library and automation fixes: the Calendar tab and its .ics export now agree — Completed and Dropped titles no longer appear as upcoming and weekly-projected episodes are exportable; tag and list filters match titles whose stored tag or list has stray spaces, and automation no longer duplicates a padded Favorites list; an automation override forgotten while the master switch was off no longer blocks the rule forever after it re-triggers; PDF and CSV export results and share sheets wait until the app is unlocked instead of appearing over the lock screen; Shelf view Move up/down swaps with the neighbour you actually see; and automation Preview and Run results survive rotating or reopening the dialog</string>
     <string name="changelog_119">Assorted fixes: What\'s New in Indonesian no longer repeats an entry or hides two others, and two loading entries are listed again; an unreadable encrypted backup now says so instead of pretending to be plain, a cancelled backup export no longer leaves an empty file that looks like a backup, and process results queue instead of overwriting each other behind the lock; screenshot import no longer auto-adds a same-title remake on a missing year, cancelling a search stops its network requests, Data Saver notices when Wi-Fi becomes the active network, duplicate detection recognises a single-season copy, folder-scan Apply skips ambiguous duplicate copies and old scan results are discarded after an update, Discover loads no longer pile up in parallel, migration and QR hints clean up after themselves, and share cards decode posters at card size; dialog drafts no longer resurrect after cancel, retrying startup skips the splash replay, Settings search survives rotation, Insights activity counts episodes only, banners stack instead of hiding each other, and Progress gets a night greeting, honest new-today counts, denser compact cards and spin that skips snoozed titles</string>

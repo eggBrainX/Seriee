@@ -24,8 +24,10 @@ import java.util.zip.Inflater
  * source, source id, total episodes, release year, remote poster).
  * A list that does not fit one QR code is split into numbered chunks;
  * the importer accepts the chunks in any order, pasted together or
- * scanned one by one. Only metadata identity travels — never progress,
- * ratings, notes, local poster files, or credentials.
+ * scanned one by one. Metadata identity always travels; progress,
+ * rating, and the share note travel only when the sender turns them
+ * on (extra trailing columns older builds simply ignore). Local
+ * poster files and credentials never travel.
  */
 object SharedList {
 
@@ -45,6 +47,28 @@ object SharedList {
         val totalEp: Int = 1,
         val year: Int = 0,
         val poster: String = "",
+        // Optional sender-approved extras (trailing wire columns).
+        // Empty/zero means "not shared", which is also what every
+        // payload from before these columns existed decodes to.
+        /** WatchStatus name, only when progress sharing is on. */
+        val status: String = "",
+        /** Episodes watched, only when progress sharing is on. */
+        val watchedEp: Int = 0,
+        /** Sender's 1..5 rating, only when rating sharing is on. */
+        val rating: Int = 0,
+        /** Sender's share note, only when note sharing is on. */
+        val note: String = "",
+    )
+
+    /**
+     * What personal data may ride along with a shared list. Defaults
+     * match the share sheet: rating on, progress and notes off — the
+     * sender opts in per share, nothing personal leaves by accident.
+     */
+    data class ShareOptions(
+        val includeProgress: Boolean = false,
+        val includeRating: Boolean = true,
+        val includeNotes: Boolean = false,
     )
 
     /**
@@ -61,12 +85,15 @@ object SharedList {
     )
 
     /** Builds the payload for [listName] from the titles that belong to it. */
-    fun payloadFor(listName: String, items: List<MediaItem>): Payload {
-        val inList = items
-            .filter { item -> item.lists.any { it.equals(listName, ignoreCase = true) } }
+    fun payloadFor(
+        listName: String,
+        items: List<MediaItem>,
+        options: ShareOptions = ShareOptions(),
+    ): Payload {
+        val inList = CustomLists.members(listName, items)
         // Over the cap, keep the most recently changed titles (the ones
         // the sender is actively curating) instead of the list head;
-        // the selected entries keep their original list order.
+        // the selected entries keep their saved list order.
         val selected = if (inList.size <= MAX_ENTRIES) {
             inList
         } else {
@@ -74,23 +101,51 @@ object SharedList {
                 .take(MAX_ENTRIES).map { it.id }.toSet()
             inList.filter { it.id in keepIds }
         }
-        val entries = selected
-            .map { item ->
-                Entry(
-                    title = item.title.take(200),
-                    type = item.type,
-                    source = item.source.take(40),
-                    sourceId = item.sourceId.take(80),
-                    totalEp = item.totalEpisodes.coerceIn(1, 100_000),
-                    year = ReleaseSchedules.releaseYear(item) ?: 0,
-                    // Only remote posters can travel; local files stay home.
-                    poster = item.poster.takeIf {
-                        it.startsWith("https://") || it.startsWith("http://")
-                    }?.take(500).orEmpty(),
-                )
-            }
-        return Payload(listName.take(80), entries, totalCount = inList.size)
+        return Payload(
+            listName.take(80),
+            selected.map { entryFor(it, options) },
+            totalCount = inList.size
+        )
     }
+
+    /**
+     * Payload for an explicit ordered selection (current Library
+     * view, a tag/status/genre slice, a multi-select pick) that may
+     * not be a saved list yet. Order is the caller's order.
+     */
+    fun payloadForItems(
+        listName: String,
+        orderedItems: List<MediaItem>,
+        options: ShareOptions = ShareOptions(),
+    ): Payload {
+        val distinct = orderedItems.distinctBy { it.id }
+        return Payload(
+            listName.trim().take(80),
+            distinct.take(MAX_ENTRIES).map { entryFor(it, options) },
+            totalCount = distinct.size
+        )
+    }
+
+    private fun entryFor(item: MediaItem, options: ShareOptions): Entry = Entry(
+        title = item.title.take(200),
+        type = item.type,
+        source = item.source.take(40),
+        sourceId = item.sourceId.take(80),
+        totalEp = item.totalEpisodes.coerceIn(1, 100_000),
+        year = ReleaseSchedules.releaseYear(item) ?: 0,
+        // Only remote posters can travel; local files stay home.
+        poster = item.poster.takeIf {
+            it.startsWith("https://") || it.startsWith("http://")
+        }?.take(500).orEmpty(),
+        status = if (options.includeProgress) item.status.name else "",
+        watchedEp = if (options.includeProgress) {
+            item.watchedEpisodes.coerceIn(0, 100_000)
+        } else 0,
+        rating = if (options.includeRating) item.rating.coerceIn(0, 5) else 0,
+        // The share note is the comment written for sharing; private
+        // per-episode notes never leave the device.
+        note = if (options.includeNotes) item.shareComment.trim().take(52) else "",
+    )
 
     /**
      * The payload trimmed to what [decode] will accept: at most
@@ -132,7 +187,13 @@ object SharedList {
                 append(escape(e.sourceId)); append('\t')
                 append(e.totalEp.coerceIn(1, 100_000)); append('\t')
                 append(e.year.coerceIn(0, 9999)); append('\t')
-                append(escape(e.poster))
+                append(escape(e.poster)); append('\t')
+                // Trailing optional columns: older builds read the
+                // first seven fields and ignore the rest.
+                append(escape(e.status.take(20))); append('\t')
+                append(e.watchedEp.coerceIn(0, 100_000)); append('\t')
+                append(e.rating.coerceIn(0, 5)); append('\t')
+                append(escape(e.note.take(52)))
             }
         }
         val compressed = deflate(document.toByteArray(Charsets.UTF_8))
@@ -269,6 +330,16 @@ object SharedList {
                 poster = unescape(f.getOrNull(6).orEmpty())
                     .takeIf { isAllowedPosterHost(it) }
                     ?.take(500).orEmpty(),
+                // Optional columns are untrusted like the rest:
+                // status must name a real WatchStatus, numbers are
+                // clamped, the note is capped at the share-note size.
+                status = unescape(f.getOrNull(7).orEmpty()).take(20)
+                    .takeIf { name -> WatchStatus.entries.any { it.name == name } }
+                    .orEmpty(),
+                watchedEp = f.getOrNull(8)?.toIntOrNull()
+                    ?.coerceIn(0, 100_000) ?: 0,
+                rating = f.getOrNull(9)?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
+                note = unescape(f.getOrNull(10).orEmpty()).trim().take(52),
             )
         }
         if (entries.isEmpty()) return null
@@ -386,11 +457,22 @@ object SharedList {
                     )
                 }
             } else {
+                // Sender-approved extras seed the NEW title only; a
+                // title already in the library keeps the owner's own
+                // progress/rating/note (handled above by just joining
+                // the list).
+                val sharedStatus = WatchStatus.entries
+                    .firstOrNull { it.name == entry.status }
                 result += MediaItem(
                     id = newId(),
                     title = entry.title,
                     type = entry.type,
-                    status = WatchStatus.PlanToWatch,
+                    status = sharedStatus ?: WatchStatus.PlanToWatch,
+                    currentEp = if (sharedStatus != null) {
+                        entry.watchedEp.coerceIn(0, entry.totalEp.coerceAtLeast(1))
+                    } else 0,
+                    rating = entry.rating.coerceIn(0, 5),
+                    shareComment = entry.note.trim().take(52),
                     poster = entry.poster,
                     totalEp = entry.totalEp,
                     // entry.totalEp is the aggregate across seasons;

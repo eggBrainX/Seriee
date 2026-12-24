@@ -75,11 +75,13 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -328,8 +330,11 @@ fun LibraryScreen(
     onScanEpisodeFolder: () -> Unit = {},
     onWatchTogether: () -> Unit = {},
     // Share a list merged into the Share button; Library health
-    // moved to the toolbar (#532).
-    onShareList: () -> Unit = {},
+    // moved to the toolbar (#532). Receives the current filtered
+    // view's ids so the dialog can offer "share current view".
+    onShareList: (List<String>) -> Unit = {},
+    // Long-press multi-select -> create/edit a list from the picks.
+    onCreateListFromSelection: (List<String>) -> Unit = {},
     onLibraryHealth: () -> Unit = {},
     // Continue-watching reminder in the Tools dropdown, labelled with
     // its current value (e.g. "Pengingat lanjut nonton — 14 hari").
@@ -360,6 +365,25 @@ fun LibraryScreen(
     // on reopen via the saved-state registry; rotation keeps it.
     var ratingEditSession by rememberSaveable { mutableIntStateOf(0) }
     var showListExport by rememberSaveable { mutableStateOf(false) }
+    // Multi-select for list building: entered from a card's long-press
+    // menu, taps toggle instead of opening the detail.
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    fun handleOpen(item: MediaItem) {
+        if (selectionMode) {
+            selectedIds = if (item.id in selectedIds) {
+                selectedIds - item.id
+            } else selectedIds + item.id
+        } else {
+            onOpen(item)
+        }
+    }
+    fun enterSelection(item: MediaItem) {
+        selectionMode = true
+        if (item.id !in selectedIds) selectedIds = selectedIds + item.id
+    }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
     // rememberLazy*State holders are saveable, so rotation, process
@@ -882,7 +906,7 @@ fun LibraryScreen(
                 onImportCollection = onImportCollection,
                 onScanEpisodeFolder = onScanEpisodeFolder,
                 onWatchTogether = onWatchTogether,
-                onShareList = onShareList,
+                onShareList = { onShareList(displayed.map { it.id }) },
                 onLibraryHealth = onLibraryHealth,
                 continueReminderEnabled = continueReminderEnabled,
                 continueReminderDays = continueReminderDays,
@@ -896,6 +920,44 @@ fun LibraryScreen(
                     fontSize = 12.sp,
                     color = p.muted
                 )
+            }
+
+            if (selectionMode) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.library_selected_count, selectedIds.size
+                        ),
+                        color = p.text, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            selectionMode = false
+                            selectedIds = emptyList()
+                        }
+                    ) {
+                        Text(
+                            stringResource(R.string.cancel),
+                            color = p.primaryForeground
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val picks = selectedIds
+                            selectionMode = false
+                            selectedIds = emptyList()
+                            onCreateListFromSelection(picks)
+                        },
+                        enabled = selectedIds.isNotEmpty()
+                    ) {
+                        Text(stringResource(R.string.library_add_to_list))
+                    }
+                }
             }
 
             // Tag filter lives in the dropdowns row (after Recent) now:
@@ -1194,11 +1256,13 @@ fun LibraryScreen(
                         GridItem(
                             item = item,
                             now = now,
-                            onClick = { onOpen(item) },
+                            onClick = { handleOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditSession++; ratingEditId = item.id },
                             // Manual mode: long-press belongs to reorder.
                             onQuickStatus = if (manualSort) null else onQuickStatus,
+                            onSelectTitles = if (manualSort) null else ({ enterSelection(it) }),
+                            selectionChecked = if (selectionMode) item.id in selectedIds else null,
                             // Placement only: a fade-in spec runs for every
                             // card a fling composes, putting an alpha layer
                             // animation on each entering row. Placement still
@@ -1263,10 +1327,12 @@ fun LibraryScreen(
                                     GridItem(
                                         item = item,
                                         now = now,
-                                        onClick = { onOpen(item) },
+                                        onClick = { handleOpen(item) },
                                         onPin = { onPin(item.id) },
                                         onRate = { ratingEditSession++; ratingEditId = item.id },
                                         onQuickStatus = if (manualSort) null else onQuickStatus,
+                            onSelectTitles = if (manualSort) null else ({ enterSelection(it) }),
+                            selectionChecked = if (selectionMode) item.id in selectedIds else null,
                                         modifier = Modifier
                                             .width(112.dp)
                                             .dragReorderItem(
@@ -1351,29 +1417,35 @@ fun LibraryScreen(
                             // Compact: dense single-line rows.
                             13 -> CompactItem(
                                 item = item,
-                                onClick = { onOpen(item) },
+                                onClick = { handleOpen(item) },
                                 onQuickStatus = if (manualSort) null else onQuickStatus,
+                            onSelectTitles = if (manualSort) null else ({ enterSelection(it) }),
+                            selectionChecked = if (selectionMode) item.id in selectedIds else null,
                                 modifier = itemModifier
                             )
                             // Banner: wide cards.
                             14 -> BannerItem(
                                 item = item,
                                 now = now,
-                                onClick = { onOpen(item) },
+                                onClick = { handleOpen(item) },
                                 onPin = { onPin(item.id) },
                                 onRate = { ratingEditSession++; ratingEditId = item.id },
                                 onQuickStatus = if (manualSort) null else onQuickStatus,
+                            onSelectTitles = if (manualSort) null else ({ enterSelection(it) }),
+                            selectionChecked = if (selectionMode) item.id in selectedIds else null,
                                 modifier = itemModifier
                             )
                             else -> ListItem(
                                 item = item,
                                 now = now,
-                                onClick = { onOpen(item) },
+                                onClick = { handleOpen(item) },
                                 onPin = { onPin(item.id) },
                                 onRate = { ratingEditSession++; ratingEditId = item.id },
                                 // Manual mode: long-press drag wins
                                 // over the quick-status menu.
                                 onQuickStatus = if (manualSort) null else onQuickStatus,
+                            onSelectTitles = if (manualSort) null else ({ enterSelection(it) }),
+                            selectionChecked = if (selectionMode) item.id in selectedIds else null,
                                 modifier = itemModifier
                             )
                         }
@@ -2024,13 +2096,15 @@ private fun CompactItem(
     item: MediaItem,
     onClick: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    onSelectTitles: ((MediaItem) -> Unit)? = null,
+    selectionChecked: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
     val shape = libraryToolbarShape()
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
-        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+        if (onQuickStatus != null || onSelectTitles != null) ({ statusMenuOpen = true }) else null
     val changeStatusLabel = stringResource(R.string.change_status)
     val progressLabel = if (item.type == MediaType.Movie) {
         stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
@@ -2098,7 +2172,8 @@ private fun CompactItem(
                 )
             }
         }
-        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
     }
 }
 
@@ -2112,6 +2187,8 @@ private fun BannerItem(
     onPin: () -> Unit,
     onRate: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    onSelectTitles: ((MediaItem) -> Unit)? = null,
+    selectionChecked: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -2122,7 +2199,7 @@ private fun BannerItem(
     val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
-        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+        if (onQuickStatus != null || onSelectTitles != null) ({ statusMenuOpen = true }) else null
     val changeStatusLabel = stringResource(R.string.change_status)
     val progressLabel = if (item.type == MediaType.Movie) {
         stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
@@ -2230,8 +2307,23 @@ private fun BannerItem(
                 }
             }
         }
-        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
     }
+}
+
+/** Check badge shown on cards while multi-selecting for a list. */
+@Composable
+private fun SelectionBadge(checked: Boolean?, modifier: Modifier = Modifier) {
+    if (checked == null) return
+    val p = LocalPalette.current
+    Icon(
+        if (checked) Icons.Filled.CheckCircle
+        else Icons.Filled.RadioButtonUnchecked,
+        contentDescription = null,
+        tint = if (checked) p.primaryForeground else p.muted,
+        modifier = modifier.padding(6.dp).size(26.dp)
+    )
 }
 
 /** Long-press menu on a library card: switch status without opening the detail. */
@@ -2240,15 +2332,32 @@ private fun QuickStatusMenu(
     item: MediaItem,
     expanded: Boolean,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSelectTitles: ((MediaItem) -> Unit)? = null
 ) {
-    if (onQuickStatus == null) return
+    if (onQuickStatus == null && onSelectTitles == null) return
     // Display size: re-provide the activity's scaled density inside
     // the popup window (see ThemeMenu).
     val scaledDensity = LocalDensity.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        WatchStatus.entries.forEach { status ->
+        if (onSelectTitles != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_select_titles)) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    onSelectTitles(item)
+                    onDismiss()
+                }
+            )
+        }
+        if (onQuickStatus != null) WatchStatus.entries.forEach { status ->
             DropdownMenuItem(
                 modifier = Modifier.semantics(mergeDescendants = true) {
                     selected = status == item.status
@@ -2284,6 +2393,8 @@ private fun GridItem(
     onPin: () -> Unit,
     onRate: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    onSelectTitles: ((MediaItem) -> Unit)? = null,
+    selectionChecked: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -2305,7 +2416,7 @@ private fun GridItem(
     val badgeColor = if (airLabel != null) p.info else p.reminder
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
-        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+        if (onQuickStatus != null || onSelectTitles != null) ({ statusMenuOpen = true }) else null
     val changeStatusLabel = stringResource(R.string.change_status)
 
     val posterOverlay: @Composable () -> Unit = {
@@ -2558,7 +2669,8 @@ private fun GridItem(
                 }
             }
         }
-        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
         return
     }
@@ -2614,7 +2726,8 @@ private fun GridItem(
             }
         }
     }
-    QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+    SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
     }
 }
 
@@ -2627,6 +2740,8 @@ private fun ListItem(
     onPin: () -> Unit,
     onRate: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    onSelectTitles: ((MediaItem) -> Unit)? = null,
+    selectionChecked: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -2652,7 +2767,7 @@ private fun ListItem(
     val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
-        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+        if (onQuickStatus != null || onSelectTitles != null) ({ statusMenuOpen = true }) else null
     val changeStatusLabel = stringResource(R.string.change_status)
 
     val rowContent: @Composable () -> Unit = {
@@ -2863,7 +2978,8 @@ private fun ListItem(
         ) {
             rowContent()
         }
-        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
     } else {
         val listInteraction = remember { MutableInteractionSource() }
@@ -2902,7 +3018,8 @@ private fun ListItem(
         ) {
             rowContent()
         }
-        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
     }
 }

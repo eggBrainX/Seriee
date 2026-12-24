@@ -2667,6 +2667,21 @@ class SerieeRepository(context: Context) {
         return out
     }
 
+    /** Custom-list drag positions: lowercased list name -> 0-based index. */
+    private fun parseListPositions(o: JSONObject?): Map<String, Int> {
+        if (o == null) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        val keys = o.keys()
+        while (keys.hasNext() && out.size < BackupDataCaps.MAX_LISTS) {
+            val k = keys.next()
+            val canonical = k.trim().lowercase().take(80)
+            if (canonical.isEmpty()) continue
+            val v = o.optInt(k, -1)
+            if (v in 0..100_000) out[canonical] = v
+        }
+        return out
+    }
+
     private fun parseStringMap(o: JSONObject?, cap: Int): Map<String, String> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, String>()
@@ -2776,6 +2791,11 @@ class SerieeRepository(context: Context) {
         val listsArr = JSONArray()
         m.lists.forEach { listsArr.put(it) }
         put("lists", listsArr)
+        if (m.listPositions.isNotEmpty()) {
+            val positions = JSONObject()
+            m.listPositions.forEach { (k, v) -> positions.put(k, v) }
+            put("listPositions", positions)
+        }
         put("episodeDurationMin", m.episodeDurationMin)
         put("shareComment", m.shareComment)
         put("notificationsMuted", m.notificationsMuted)
@@ -3062,6 +3082,9 @@ class SerieeRepository(context: Context) {
             rewatchCount = o.optInt("rewatchCount", 0)
                 .coerceIn(0, BackupDataCaps.MAX_REWATCH_COUNT),
             lists = parseStringList(o.optJSONArray("lists"), BackupDataCaps.MAX_LISTS),
+            // Drag order inside custom lists; absent in older backups.
+            // Keys/values bounded like every other imported map.
+            listPositions = parseListPositions(o.optJSONObject("listPositions")),
             episodeDurationMin = o.optInt("episodeDurationMin", 0)
                 .coerceIn(0, BackupDataCaps.MAX_EPISODE_DURATION_MIN),
             shareComment = o.optString("shareComment").take(52),

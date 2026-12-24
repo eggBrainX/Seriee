@@ -2085,6 +2085,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(com.seriee.app.data.SharedList.apply(payload, items))
     }
 
+    /**
+     * Easy share-list editor: create a custom list from a multi-select
+     * pick, or replace an existing list's membership/order (rename
+     * when [originalName] differs). No detail-page editing needed.
+     */
+    fun saveCustomList(name: String, orderedIds: List<String>, originalName: String? = null) {
+        commit(com.seriee.app.data.CustomLists.save(items, name, orderedIds, originalName))
+    }
+
+    /** Duplicates a custom list under a free "… copy" name; returns it. */
+    fun duplicateCustomList(name: String, copySuffix: String): String? {
+        val target = com.seriee.app.data.CustomLists.copyName(items, name, copySuffix)
+        val next = com.seriee.app.data.CustomLists.duplicate(items, name, target)
+        if (next === items) return null
+        commit(next)
+        return target
+    }
+
     /** Applies streak fields plus the local-change version bump (called by ProgressHolder). */
     private fun applyStreak(streakDays: Int, bestStreak: Int, watchDays: Set<String>) {
         _streakDays.value = streakDays

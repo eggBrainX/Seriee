@@ -242,4 +242,111 @@ class SharedListTest {
         assertTrue(applied.single().seasons.isEmpty())
     }
 
+
+    @Test
+    fun `privacy defaults share rating only, toggles add progress and notes`() {
+        val items = listOf(
+            item("1", "Glass Garden", lists = listOf("Faves")).copy(
+                status = WatchStatus.Watching,
+                currentEp = 5,
+                totalEp = 12,
+                rating = 4,
+                shareComment = "Loved it",
+            )
+        )
+        val defaults = SharedList.payloadFor("Faves", items).entries.single()
+        assertEquals("", defaults.status)
+        assertEquals(0, defaults.watchedEp)
+        assertEquals(4, defaults.rating)
+        assertEquals("", defaults.note)
+
+        val all = SharedList.payloadFor(
+            "Faves", items,
+            SharedList.ShareOptions(
+                includeProgress = true, includeRating = false, includeNotes = true
+            )
+        ).entries.single()
+        assertEquals("Watching", all.status)
+        assertEquals(5, all.watchedEp)
+        assertEquals(0, all.rating)
+        assertEquals("Loved it", all.note)
+    }
+
+    @Test
+    fun `payloadForItems keeps caller order and dedupes`() {
+        val items = listOf(item("1", "One"), item("2", "Two"), item("3", "Three"))
+        val payload = SharedList.payloadForItems(
+            "Current view", listOf(items[2], items[0], items[2])
+        )
+        assertEquals(listOf("Three", "One"), payload.entries.map { it.title })
+        assertEquals(2, payload.totalCount)
+    }
+
+    @Test
+    fun `payloadFor follows saved list order`() {
+        val items = CustomLists.save(
+            listOf(item("1", "One"), item("2", "Two")),
+            "Faves", listOf("2", "1"), nowMs = 1L
+        )
+        val payload = SharedList.payloadFor("Faves", items)
+        assertEquals(listOf("Two", "One"), payload.entries.map { it.title })
+    }
+
+    @Test
+    fun `extras round trip and seed only new titles on import`() {
+        val payload = SharedList.Payload(
+            "Faves",
+            listOf(
+                SharedList.Entry(
+                    "New Show", MediaType.Series, "TMDB", "7", 12, 2024, "",
+                    status = "Watching", watchedEp = 5, rating = 4, note = "Great"
+                ),
+                SharedList.Entry(
+                    "Mine", MediaType.Series, "TMDB", "8", 12, 2024, "",
+                    status = "Completed", watchedEp = 12, rating = 1, note = "Meh"
+                ),
+            )
+        )
+        val decoded = (SharedList.decode(
+            SharedList.encode(payload).joinToString("\n")
+        ) as SharedList.DecodeResult.Ok).payload
+        assertEquals(payload.entries, decoded.entries)
+
+        val existing = listOf(
+            item("x", "Mine", source = "TMDB", sourceId = "8").copy(
+                status = WatchStatus.Watching, currentEp = 3, rating = 5
+            )
+        )
+        val applied = SharedList.apply(decoded, existing, nowMs = 1_000L)
+        val mine = applied.first { it.id == "x" }
+        // Existing title: joins the list, owner's data untouched.
+        assertEquals(listOf("Faves"), mine.lists)
+        assertEquals(WatchStatus.Watching, mine.status)
+        assertEquals(3, mine.currentEp)
+        assertEquals(5, mine.rating)
+        val added = applied.first { it.title == "New Show" }
+        assertEquals(WatchStatus.Watching, added.status)
+        assertEquals(5, added.currentEp)
+        assertEquals(4, added.rating)
+        assertEquals("Great", added.shareComment)
+    }
+
+    @Test
+    fun `old payload without extras decodes with empty extras`() {
+        // Seven-column document, as builds before the privacy toggles
+        // produced: decode must default the optional fields.
+        val payload = SharedList.Payload(
+            "Old",
+            listOf(SharedList.Entry("Show", MediaType.Series, "TMDB", "9", 24))
+        )
+        val decoded = (SharedList.decode(
+            SharedList.encode(payload).joinToString("\n")
+        ) as SharedList.DecodeResult.Ok).payload
+        val entry = decoded.entries.single()
+        assertEquals("", entry.status)
+        assertEquals(0, entry.watchedEp)
+        assertEquals(0, entry.rating)
+        assertEquals("", entry.note)
+    }
+
 }

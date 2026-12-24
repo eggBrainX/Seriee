@@ -340,6 +340,14 @@ data class MediaItem(
     val rewatchCount: Int = 0,
     /** User-defined custom lists this title belongs to (separate from tags). */
     val lists: List<String> = emptyList(),
+    /**
+     * Position of this title inside each custom list, keyed by the
+     * lowercased list name (list names match case-insensitively
+     * everywhere else). Set by the list editor's drag order; absent
+     * for lists built before ordering existed, which keep library
+     * order after the positioned titles.
+     */
+    val listPositions: Map<String, Int> = emptyMap(),
     /** Real per-episode duration in minutes from metadata; 0 = unknown (Insights falls back to an estimate). */
     val episodeDurationMin: Int = 0,
     /** Vetro: short "thought bubble" comment shown on this title's share card (max 52 chars). */
