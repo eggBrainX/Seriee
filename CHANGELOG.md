@@ -6,6 +6,8 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+## [0.8.3.2] — 2026-12-25
+
 ### Changed
 
 - **Progress tab total redesign**: compact header with streak/goal ring
