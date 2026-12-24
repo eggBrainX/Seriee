@@ -48,6 +48,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ColorLens
@@ -205,6 +208,13 @@ internal val gradientPresets = listOf(
     GradientPreset(Color(0xFFF59E0B), Color(0xFFEF4444), R.string.theme_gradient_amber_red),
     GradientPreset(Color(0xFF64748B), Color(0xFF0F172A), R.string.theme_gradient_slate_black)
 )
+
+/** Compact theme-style grid columns in Look & Feel (device feedback:
+ * two-column preview tiles pushed the accent choices a full screen down). */
+internal const val LOOKFEEL_THEME_COLUMNS = 3
+
+/** Accent swatches keep a 48dp touch target but pack edge-to-edge. */
+internal const val LOOKFEEL_ACCENT_TOUCH_DP = 48
 
 /** Localised TalkBack name for each Cyber neon accent swatch. */
 private val CyberAccent.labelRes: Int
@@ -1586,6 +1596,10 @@ private fun ThemePage(
     // elsewhere the tile is inert, so disable it and let its long-press
     // detail say why instead of promising pure black that never arrives.
     val batteryAmoledApplies = vm.themeStyle == AppThemeStyle.Classic && !p.isLight
+    // Accordion: the selected style's detail panel (description +
+    // accents) opens inline under its tile row; tapping the selected
+    // tile or the panel chevron collapses it. Switching style reopens.
+    var themePanelExpanded by remember(vm.themeStyle) { mutableStateOf(true) }
 
     Column(
         Modifier
@@ -1604,27 +1618,49 @@ private fun ThemePage(
 
         // ---- Theme --------------------------------------------------
         SectionLabel(stringResource(LookFeelCategory.Theme.labelRes))
-        Text(
-            stringResource(R.string.theme_appearance),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = p.text,
-            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp)
-        )
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            // Symbols only: the three modes read fine as icons (system =
-            // half-and-half, light = sun, dark = moon). The text labels
-            // stay as content descriptions so TalkBack still names them.
-            SegmentedIconTabs(
-                icons = listOf(
-                    Icons.Filled.SettingsBrightness,
-                    Icons.Filled.LightMode,
-                    Icons.Filled.DarkMode
-                ),
-                contentDescriptions = AppThemeMode.entries.map { stringResource(it.labelRes) },
-                selected = vm.themeMode.ordinal,
-                onSelect = { index -> vm.setThemeMode(AppThemeMode.entries[index]) }
-            )
+        Row(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .fillMaxWidth()
+                .background(p.card, RoundedCornerShape(24.dp))
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AppThemeMode.entries.forEach { mode ->
+                val modeSelected = mode == vm.themeMode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .background(
+                            when {
+                                !modeSelected -> Color.Transparent
+                                p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                else -> p.accent
+                            },
+                            RoundedCornerShape(20.dp)
+                        )
+                        .selectable(
+                            selected = modeSelected,
+                            role = Role.RadioButton
+                        ) { vm.setThemeMode(mode) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(mode.labelRes),
+                        fontSize = 13.sp,
+                        fontWeight = if (modeSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            modeSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            modeSelected -> p.onAccent
+                            else -> p.muted
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         Text(
             stringResource(R.string.theme_style),
@@ -1635,21 +1671,22 @@ private fun ThemePage(
         )
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Two-column theme preview tiles (#583), shaped like the
+            // Compact three-column theme tiles, shaped like the
             // Settings tiles for the active theme, with the existing
-            // swatch as the mini preview and an accent border on the
-            // active style. The selected style's description sits under
-            // the grid; its extra controls (Metro accents, Neo tones,
-            // Cyber accents, the Custom editor) open below.
-            AppThemeStyle.entries.chunked(2).forEachIndexed { rowIndex, rowStyles ->
+            // swatch as the mini preview and an accent border + check
+            // on the active style. Accent/secondary colour choices sit
+            // directly under this selector (compact swatches), with
+            // the selected style's description below them.
+            AppThemeStyle.entries.chunked(LOOKFEEL_THEME_COLUMNS)
+                .forEachIndexed { rowIndex, rowStyles ->
                 Row(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     rowStyles.forEachIndexed { columnIndex, style ->
-                        val index = rowIndex * 2 + columnIndex
+                        val index = rowIndex * LOOKFEEL_THEME_COLUMNS + columnIndex
                         val isSelected = style == vm.themeStyle
                         // Material You needs Android 12+ dynamic colour;
                         // pre-12 it silently fell back, so don't offer it
@@ -1673,7 +1710,7 @@ private fun ThemePage(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .heightIn(min = 104.dp)
+                                .heightIn(min = 78.dp)
                                 .focusRing(p.accentForeground, tileShape)
                                 .settingsTileBackground(p, tileShape, index)
                                 .then(
@@ -1704,13 +1741,14 @@ private fun ThemePage(
                                     enabled = styleEnabled,
                                     role = Role.RadioButton
                                 ) {
-                                    vm.setThemeStyle(style)
-                                    // Custom is an editor, not a dead end:
-                                    // selecting it opens the colour/surface
-                                    // controls straight away.
-                                    if (style == AppThemeStyle.Custom) onCustomize()
+                                    if (isSelected) {
+                                        themePanelExpanded = !themePanelExpanded
+                                    } else {
+                                        vm.setThemeStyle(style)
+                                        themePanelExpanded = true
+                                    }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1726,7 +1764,11 @@ private fun ThemePage(
                                 Spacer(Modifier.weight(1f))
                                 if (isSelected) {
                                     Icon(
-                                        Icons.Filled.Check,
+                                        if (themePanelExpanded) {
+                                            Icons.Filled.KeyboardArrowDown
+                                        } else {
+                                            Icons.Filled.KeyboardArrowUp
+                                        },
                                         contentDescription = null,
                                         tint = when {
                                             p.isNeoBrutalist -> NeoBrutalistColors.Black
@@ -1740,7 +1782,7 @@ private fun ThemePage(
                             Spacer(Modifier.weight(1f))
                             Text(
                                 stringResource(style.labelRes),
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 fontFamily = if (p.isCyber) {
                                     FontFamily.Monospace
                                 } else {
@@ -1761,30 +1803,56 @@ private fun ThemePage(
                                 },
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                lineHeight = 17.sp
+                                lineHeight = 15.sp
                             )
-                            if (isSelected) {
-                                Text(
-                                    stringResource(R.string.lookfeel_theme_active),
-                                    fontSize = 11.sp,
-                                    color = when {
-                                        p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                        p.isMetro && index % 2 == 0 ->
-                                            p.onAccent.copy(alpha = 0.85f)
-                                        p.isMetro -> p.onPrimary.copy(alpha = 0.85f)
-                                        else -> p.accentForeground
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
-                    if (rowStyles.size == 1) {
+                    repeat(LOOKFEEL_THEME_COLUMNS - rowStyles.size) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
-            }
+                if (vm.themeStyle in rowStyles && themePanelExpanded) {
+                    val panelShape = settingsTileShape(p)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(p.card, panelShape)
+                            .border(
+                                BorderStroke(
+                                    if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                    if (p.isNeoBrutalist) {
+                                        NeoBrutalistColors.Black
+                                    } else {
+                                        p.border
+                                    }
+                                ),
+                                panelShape
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(vm.themeStyle.labelRes),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Filled.KeyboardArrowUp,
+                                contentDescription = stringResource(
+                                    R.string.lookfeel_collapse_panel
+                                ),
+                                tint = p.muted,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clickable { themePanelExpanded = false }
+                            )
+                        }
             Text(
                 stringResource(vm.themeStyle.descriptionRes),
                 fontSize = 11.sp,
@@ -1812,17 +1880,16 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Twenty accents, four per row so each swatch keeps a
-                    // 48dp hit area (#186).
+                    // Twenty accents packed edge-to-edge; each swatch keeps a
+                    // 48dp hit area (#186) with a smaller visual square.
                     // FlowRow (max 4 per row) instead of fixed chunked
                     // rows: at the 240dp popup floor, or at 125% display
                     // size in a narrow window, 4 x 48dp + gaps no longer
                     // fits and the last swatch clipped; wrapping keeps
                     // every 48dp touch target reachable.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        maxItemsInEachRow = 4
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                             MetroAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.metroAccent
@@ -1840,7 +1907,7 @@ private fun ThemePage(
                               ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(26.dp)
                                         .background(accent.color)
                                         .then(
                                             if (accentSelected) Modifier.border(2.dp, p.text) else Modifier
@@ -1874,10 +1941,9 @@ private fun ThemePage(
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        maxItemsInEachRow = 3
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         NeoTone.entries.forEach { tone ->
                             val toneSelected = tone == vm.neoTone
@@ -1897,7 +1963,7 @@ private fun ThemePage(
                           ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(28.dp)
                                     .neoBrutalist(
                                         backgroundColor = tone.color,
                                         borderColor = NeoBrutalistColors.Black,
@@ -1936,15 +2002,14 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Eight neons, four per row. Each swatch shows its duotone partner as a corner chip.
+                    // Eight neons packed edge-to-edge. Each swatch shows its duotone partner as a corner chip.
                     // FlowRow wraps when 4 x 48dp + gaps exceeds the
                     // popup content width (240dp floor / 125% display
                     // size in a narrow window) instead of clipping the
                     // last swatch; the 48dp touch targets stay intact.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        maxItemsInEachRow = 4
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                             CyberAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.cyberAccent
@@ -1968,7 +2033,7 @@ private fun ThemePage(
                               ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(30.dp)
                                         .clip(swatchShape)
                                         .background(accent.color)
                                         .then(
@@ -1996,20 +2061,40 @@ private fun ThemePage(
                     }
                 }
             }
+                        if (vm.themeStyle == AppThemeStyle.Custom) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onCustomize() }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.Palette,
+                                    contentDescription = null,
+                                    tint = p.accentForeground,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    stringResource(R.string.theme_customize),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = p.muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
-        if (vm.themeStyle == AppThemeStyle.Custom) {
-            SettingsTileGrid(
-                listOf(
-                    SettingsTileEntry(
-                        icon = Icons.Filled.Palette,
-                        title = stringResource(R.string.theme_customize),
-                        value = stringResource(vm.themeStyle.labelRes),
-                        wide = true
-                    ) { onCustomize() }
-                )
-            )
-        }
-
         // ---- Display ------------------------------------------------
         SectionLabel(stringResource(LookFeelCategory.Display.labelRes))
         SettingsTileGrid(

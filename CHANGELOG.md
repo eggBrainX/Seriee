@@ -42,6 +42,14 @@ dialog is generated from the `changelog_*` strings in
   month-year/TBA rows write no timestamp for older builds.
 ### Changed
 
+- **Look & Feel theme picker compacted** (device feedback): compact
+  System / Light / Dark segmented control, small three-column theme
+  tiles, and an inline accordion panel under the selected theme row
+  with its short description, one scrollable row of compact Metro /
+  Neo-Brutalism / Cyber accent swatches (48dp touch targets kept) and
+  a collapse chevron. Custom opens the studio from the same panel;
+  categories below stay visible and every setting is preserved.
+
 - **Look & Feel tile redesign** (#583): Look & Feel now opens as the same
   blurred panel as Settings (same backdrop, dismiss and back behaviour,
   no search field) with two-column theme-shaped tiles grouped into
