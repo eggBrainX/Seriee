@@ -833,6 +833,7 @@
         <item>@string/changelog_122</item>
         <item>@string/changelog_121</item>
         <item>@string/changelog_124</item>
+        <item>@string/changelog_125</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2112,4 +2113,32 @@
     <string name="changelog_118">Progress polish: sections and quick filters now respect watch status (finished and paused titles get their own collapsed section), the Continue Watching hero names the real next season and episode, day groups run in date order, snoozing lasts until tomorrow morning with Undo and a TalkBack action, quick filters show counts and stay visible while scrolling, header actions are labelled, badges, countdowns and remaining time count only aired episodes, season finishes celebrate with confetti, and dots, chips and the hero follow your theme at large fonts</string>
     <string name="changelog_117">Calendar, Library and automation fixes: the Calendar tab and its .ics export now agree — Completed and Dropped titles no longer appear as upcoming and weekly-projected episodes are exportable; tag and list filters match titles whose stored tag or list has stray spaces, and automation no longer duplicates a padded Favorites list; an automation override forgotten while the master switch was off no longer blocks the rule forever after it re-triggers; PDF and CSV export results and share sheets wait until the app is unlocked instead of appearing over the lock screen; Shelf view Move up/down swaps with the neighbour you actually see; and automation Preview and Run results survive rotating or reopening the dialog</string>
     <string name="changelog_119">Assorted fixes: What\'s New in Indonesian no longer repeats an entry or hides two others, and two loading entries are listed again; an unreadable encrypted backup now says so instead of pretending to be plain, a cancelled backup export no longer leaves an empty file that looks like a backup, and process results queue instead of overwriting each other behind the lock; screenshot import no longer auto-adds a same-title remake on a missing year, cancelling a search stops its network requests, Data Saver notices when Wi-Fi becomes the active network, duplicate detection recognises a single-season copy, folder-scan Apply skips ambiguous duplicate copies and old scan results are discarded after an update, Discover loads no longer pile up in parallel, migration and QR hints clean up after themselves, and share cards decode posters at card size; dialog drafts no longer resurrect after cancel, retrying startup skips the splash replay, Settings search survives rotation, Insights activity counts episodes only, banners stack instead of hiding each other, and Progress gets a night greeting, honest new-today counts, denser compact cards and spin that skips snoozed titles</string>
+    <string name="progress_view_style">View style</string>
+    <string name="progress_view_hero">Hero</string>
+    <string name="progress_view_focus">Focus</string>
+    <string name="progress_view_card">Card</string>
+    <string name="progress_view_compact">Compact</string>
+    <string name="progress_view_grid2">Grid 2</string>
+    <string name="progress_view_grid3">Grid 3</string>
+    <string name="progress_view_banner">Banner</string>
+    <string name="progress_view_rail">Rail</string>
+    <string name="progress_view_timeline">Timeline</string>
+    <string name="progress_view_queue">Episode queue</string>
+    <string name="progress_view_picker_title">Progress view</string>
+    <string name="progress_section_order">Section order</string>
+    <string name="progress_section_finale">Finale this week</string>
+    <string name="progress_section_almost">Almost done</string>
+    <string name="progress_section_stale">Not continued for a while</string>
+    <string name="progress_section_spin">Spin from this section</string>
+    <string name="progress_action_snooze">Snooze until tomorrow</string>
+    <string name="progress_action_finish_season">Finish season</string>
+    <string name="progress_action_mark_next">Mark next episode watched</string>
+    <string name="progress_queue_next">S%1$d E%2$d next</string>
+    <string name="progress_move_section_up">Move section up</string>
+    <string name="progress_move_section_down">Move section down</string>
+    <string name="progress_collapse_section">Collapse section</string>
+    <string name="progress_expand_section">Expand section</string>
+    <string name="progress_stat_detail">Streak and weekly goal details</string>
+    <string name="progress_empty_spin">Spin to watch</string>
+    <string name="changelog_125">Progress tab rebuilt: a compact header with streak/goal rings (tap for detail), an icon-only toolbar (search, filter, smart order, lock, view, spin, marathon — long-press names each icon), and ten icon-only view styles — Hero, Focus, Card, Compact, Grid 2, Grid 3, Banner, Rail, Timeline and Episode queue — with a long-press preview picker that also reorders sections. Smart sections (Finale this week, Almost done, Not continued for a while) join Tonight, Watching, Not started and Finished &amp; paused; every section collapses, empty sections hide, and cards gain quick actions (+1, snooze, finish season, spin from a section) while swipe, snooze, the progress lock and the unaired-episode gate stay as they were</string>
 </resources>

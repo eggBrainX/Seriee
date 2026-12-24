@@ -41,14 +41,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LiveTv
@@ -176,8 +180,32 @@ fun ProgressScreen(
     val uiContext = LocalContext.current
     val uiPrefs = remember { uiContext.getSharedPreferences("seriee_progress_ui", 0) }
     var headerCollapsed by rememberSaveable { mutableStateOf(uiPrefs.getBoolean("collapsed", false)) }
-    var cardDensity by rememberSaveable {
-        mutableStateOf(if (uiPrefs.getBoolean("compact", false)) ProgressDensity.Compact else ProgressDensity.Comfortable)
+    var viewStyle by rememberSaveable {
+        mutableStateOf(
+            ProgressViewStyle.fromStored(
+                uiPrefs.getString("view_style", null), uiPrefs.getBoolean("compact", false)
+            )
+        )
+    }
+    val cardDensity = if (viewStyle == ProgressViewStyle.Compact) {
+        ProgressDensity.Compact
+    } else ProgressDensity.Comfortable
+    var sectionOrder by remember {
+        mutableStateOf(progressSectionOrderFromStored(uiPrefs.getString("section_order", null)))
+    }
+    var collapsedSections by remember {
+        mutableStateOf(
+            uiPrefs.getStringSet("collapsed_sections", emptySet()).orEmpty()
+                .mapNotNull { name -> ProgressSection.entries.firstOrNull { it.name == name } }
+                .toSet()
+        )
+    }
+    var viewPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    val setViewStyle: (ProgressViewStyle) -> Unit = { style ->
+        viewStyle = style
+        uiPrefs.edit().putString("view_style", style.name)
+            .putBoolean("compact", style == ProgressViewStyle.Compact).apply()
     }
     var snoozedUntil by remember {
         mutableStateOf(uiPrefs.all.filterKeys { it.startsWith("snooze_") }
@@ -269,6 +297,39 @@ fun ProgressScreen(
                     if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
                 }
             }
+        }
+    }
+
+    val showIconLabel: (String) -> Unit = { label ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(label, duration = SnackbarDuration.Short)
+        }
+    }
+    val onSnoozeItem: (MediaItem) -> Unit = { item ->
+        if (canSnoozeProgress(item, progressLocked)) {
+            val until = snoozeUntilTomorrow(System.currentTimeMillis())
+            snoozedUntil = snoozedUntil + (item.id to until)
+            uiPrefs.edit().putLong("snooze_" + item.id, until).apply()
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = snoozedMessage, actionLabel = undoLabel,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    snoozedUntil = snoozedUntil - item.id
+                    uiPrefs.edit().remove("snooze_" + item.id).apply()
+                }
+            }
+        }
+    }
+    // Finish season marks only aired episodes of the current season,
+    // through the same lock/unaired gate as +1.
+    val onFinishSeason: (MediaItem) -> Unit = { item ->
+        if (canMarkNextEpisode(item, progressLocked, now)) {
+            repeat(finishSeasonSteps(item, now)) { onIncrement(item.id) }
+            confettiTrigger++
         }
     }
 
@@ -378,23 +439,48 @@ fun ProgressScreen(
             quickFilter != ProgressQuickFilter.All
         ) null else pickProgressHero(displayed, history, now)
     }
+    // Focus shows one tall title; Hero keeps the continue-watching card.
+    // Both exclude that title from the groups below.
+    val focusItem = if (viewStyle == ProgressViewStyle.Focus) {
+        heroItem ?: displayed.firstOrNull()
+    } else null
+    val headerItem = if (viewStyle == ProgressViewStyle.Hero) heroItem else focusItem
+    // Smart sections move mid-progress titles out of Watching (no dupes);
+    // Tonight keeps priority and is never overridden.
+    val smartSections = remember(displayed, history, dayKey) {
+        val lastWatched = HashMap<String, Long>()
+        for (event in history) {
+            if (event.watchedAt > now) continue
+            val prev = lastWatched[event.itemId]
+            if (prev == null || event.watchedAt > prev) lastWatched[event.itemId] = event.watchedAt
+        }
+        displayed.mapNotNull { item ->
+            if (progressSectionOf(item, now) != ProgressSection.Watching) null
+            else smartProgressSection(item, now, lastWatched[item.id])?.let { item.id to it }
+        }.toMap()
+    }
     // Rendered blocks (hunt8 H3 reconciled with M1/M2): Smart Order
     // stays flat/ranked, manual order is preserved inside each
     // section/day group, and drag or TalkBack reorder operates on one
     // group at a time. Watching day groups are dated (M2).
     val renderGroups = remember(
-        displayed, heroItem?.id, heroItem, showNotStarted, showFinishedPaused,
-        quickFilter, smartOrder, dayKey
+        displayed, headerItem?.id, headerItem, showNotStarted, showFinishedPaused,
+        quickFilter, smartOrder, dayKey, sectionOrder, smartSections, collapsedSections
     ) {
         progressRenderGroups(
             displayed = displayed,
-            heroId = heroItem?.id,
-            heroSection = heroItem?.let { progressSectionOf(it, now) },
+            heroId = headerItem?.id,
+            heroSection = headerItem?.let {
+                smartSections[it.id] ?: progressSectionOf(it, now)
+            },
             now = now,
             showNotStarted = showNotStarted,
             showFinishedPaused = showFinishedPaused,
             quickFilter = quickFilter,
-            smartOrder = smartOrder
+            smartOrder = smartOrder,
+            sectionOrder = sectionOrder,
+            smartSections = smartSections,
+            collapsedSections = collapsedSections
         )
     }
     val newToday = remember(list, dayKey) { newTodayCount(list, now) }
@@ -561,11 +647,10 @@ fun ProgressScreen(
                 },
                 marathonExpanded = marathonShowing && !headerCollapsed,
                 density = cardDensity,
-                onToggleDensity = {
-                    cardDensity = if (cardDensity == ProgressDensity.Compact)
-                        ProgressDensity.Comfortable else ProgressDensity.Compact
-                    uiPrefs.edit().putBoolean("compact", cardDensity == ProgressDensity.Compact).apply()
-                }
+                viewStyle = viewStyle,
+                onCycleView = { setViewStyle(viewStyle.next()) },
+                onLongPressView = { viewPickerOpen = true },
+                onShowLabel = showIconLabel
             )
         }
         if (!headerCollapsed) {
@@ -593,17 +678,30 @@ fun ProgressScreen(
                     )
                 }
             }
-            heroItem?.let { hero ->
+        }
+        headerItem?.let { hero ->
                 item(key = "progress-hero", contentType = "header") {
-                    ProgressHeroCard(
-                        item = hero,
-                        onOpen = { onOpen(hero) },
-                        onIncrement = { onStep(hero, true) },
-                        canMarkNext = canMarkNextEpisode(hero, progressLocked, now),
-                        now = now
-                    )
+                    if (viewStyle == ProgressViewStyle.Focus) {
+                        ProgressFocusCard(
+                            item = hero, now = now,
+                            canMark = canMarkNextEpisode(hero, progressLocked, now),
+                            canSnooze = canSnoozeProgress(hero, progressLocked),
+                            onOpen = { onOpen(hero) },
+                            onMark = { onStep(hero, true) },
+                            onSnooze = { onSnoozeItem(hero) },
+                            onFinishSeason = { onFinishSeason(hero) },
+                            onShowLabel = showIconLabel
+                        )
+                    } else {
+                        ProgressHeroCard(
+                            item = hero,
+                            onOpen = { onOpen(hero) },
+                            onIncrement = { onStep(hero, true) },
+                            canMarkNext = canMarkNextEpisode(hero, progressLocked, now),
+                            now = now
+                        )
+                    }
                 }
-            }
         }
         // Search, the status filter and the progress lock share one sticky
         // row so the controls stay reachable while the list scrolls. The
@@ -732,7 +830,6 @@ fun ProgressScreen(
                         }
                         Row(
                             Modifier
-                                .weight(1f)
                                 .then(pillStyle)
                                 .clickable(role = Role.Button) { searchExpanded = true }
                                 .semantics { contentDescription = searchDescription }
@@ -792,25 +889,58 @@ fun ProgressScreen(
                             }
                         }
                         val selectedChoice = progressFilterChoiceFor(filter, quickFilter)
-                        DropdownField(
-                            label = "",
-                            valueLabel = selectedChoice?.let(choiceLabel)
-                                ?: ((filterOptions.firstOrNull { it.first == filter }?.second ?: "") +
-                                    " · " + quickLabels.getValue(quickFilter)),
-                            options = progressFilterChoices().map { choice ->
-                                choice to "${choiceLabel(choice)} (${choiceCount(choice)})"
-                            },
-                            onSelect = { choice ->
-                                filter = choice.status
-                                quickFilter = choice.quick
-                            },
-                            selectedValue = selectedChoice,
-                            accessibleLabel = stringResource(R.string.progress_filter_label),
-                            dense = stripSlim,
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .testTag("progress-filter-status")
-                        )
+                        Box {
+                            ProgressIconButton(
+                                Icons.Filled.FilterList,
+                                stringResource(R.string.progress_filter_label),
+                                active = selectedChoice?.let {
+                                    it.quick != ProgressQuickFilter.All ||
+                                        it.status != LibraryFilter.All
+                                } == true,
+                                onLongClick = {
+                                    showIconLabel(
+                                        selectedChoice?.let(choiceLabel) ?: ""
+                                    )
+                                },
+                                onClick = { filterMenuOpen = true }
+                            )
+                            val scaledDensity = LocalDensity.current
+                            DropdownMenu(
+                                expanded = filterMenuOpen,
+                                onDismissRequest = { filterMenuOpen = false },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = p.surface,
+                                tonalElevation = 0.dp, shadowElevation = 8.dp
+                            ) {
+                                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                                    progressFilterChoices().forEach { choice ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "${choiceLabel(choice)} (${choiceCount(choice)})",
+                                                    color = p.text
+                                                )
+                                            },
+                                            onClick = {
+                                                filter = choice.status
+                                                quickFilter = choice.quick
+                                                filterMenuOpen = false
+                                            },
+                                            leadingIcon = if (choice == selectedChoice) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        tint = p.text,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         val smartDescription = stringResource(
                             if (smartOrder) R.string.smart_order_off else R.string.smart_order_on
                         )
@@ -862,6 +992,28 @@ fun ProgressScreen(
                                 )
                             }
                         }
+                        ProgressIconButton(
+                            viewStyle.icon(),
+                            stringResource(R.string.progress_view_style),
+                            onLongClick = { viewPickerOpen = true },
+                            onClick = { setViewStyle(viewStyle.next()) }
+                        )
+                        val spinToolbarLabel = stringResource(R.string.spin_to_watch)
+                        ProgressIconButton(
+                            Icons.Filled.Casino, spinToolbarLabel,
+                            onLongClick = { showIconLabel(spinToolbarLabel) },
+                            onClick = onSpinWheel
+                        )
+                        val marathonToolbarLabel = stringResource(R.string.marathon_title)
+                        ProgressIconButton(
+                            Icons.Filled.Whatshot, marathonToolbarLabel,
+                            onLongClick = { showIconLabel(marathonToolbarLabel) },
+                            onClick = {
+                                if ((marathonOpen || marathonPlan != null) && !marathonHidden) {
+                                    marathonHidden = true
+                                } else { marathonOpen = true; marathonHidden = false }
+                            }
+                        )
                     }
                 }
                 // Quick-filter / snooze state stays visible (and clearable)
@@ -965,46 +1117,73 @@ fun ProgressScreen(
             // TalkBack Move up/down reorder inside one section/day group
             // only, so a swap is always visible and the hero or hidden
             // titles never take part.
-            renderGroups.forEach { group ->
+            if (viewStyle == ProgressViewStyle.Queue) {
+                items(
+                    progressQueueOrder(displayed, now),
+                    key = { "queue-" + it.id }, contentType = { "progress" }
+                ) { item ->
+                    ProgressQueueRow(
+                        item, now,
+                        canMarkNextEpisode(item, progressLocked, now),
+                        canSnoozeProgress(item, progressLocked),
+                        onOpen = { onOpen(item) },
+                        onMark = { onStep(item, true) },
+                        onSnooze = { onSnoozeItem(item) },
+                        onFinishSeason = { onFinishSeason(item) },
+                        onShowLabel = showIconLabel
+                    )
+                }
+            }
+            if (viewStyle != ProgressViewStyle.Queue) renderGroups.forEach { group ->
                 val section = group.section
                 if (group.showSectionHeader && section != null) {
                     item(key = "section-" + section.name, contentType = "section") {
+                        val sectionCollapsed = group.items.isEmpty()
                         ProgressSectionHeader(
-                            title = stringResource(when (section) {
-                                ProgressSection.Tonight -> R.string.progress_section_tonight
-                                ProgressSection.Watching -> R.string.progress_section_watching
-                                ProgressSection.NotStarted -> R.string.progress_section_not_started
-                                ProgressSection.FinishedPaused ->
-                                    R.string.progress_section_finished_paused
-                            }),
+                            title = stringResource(section.labelRes()),
                             count = group.sectionCount,
-                            trailing = if (section == ProgressSection.NotStarted ||
-                                section == ProgressSection.FinishedPaused
-                            ) {
-                                {
-                                    Box(
-                                        Modifier.heightIn(min = 48.dp)
-                                            .clickable(role = Role.Button) {
-                                                if (section == ProgressSection.NotStarted) {
-                                                    showNotStarted = !showNotStarted
-                                                } else {
-                                                    showFinishedPaused = !showFinishedPaused
-                                                }
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (group.items.isNotEmpty()) {
+                                        val sectionSpinLabel =
+                                            stringResource(R.string.progress_section_spin)
+                                        ProgressIconButton(
+                                            Icons.Filled.Casino, sectionSpinLabel,
+                                            onLongClick = { showIconLabel(sectionSpinLabel) },
+                                            onClick = {
+                                                group.items.randomOrNull()?.let(onOpen)
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                if (group.items.isNotEmpty()) R.string.progress_hide_not_started
-                                                else R.string.progress_show_not_started
-                                            ),
-                                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                            color = p.primaryForeground
                                         )
                                     }
+                                    ProgressIconButton(
+                                        if (sectionCollapsed) Icons.Filled.ExpandMore
+                                        else Icons.Filled.ExpandLess,
+                                        stringResource(
+                                            if (sectionCollapsed) {
+                                                R.string.progress_expand_section
+                                            } else R.string.progress_collapse_section
+                                        ),
+                                        onClick = {
+                                            val next = if (section in collapsedSections) {
+                                                collapsedSections - section
+                                            } else collapsedSections + section
+                                            collapsedSections = next
+                                            uiPrefs.edit().putStringSet(
+                                                "collapsed_sections",
+                                                next.map { it.name }.toSet()
+                                            ).apply()
+                                            // Keep legacy toggles in sync so the
+                                            // old default-collapse rules agree.
+                                            if (section == ProgressSection.NotStarted) {
+                                                showNotStarted = section !in next
+                                            }
+                                            if (section == ProgressSection.FinishedPaused) {
+                                                showFinishedPaused = section !in next
+                                            }
+                                        }
+                                    )
                                 }
-                            } else null
+                            }
                         )
                     }
                 }
@@ -1028,56 +1207,115 @@ fun ProgressScreen(
                         )
                     }
                 }
-                items(group.items, key = { it.id }, contentType = { "progress" }) { item ->
-                    ProgressCard(
-                        item = item, now = now,
-                        onClick = { onOpen(item) },
-                        onIncrement = { onStep(item, true) },
-                        onDecrement = { onStep(item, false) },
-                        progressLocked = progressLocked,
-                        catchup = catchupPredictions[item.id],
-                        smartReason = if (smartOrder) {
-                            smartReasons[item.id] ?: SmartReason.None
-                        } else SmartReason.None,
-                        density = cardDensity,
-                        snoozeLabel = snoozeActionLabel,
-                        onSnooze = {
-                            if (canSnoozeProgress(item, progressLocked)) {
-                                // Snooze from the tap to tomorrow
-                                // midnight, with Undo (hunt8 H2/M3).
-                                val until = snoozeUntilTomorrow(System.currentTimeMillis())
-                                snoozedUntil = snoozedUntil + (item.id to until)
-                                uiPrefs.edit()
-                                    .putLong("snooze_" + item.id, until).apply()
-                                snackbarScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val result = snackbarHostState.showSnackbar(
-                                        message = snoozedMessage,
-                                        actionLabel = undoLabel,
-                                        duration = SnackbarDuration.Short
+                when (viewStyle) {
+                    ProgressViewStyle.Grid2, ProgressViewStyle.Grid3 -> {
+                        val cols = if (viewStyle == ProgressViewStyle.Grid2) 2 else 3
+                        items(
+                            group.items.chunked(cols),
+                            key = { row -> "grid-" + row.first().id },
+                            contentType = { "progress-grid" }
+                        ) { row ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                row.forEach { item ->
+                                    ProgressPosterTile(
+                                        item = item,
+                                        width = if (cols == 2) 150.dp else 104.dp,
+                                        canMark = canMarkNextEpisode(item, progressLocked, now),
+                                        onOpen = { onOpen(item) },
+                                        onMark = { onStep(item, true) },
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        snoozedUntil = snoozedUntil - item.id
-                                        uiPrefs.edit()
-                                            .remove("snooze_" + item.id).apply()
+                                }
+                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    ProgressViewStyle.Rail -> {
+                        if (group.items.isNotEmpty()) {
+                            item(
+                                key = "rail-" + (section?.name ?: "smart"),
+                                contentType = "progress-rail"
+                            ) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(group.items, key = { it.id }) { item ->
+                                        ProgressPosterTile(
+                                            item = item, width = 120.dp,
+                                            canMark = canMarkNextEpisode(item, progressLocked, now),
+                                            onOpen = { onOpen(item) },
+                                            onMark = { onStep(item, true) }
+                                        )
                                     }
                                 }
                             }
-                        },
-                        isReordering = { dragState.draggingId != null },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                            fadeOutSpec = null
-                        ).dragReorderItem(
-                            state = dragState, id = item.id,
-                            dragEnabled = !smartOrder, actionsEnabled = !smartOrder,
-                            listState = listState, spacingPx = reorderSpacingPx,
-                            moveUpLabel = moveUpLabel, moveDownLabel = moveDownLabel,
-                            currentOrder = { group.items.map { it.id } },
-                            onCommit = onReorder
-                        )
-                    )
+                        }
+                    }
+                    ProgressViewStyle.Banner, ProgressViewStyle.Timeline,
+                    ProgressViewStyle.Queue -> {
+                        items(group.items, key = { it.id }, contentType = { "progress" }) { item ->
+                            val canMark = canMarkNextEpisode(item, progressLocked, now)
+                            val canSnooze = canSnoozeProgress(item, progressLocked)
+                            when (viewStyle) {
+                                ProgressViewStyle.Banner -> ProgressBannerRow(
+                                    item, now, canMark, canSnooze,
+                                    onOpen = { onOpen(item) },
+                                    onMark = { onStep(item, true) },
+                                    onSnooze = { onSnoozeItem(item) },
+                                    onFinishSeason = { onFinishSeason(item) },
+                                    onShowLabel = showIconLabel
+                                )
+                                ProgressViewStyle.Timeline -> ProgressTimelineRow(
+                                    item, now, canMark, canSnooze,
+                                    onOpen = { onOpen(item) },
+                                    onMark = { onStep(item, true) },
+                                    onSnooze = { onSnoozeItem(item) },
+                                    onFinishSeason = { onFinishSeason(item) },
+                                    onShowLabel = showIconLabel
+                                )
+                                else -> ProgressQueueRow(
+                                    item, now, canMark, canSnooze,
+                                    onOpen = { onOpen(item) },
+                                    onMark = { onStep(item, true) },
+                                    onSnooze = { onSnoozeItem(item) },
+                                    onFinishSeason = { onFinishSeason(item) },
+                                    onShowLabel = showIconLabel
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        items(group.items, key = { it.id }, contentType = { "progress" }) { item ->
+                            ProgressCard(
+                                item = item, now = now,
+                                onClick = { onOpen(item) },
+                                onIncrement = { onStep(item, true) },
+                                onDecrement = { onStep(item, false) },
+                                progressLocked = progressLocked,
+                                catchup = catchupPredictions[item.id],
+                                smartReason = if (smartOrder) {
+                                    smartReasons[item.id] ?: SmartReason.None
+                                } else SmartReason.None,
+                                density = cardDensity,
+                                snoozeLabel = snoozeActionLabel,
+                                onSnooze = { onSnoozeItem(item) },
+                                isReordering = { dragState.draggingId != null },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                    fadeOutSpec = null
+                                ).dragReorderItem(
+                                    state = dragState, id = item.id,
+                                    dragEnabled = !smartOrder, actionsEnabled = !smartOrder,
+                                    listState = listState, spacingPx = reorderSpacingPx,
+                                    moveUpLabel = moveUpLabel, moveDownLabel = moveDownLabel,
+                                    currentOrder = { group.items.map { it.id } },
+                                    onCommit = onReorder
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1280,6 +1518,14 @@ fun ProgressScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+                IconButton(onClick = { setViewStyle(viewStyle.next()) }) {
+                    Icon(
+                        imageVector = viewStyle.icon(),
+                        contentDescription = stringResource(R.string.progress_view_style),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 if (quickFilter != ProgressQuickFilter.All || snoozedCount > 0) {
                     IconButton(onClick = {
                         quickFilter = ProgressQuickFilter.All
@@ -1300,6 +1546,21 @@ fun ProgressScreen(
             }
         }
 
+        if (viewPickerOpen) {
+            ProgressViewPickerDialog(
+                current = viewStyle,
+                sectionOrder = sectionOrder,
+                onPick = { style -> setViewStyle(style); viewPickerOpen = false },
+                onMoveSection = { section, delta ->
+                    val next = moveProgressSection(sectionOrder, section, delta)
+                    sectionOrder = next
+                    uiPrefs.edit().putString(
+                        "section_order", next.joinToString(",") { it.name }
+                    ).apply()
+                },
+                onDismiss = { viewPickerOpen = false }
+            )
+        }
         ConfettiBurst(confettiTrigger)
         SnackbarHost(
             hostState = snackbarHostState,

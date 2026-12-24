@@ -71,7 +71,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class ProgressQuickFilter { All, NewEpisode, AlmostDone, NotStarted }
-enum class ProgressSection { Tonight, Watching, NotStarted, FinishedPaused }
+enum class ProgressSection { Tonight, Finale, AlmostDone, Watching, Stale, NotStarted, FinishedPaused }
 enum class ProgressDensity { Comfortable, Compact }
 enum class ProgressBadgeKind { NewEpisode, Finale, AlmostDone, Hiatus }
 
@@ -271,7 +271,10 @@ fun progressRenderGroups(
     showNotStarted: Boolean,
     showFinishedPaused: Boolean,
     quickFilter: ProgressQuickFilter,
-    smartOrder: Boolean
+    smartOrder: Boolean,
+    sectionOrder: List<ProgressSection> = ProgressSection.entries,
+    smartSections: Map<String, ProgressSection> = emptyMap(),
+    collapsedSections: Set<ProgressSection> = emptySet()
 ): List<ProgressRenderGroup> {
     val visible = displayed.filter { it.id != heroId }
     if (smartOrder) {
@@ -279,10 +282,11 @@ fun progressRenderGroups(
             ProgressRenderGroup(null, null, visible, showSectionHeader = false, showDayHeader = false)
         )
     }
-    val sectioned = visible.groupBy { progressSectionOf(it, now) }
+    val sectioned = visible.groupBy { smartSections[it.id] ?: progressSectionOf(it, now) }
     fun sectionCount(section: ProgressSection, items: List<MediaItem>): Int =
         items.size + if (heroSection == section) 1 else 0
-    fun expanded(section: ProgressSection): Boolean = when (section) {
+    fun expanded(section: ProgressSection): Boolean =
+        if (section in collapsedSections) false else when (section) {
         ProgressSection.NotStarted -> showNotStarted ||
             quickFilter == ProgressQuickFilter.NotStarted ||
             (sectioned[ProgressSection.Watching].isNullOrEmpty() &&
@@ -295,7 +299,7 @@ fun progressRenderGroups(
         else -> true
     }
     val groups = mutableListOf<ProgressRenderGroup>()
-    for (section in ProgressSection.entries) {
+    for (section in sectionOrder) {
         val sectionItems = sectioned[section].orEmpty()
         if (sectionItems.isEmpty()) continue
         val count = sectionCount(section, sectionItems)
@@ -467,7 +471,11 @@ fun themeCardShape() = RoundedCornerShape(
     }
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Compact header: greeting + one-line summary, streak/goal ring chips
+ * (tap opens the detail card), and icon-only spin / marathon / view
+ * actions. Long-press names an icon via [onShowLabel].
+ */
 @Composable
 fun ProgressGreetingHeader(
     now: Long,
@@ -480,40 +488,73 @@ fun ProgressGreetingHeader(
     onSpin: () -> Unit,
     onMarathon: () -> Unit,
     marathonExpanded: Boolean = false,
-    density: ProgressDensity,
-    onToggleDensity: () -> Unit
+    density: ProgressDensity = ProgressDensity.Comfortable,
+    onToggleDensity: () -> Unit = {},
+    viewStyle: ProgressViewStyle = ProgressViewStyle.Card,
+    onCycleView: () -> Unit = {},
+    onLongPressView: () -> Unit = {},
+    onShowLabel: (String) -> Unit = {}
 ) {
     val p = LocalPalette.current
     val hour = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour
+    val spinLabel = stringResource(R.string.spin_to_watch)
+    val marathonLabel = stringResource(R.string.marathon_title)
+    val viewLabel = stringResource(R.string.progress_view_style) + ": " +
+        stringResource(viewStyle.labelRes())
+    val statLabel = stringResource(R.string.progress_stat_detail)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(
                         when (progressGreetingForHour(hour)) {
-                            ProgressGreeting.Morning ->
-                                R.string.progress_greeting_morning
-                            ProgressGreeting.Afternoon ->
-                                R.string.progress_greeting_afternoon
-                            ProgressGreeting.Evening ->
-                                R.string.progress_greeting_evening
-                            ProgressGreeting.Night ->
-                                R.string.progress_greeting_night
+                            ProgressGreeting.Morning -> R.string.progress_greeting_morning
+                            ProgressGreeting.Afternoon -> R.string.progress_greeting_afternoon
+                            ProgressGreeting.Evening -> R.string.progress_greeting_evening
+                            ProgressGreeting.Night -> R.string.progress_greeting_night
                         }
                     ),
-                    fontSize = if (p.isMetro) 34.sp else 26.sp,
+                    fontSize = if (p.isMetro) 30.sp else 24.sp,
                     fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                    color = p.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    if (newToday > 0) pluralStringResource(R.plurals.progress_new_today, newToday, newToday)
-                    else stringResource(R.string.active_progress_subtitle),
+                    if (newToday > 0) pluralStringResource(
+                        R.plurals.progress_new_today, newToday, newToday
+                    ) else stringResource(R.string.active_progress_subtitle),
                     fontSize = 12.sp, color = p.muted,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
+            ProgressIconButton(
+                Icons.Filled.Casino, spinLabel,
+                onLongClick = { onShowLabel(spinLabel) }, onClick = onSpin
+            )
+            ProgressIconButton(
+                Icons.Filled.Whatshot, marathonLabel, active = marathonExpanded,
+                onLongClick = { onShowLabel(marathonLabel) }, onClick = onMarathon
+            )
+            ProgressIconButton(
+                viewStyle.icon(), viewLabel,
+                onLongClick = onLongPressView, onClick = onCycleView
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatRingChip(
+                Icons.Filled.LocalFireDepartment,
+                stringResource(R.string.progress_streak_chip, streakDays),
+                goalRingFraction(streakDays, 7), p.warning, statLabel, onToggleCollapsed
+            )
+            StatRingChip(
+                Icons.Filled.Flag,
+                stringResource(R.string.progress_goal_chip, weeklyWatched, weeklyGoal),
+                goalRingFraction(weeklyWatched, weeklyGoal), p.success, statLabel,
+                onToggleCollapsed
+            )
+            Spacer(Modifier.weight(1f))
             HeaderIcon(
                 if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
                 stringResource(
@@ -527,50 +568,27 @@ fun ProgressGreetingHeader(
                 )
             )
         }
-        if (showProgressStatChips(collapsed)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatChip(
-                    Icons.Filled.LocalFireDepartment,
-                    stringResource(R.string.progress_streak_chip, streakDays), p.warning
-                )
-                StatChip(
-                    Icons.Filled.Flag,
-                    stringResource(R.string.progress_goal_chip, weeklyWatched, weeklyGoal), p.success
-                )
-            }
-        }
-        if (!collapsed) {
-            // Labelled actions, not icon-only mystery buttons (hunt8 M5):
-            // spin/marathon/density say what they do and what state they hold.
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionChip(Icons.Filled.Casino, stringResource(R.string.spin_to_watch), onSpin)
-                ActionChip(
-                    Icons.Filled.Whatshot, stringResource(R.string.marathon_title), onMarathon,
-                    state = stringResource(
-                        if (marathonExpanded) R.string.progress_state_expanded
-                        else R.string.progress_state_collapsed
-                    )
-                )
-                ActionChip(
-                    if (density == ProgressDensity.Compact) Icons.Filled.ViewAgenda
-                    else Icons.Filled.ViewCompact,
-                    stringResource(
-                        R.string.progress_density_value,
-                        stringResource(
-                            if (density == ProgressDensity.Compact) R.string.progress_density_compact
-                            else R.string.progress_density_comfortable
-                        )
-                    ),
-                    onToggleDensity
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun StatRingChip(
+    icon: ImageVector, text: String, fraction: Float, accent: Color,
+    label: String, onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.heightIn(min = 40.dp).liquidGlass(shape = themeCardShape(), tint = p.chip)
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ProgressStatRing(fraction, accent)
+        Spacer(Modifier.width(6.dp))
+        Icon(icon, null, tint = accent, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.text)
     }
 }
 
@@ -595,42 +613,6 @@ private fun HeaderIcon(
             Modifier.size(40.dp).liquidGlass(shape = themeCardShape(), tint = p.chip),
             contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = p.text, modifier = Modifier.size(20.dp)) }
-    }
-}
-
-@Composable
-private fun ActionChip(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    state: String? = null
-) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.heightIn(min = 48.dp)
-            .liquidGlass(shape = themeCardShape(), tint = p.chip)
-            .semantics { if (state != null) stateDescription = state }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = p.text, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text)
-    }
-}
-
-@Composable
-private fun StatChip(icon: ImageVector, text: String, accent: Color) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.liquidGlass(shape = themeCardShape(), tint = p.chip)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.text)
     }
 }
 
