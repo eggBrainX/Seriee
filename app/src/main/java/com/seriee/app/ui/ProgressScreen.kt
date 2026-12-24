@@ -998,18 +998,16 @@ fun ProgressScreen(
                             onLongClick = { viewPickerOpen = true },
                             onClick = { setViewStyle(viewStyle.next()) }
                         )
+                        val spinToolbarLabel = stringResource(R.string.spin_to_watch)
                         ProgressIconButton(
-                            Icons.Filled.Casino, stringResource(R.string.spin_to_watch),
-                            onLongClick = {
-                                showIconLabel(stringResource(R.string.spin_to_watch))
-                            },
+                            Icons.Filled.Casino, spinToolbarLabel,
+                            onLongClick = { showIconLabel(spinToolbarLabel) },
                             onClick = onSpinWheel
                         )
+                        val marathonToolbarLabel = stringResource(R.string.marathon_title)
                         ProgressIconButton(
-                            Icons.Filled.Whatshot, stringResource(R.string.marathon_title),
-                            onLongClick = {
-                                showIconLabel(stringResource(R.string.marathon_title))
-                            },
+                            Icons.Filled.Whatshot, marathonToolbarLabel,
+                            onLongClick = { showIconLabel(marathonToolbarLabel) },
                             onClick = {
                                 if ((marathonOpen || marathonPlan != null) && !marathonHidden) {
                                     marathonHidden = true
@@ -1147,14 +1145,11 @@ fun ProgressScreen(
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (group.items.isNotEmpty()) {
+                                        val sectionSpinLabel =
+                                            stringResource(R.string.progress_section_spin)
                                         ProgressIconButton(
-                                            Icons.Filled.Casino,
-                                            stringResource(R.string.progress_section_spin),
-                                            onLongClick = {
-                                                showIconLabel(
-                                                    stringResource(R.string.progress_section_spin)
-                                                )
-                                            },
+                                            Icons.Filled.Casino, sectionSpinLabel,
+                                            onLongClick = { showIconLabel(sectionSpinLabel) },
                                             onClick = {
                                                 group.items.randomOrNull()?.let(onOpen)
                                             }
