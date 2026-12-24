@@ -2173,7 +2173,6 @@ private fun CompactItem(
             }
         }
         SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
-        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
     QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
     }
 }
@@ -2309,13 +2308,10 @@ private fun BannerItem(
             }
         }
         SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
-        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
     QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
     }
 }
 
-/** Long-press menu on a library card: switch status without opening the detail. */
-@Composable
 /** Check badge shown on cards while multi-selecting for a list. */
 @Composable
 private fun SelectionBadge(checked: Boolean?, modifier: Modifier = Modifier) {
@@ -2330,6 +2326,8 @@ private fun SelectionBadge(checked: Boolean?, modifier: Modifier = Modifier) {
     )
 }
 
+/** Long-press menu on a library card: switch status without opening the detail. */
+@Composable
 private fun QuickStatusMenu(
     item: MediaItem,
     expanded: Boolean,
@@ -2672,7 +2670,6 @@ private fun GridItem(
             }
         }
         SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
-        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
     QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
         return
@@ -2982,7 +2979,6 @@ private fun ListItem(
             rowContent()
         }
         SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
-        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
     QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
     } else {
@@ -3022,7 +3018,6 @@ private fun ListItem(
         ) {
             rowContent()
         }
-        SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
         SelectionBadge(selectionChecked, Modifier.align(Alignment.TopEnd))
     QuickStatusMenu(item, statusMenuOpen, onQuickStatus, { statusMenuOpen = false }, onSelectTitles)
         }
