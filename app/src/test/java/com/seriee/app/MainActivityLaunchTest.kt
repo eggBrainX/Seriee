@@ -291,16 +291,20 @@ class MainActivityLaunchTest {
 
         // The dropdown measures its content with intrinsic sizes, so anything
         // built on SubcomposeLayout (e.g. BoxWithConstraints) inside it crashes.
-        // Switching the icon segmented control re-measures the animated pill.
-        // The mode labels are content descriptions now, not text.
-        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.Dark.labelRes)).performClick()
+        // Switching the compact segmented control re-measures the pill.
+        // The mode labels are visible text (System / Light / Dark).
+        composeRule.onNodeWithText(context.getString(AppThemeMode.Dark.labelRes)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.System.labelRes)).performClick()
+        composeRule.onNodeWithText(context.getString(AppThemeMode.System.labelRes)).performClick()
         composeRule.waitForIdle()
 
-        // Picking Custom opens the full-screen Theme Studio straight away;
-        // make sure it composes too.
+        // Picking Custom opens its inline accordion panel; the studio
+        // entry inside the panel opens the full-screen Theme Studio.
         composeRule.onNodeWithText(context.getString(AppThemeStyle.Custom.labelRes)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lookfeel-list")
+            .performScrollToNode(hasText(context.getString(R.string.theme_customize)))
+        composeRule.onNodeWithText(context.getString(R.string.theme_customize)).performClick()
         composeRule.waitForIdle()
     }
 
