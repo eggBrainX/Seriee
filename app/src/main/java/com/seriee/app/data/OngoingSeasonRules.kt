@@ -128,7 +128,8 @@ object OngoingSeasonRules {
         item.nextAirAt?.takeIf { it > now }?.let { stored ->
             return applyOverride(item, stored, zone)
         }
-        val base = item.nextAirAt ?: item.lastAiredAt ?: item.releaseDate ?: return null
+        val base = item.nextAirAt ?: item.lastAiredAt
+            ?: ReleaseSchedules.exactReleaseDate(item) ?: return null
         var next = applyOverride(item, base, zone)
         var guard = 0
         while (next <= now && guard++ < 260) next += WEEK_MS
@@ -163,7 +164,8 @@ object OngoingSeasonRules {
      */
     fun reminderTarget(item: MediaItem, now: Long, zone: ZoneId): Long? {
         val air = projectedNextAir(item, now, zone)
-            ?: item.releaseDate?.takeIf { it > now } ?: return null
+            ?: ReleaseSchedules.exactReleaseDate(item)?.takeIf { it > now }
+            ?: return null
         val moment = reminderMoment(item.reminderTiming, air, zone)
         return if (moment > now) moment else air.takeIf { it > now }
     }

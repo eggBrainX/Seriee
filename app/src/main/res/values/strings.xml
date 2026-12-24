@@ -228,7 +228,6 @@
     <string name="season_total_invalid">Season %1$d needs a total of at least 1 episode.</string>
     <string name="season_current_invalid">Season %1$d progress must be between 0 and its total.</string>
     <string name="reminder_needs_date">Pick a release date for the reminder, or turn the reminder off.</string>
-    <string name="coming_soon_needs_date">Coming Soon titles need a release date.</string>
     <string name="remove_season_confirm_title">Remove Season %1$d?</string>
     <string name="remove_season_confirm_message">Its progress and assigned episode files will be discarded.</string>
     <string name="type_change_confirm_title">Change to Movie?</string>
@@ -337,6 +336,33 @@
     <string name="airs_soon">Airing soon</string>
     <string name="badge_today">TODAY</string>
     <string name="badge_soon">SOON</string>
+    <string name="schedule_precision_exact">Exact date</string>
+    <string name="schedule_precision_month_year">Month &amp; year</string>
+    <string name="schedule_precision_tba">TBA</string>
+    <string name="schedule_tba_label">TBA</string>
+    <string name="schedule_tba_year_label">%1$d • TBA</string>
+    <string name="schedule_month_label">Month</string>
+    <string name="schedule_year_label">Year</string>
+    <string name="schedule_month_year_hint">Only the month is known, so no calendar day, countdown, or reminder is created. Use Refetch dates in Calendar to check for an exact date.</string>
+    <string name="schedule_tba_hint">No release date yet. The title stays in Coming Soon as TBA until a source announces one.</string>
+    <string name="schedule_manual_badge">Set manually</string>
+    <string name="schedule_found_notification">Release date found: %1$s. Reminder is on.</string>
+    <string name="coming_soon_section_title">Coming Soon</string>
+    <string name="coming_soon_section_subtitle">%1$d waiting for an exact date</string>
+    <string name="coming_soon_refetch_button">Refetch dates</string>
+    <string name="coming_soon_refetch_progress">Checking dates… %1$d/%2$d</string>
+    <string name="coming_soon_refetch_done">Checked %1$d title(s)</string>
+    <string name="coming_soon_refetch_clear">Clear</string>
+    <string name="coming_soon_result_updated">%1$s — date updated: %2$s</string>
+    <string name="coming_soon_result_unchanged">%1$s — unchanged: %2$s</string>
+    <string name="coming_soon_result_still_tba">%1$s — still no exact date: %2$s</string>
+    <string name="coming_soon_result_needs_confirmation">%1$s — source says %2$s, but your manual date was kept. Use the source date?</string>
+    <string name="coming_soon_result_no_source">%1$s — no source could answer (unlinked, MyDramaList, or missing API key)</string>
+    <string name="coming_soon_result_failed">%1$s — check failed, try again later</string>
+    <string name="coming_soon_confirm_use_date">Use source date</string>
+    <string name="coming_soon_confirm_keep_mine">Keep mine</string>
+    <string name="coming_soon_periodic_title">Auto-check Coming Soon dates</string>
+    <string name="coming_soon_periodic_desc">Daily on app open, re-check TBA/month titles for an exact date. Respects Data Saver (Wi-Fi only when on) and never overwrites a manual date without asking.</string>
     <string name="badge_d_days">D-%1$d</string>
     <string name="badge_hours_left">%1$dH LEFT</string>
     <string name="countdown_today">Airing Today</string>
@@ -803,6 +829,7 @@
         <item>@string/changelog_117</item>
         <item>@string/changelog_119</item>
         <item>@string/changelog_120</item>
+        <item>@string/changelog_122</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2030,6 +2057,7 @@
     <string name="progress_remaining_hours_minutes">About %1$dh %2$dm left</string>
     <string name="progress_day_no_upcoming">No upcoming episode</string>
     <string name="changelog_120">Progress header tidied: streak and weekly goal no longer appear twice (the chips show only while the header is collapsed, the card shows them when expanded), the All / New episode / Almost done / Not started filters moved from a chip row into the filter dropdown beside Search with their counts, and the empty-state Add button is no longer clipped by the tab bar</string>
+    <string name="changelog_122">Coming Soon titles can now be TBA or month-and-year only — no fake calendar day is invented, so they stay out of Calendar, .ics export, countdowns, and reminders until an exact date exists. The Calendar tab gains a Coming Soon list with Refetch dates: it re-checks every TBA/month title (AniList, TMDB, TVMaze, OMDb as available) with progress and per-title results, installs the reminder and notifies you when an exact date is found, and never overwrites a date you set manually without asking. An optional daily auto-check (Settings, Automation) respects Data Saver</string>
     <string name="changelog_118">Progress polish: sections and quick filters now respect watch status (finished and paused titles get their own collapsed section), the Continue Watching hero names the real next season and episode, day groups run in date order, snoozing lasts until tomorrow morning with Undo and a TalkBack action, quick filters show counts and stay visible while scrolling, header actions are labelled, badges, countdowns and remaining time count only aired episodes, season finishes celebrate with confetti, and dots, chips and the hero follow your theme at large fonts</string>
     <string name="changelog_117">Calendar, Library and automation fixes: the Calendar tab and its .ics export now agree — Completed and Dropped titles no longer appear as upcoming and weekly-projected episodes are exportable; tag and list filters match titles whose stored tag or list has stray spaces, and automation no longer duplicates a padded Favorites list; an automation override forgotten while the master switch was off no longer blocks the rule forever after it re-triggers; PDF and CSV export results and share sheets wait until the app is unlocked instead of appearing over the lock screen; Shelf view Move up/down swaps with the neighbour you actually see; and automation Preview and Run results survive rotating or reopening the dialog</string>
     <string name="changelog_119">Assorted fixes: What\'s New in Indonesian no longer repeats an entry or hides two others, and two loading entries are listed again; an unreadable encrypted backup now says so instead of pretending to be plain, a cancelled backup export no longer leaves an empty file that looks like a backup, and process results queue instead of overwriting each other behind the lock; screenshot import no longer auto-adds a same-title remake on a missing year, cancelling a search stops its network requests, Data Saver notices when Wi-Fi becomes the active network, duplicate detection recognises a single-season copy, folder-scan Apply skips ambiguous duplicate copies and old scan results are discarded after an update, Discover loads no longer pile up in parallel, migration and QR hints clean up after themselves, and share cards decode posters at card size; dialog drafts no longer resurrect after cancel, retrying startup skips the splash replay, Settings search survives rotation, Insights activity counts episodes only, banners stack instead of hiding each other, and Progress gets a night greeting, honest new-today counts, denser compact cards and spin that skips snoozed titles</string>

@@ -90,7 +90,11 @@ object AiringRules {
     fun repairComingSoon(item: MediaItem, now: Long): MediaItem? {
         if (item.status != WatchStatus.ComingSoon) return null
         if (!item.airing || item.airingCheckedAt <= 0) return null
-        val releaseDate = item.releaseDate
+        // Month-year/TBA titles repair too: airing=true means the
+        // source says it is releasing now, whatever precision the
+        // stored schedule had. The stale check below reads a missing
+        // exact date as stale, which is exactly this case.
+        val releaseDate = ReleaseSchedules.exactReleaseDate(item)
         val stale = releaseDate == null ||
             releaseDate <= now ||
             (item.nextAirAt != null && releaseDate != null && abs(releaseDate - item.nextAirAt!!) <= 60_000)
@@ -98,6 +102,9 @@ object AiringRules {
         return item.copy(
             status = WatchStatus.Watching,
             releaseDate = null,
+            schedulePrecision = SchedulePrecision.Exact,
+            releaseYear = null,
+            releaseMonth = null,
             reminderEnabled = false,
         )
     }
@@ -111,6 +118,9 @@ data class FetchSchedule(
     val status: WatchStatus? = null,        // null = leave the user's status alone
     val releaseDate: Long? = null,
     val reminderEnabled: Boolean? = null,
+    val precision: SchedulePrecision = SchedulePrecision.Exact,
+    val releaseYear: Int? = null,
+    val releaseMonth: Int? = null,
 )
 
 /**
@@ -125,11 +135,18 @@ data class FetchSchedule(
 object FetchScheduleRules {
     fun resolve(currentStatus: WatchStatus, result: MetadataResult, now: Long): FetchSchedule {
         if (result.upcoming) {
-            val releaseDate = result.releaseAt?.takeIf { it > now }
+            // Keep the source's real precision: a month-year or TBA
+            // answer tags Coming Soon without inventing a day, and
+            // only an exact future date arms the reminder.
+            val schedule = result.releaseSchedule()
             return FetchSchedule(
                 status = WatchStatus.ComingSoon,
-                releaseDate = releaseDate,
-                reminderEnabled = releaseDate != null,
+                releaseDate = schedule.releaseDate,
+                reminderEnabled = schedule.precision == SchedulePrecision.Exact &&
+                    (schedule.releaseDate ?: 0L) > now,
+                precision = schedule.precision,
+                releaseYear = schedule.year,
+                releaseMonth = schedule.month,
             )
         }
         if (result.airingStarted && currentStatus == WatchStatus.ComingSoon) {

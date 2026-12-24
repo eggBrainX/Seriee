@@ -165,7 +165,13 @@ internal class DetailHolder(
     fun toggleReminder(id: String) {
         commitItems(itemsProvider().map { m ->
             if (m.id == id) {
-                val newStatus = !m.reminderEnabled
+                // Month-year/TBA has no instant to remind at: the
+                // toggle stays off until an exact date exists (the
+                // batch refetch arms it when one is found).
+                val canRemind = com.seriee.app.data.ReleaseSchedules
+                    .exactReleaseDate(m) != null ||
+                    com.seriee.app.data.AiringRules.isOngoing(m)
+                val newStatus = !m.reminderEnabled && canRemind
                 val updated = m.copy(reminderEnabled = newStatus)
                 if (newStatus) {
                     com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, updated)

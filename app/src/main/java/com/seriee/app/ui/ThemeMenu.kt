@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
@@ -717,6 +718,11 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.automation_title),
                         stringResource(R.string.settings_group_automation), "automation rules aturan otomatis"
                     )
+                    val comingSoonPeriodicMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.coming_soon_periodic_title),
+                        stringResource(R.string.settings_group_automation),
+                        "coming soon tba release date tanggal rilis refetch cek berkala periodic schedule jadwal"
+                    )
                     val experimentalMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.experimental_features),
                         stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab"
@@ -765,7 +771,7 @@ fun SerieeOverflowMenu(
                     val showGroupLibrary = importMatches || folderScanMatches || healthMatches || continueReminderMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
-                    val showGroupAutomation = automationMatches || experimentalMatches
+                    val showGroupAutomation = automationMatches || experimentalMatches || comingSoonPeriodicMatches
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
@@ -1008,6 +1014,17 @@ fun SerieeOverflowMenu(
                                             Icons.Filled.Science,
                                             stringResource(R.string.experimental_features)
                                         ) { page = MenuPage.Experiments }
+                                    )
+                                    if (comingSoonPeriodicMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Refresh,
+                                            stringResource(
+                                                R.string.coming_soon_periodic_title
+                                            ),
+                                            onOff(vm.comingSoonPeriodicCheck),
+                                            checked = vm.comingSoonPeriodicCheck,
+                                            onToggle = vm::setComingSoonPeriodicCheck
+                                        )
                                     )
                                 }
                             )
@@ -1252,6 +1269,18 @@ fun SerieeOverflowMenu(
                                 icon = Icons.Filled.Science,
                                 title = stringResource(R.string.experimental_features)
                             ) { page = MenuPage.Experiments }
+                        }
+                        if (comingSoonPeriodicMatches) {
+                            SwitchRow(
+                                title = stringResource(
+                                    R.string.coming_soon_periodic_title
+                                ),
+                                subtitle = stringResource(
+                                    R.string.coming_soon_periodic_desc
+                                ),
+                                checked = vm.comingSoonPeriodicCheck,
+                                onCheckedChange = vm::setComingSoonPeriodicCheck
+                            )
                         }
                     }
                     if (showGroupAbout) {

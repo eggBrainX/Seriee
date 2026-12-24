@@ -1125,7 +1125,19 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
-                                onDiscover = { goToTab(4) }
+                                onDiscover = { goToTab(4) },
+                                scheduleRefetchState = vm.scheduleRefetchState,
+                                comingSoonPeriodicCheck = vm.comingSoonPeriodicCheck,
+                                onToggleComingSoonPeriodic =
+                                    vm::setComingSoonPeriodicCheck,
+                                onRefetchComingSoon = vm::refetchComingSoonSchedules,
+                                onCancelScheduleRefetch = vm::cancelScheduleRefetch,
+                                onConfirmScheduleProposal =
+                                    vm::confirmScheduleProposal,
+                                onDismissScheduleProposal =
+                                    vm::dismissScheduleProposal,
+                                onClearScheduleRefetchResults =
+                                    vm::clearScheduleRefetchResults
                             )
                             else -> DiscoverScreen(
                                 list = vm.items,
@@ -1595,7 +1607,12 @@ fun SerieeApp(
                 onToggleReminder = { vm.toggleReminder(item.id) },
                 onTestReminder = { vm.testReminder(item) },
                 onUpdateReleaseDate = { newDate ->
-                    vm.upsert(item.copy(releaseDate = newDate, reminderEnabled = true))
+                    vm.upsert(
+                        com.seriee.app.data.ReleaseSchedules.withManualSchedule(
+                            item,
+                            com.seriee.app.data.ReleaseSchedule.exact(newDate)
+                        ).copy(reminderEnabled = true)
+                    )
                 },
                 onUpdateRating = { newRating ->
                     vm.upsert(item.copy(rating = newRating))

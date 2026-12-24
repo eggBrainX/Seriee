@@ -195,6 +195,12 @@ data class MetadataResult(
     val format: String? = null,
     /** Epoch millis of the first air time when the source exposes it. */
     val releaseAt: Long? = null,
+    /** Precision of the source's release date (exact/month-year/TBA). */
+    val releasePrecision: SchedulePrecision = SchedulePrecision.Exact,
+    /** Release year when the source knows only a month or a year. */
+    val releaseYear: Int? = null,
+    /** Release month 1..12 when the source knows a month but no day. */
+    val releaseMonth: Int? = null,
     /** Nothing has aired yet (exactly `!airingStarted` for AniList/TVmaze). */
     val upcoming: Boolean = false,
     /** Alternate titles; not shown in the UI, persisted on the item for file matching. */
@@ -215,7 +221,14 @@ data class MetadataResult(
     val popularity: Int = 0,
     /** AniList average score 0-100; 0 = unknown/unrated. */
     val averageScore: Int = 0,
-)
+) {
+    /** The source's release schedule at its real precision. */
+    fun releaseSchedule(): ReleaseSchedule = when (releasePrecision) {
+        SchedulePrecision.MonthYear -> ReleaseSchedule.monthYear(releaseYear, releaseMonth)
+        SchedulePrecision.Tba -> ReleaseSchedule.tba(releaseYear)
+        SchedulePrecision.Exact -> ReleaseSchedule.exact(releaseAt)
+    }
+}
 
 /** AniList GraphQL `Page` envelope for search/Discover/fetchAiring. All fields nullable with defaults to mirror the old `opt*` tolerance. */
 @Serializable
@@ -409,6 +422,9 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
     }
     val year = media.startDate?.year?.takeIf { it > 0 }?.toString() ?: ""
     val startAt = startDateMillis(media.startDate)
+    val startSchedule = ReleaseSchedule.fromDateParts(
+        media.startDate?.year, media.startDate?.month, media.startDate?.day
+    )
     val info = airingFromAniList(
         status = media.status.orEmpty(),
         nextEpisode = nextEpisodeRaw,
@@ -431,6 +447,24 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         seasonNumbers = seasonNumbers,
         format = media.format,
         releaseAt = if (info.airingStarted) null else info.nextAirAt ?: startAt,
+        // A known next-episode airtime is exact; otherwise the
+        // startDate precision stands (month-year / TBA-with-year),
+        // never padded into a fake exact day.
+        releasePrecision = when {
+            info.airingStarted -> SchedulePrecision.Exact
+            info.nextAirAt != null -> SchedulePrecision.Exact
+            else -> startSchedule.precision
+        },
+        releaseYear = if (info.airingStarted || info.nextAirAt != null) {
+            null
+        } else {
+            startSchedule.year
+        },
+        releaseMonth = if (info.airingStarted || info.nextAirAt != null) {
+            null
+        } else {
+            startSchedule.month
+        },
         upcoming = !info.airingStarted,
         altTitles = altTitles,
         airing = info.airing,
@@ -942,6 +976,128 @@ class MetadataRepository {
         }
     }
 
+    /**
+     * Release schedule for one linked title, at the precision its
+     * source actually knows (exact / month-year / TBA). AniList reads
+     * `startDate` parts, TMDB the detail date string, TVMaze the
+     * premiere/next-episode airtime, OMDb `Released`. MyDramaList has
+     * no fetch API in Seriee (import-only), so it — like an unlinked
+     * title or a missing TMDB/OMDb key — answers [ScheduleFetch
+     * .NoSource] instead of guessing.
+     */
+    suspend fun fetchReleaseSchedule(
+        item: MediaItem,
+        tmdbKey: String? = null,
+        omdbKey: String? = null,
+    ): ScheduleFetch = withContext(Dispatchers.IO) {
+        val id = item.sourceId.trim()
+        if (id.isBlank()) return@withContext ScheduleFetch.NoSource
+        try {
+            when {
+                item.source.equals("AniList", ignoreCase = true) -> {
+                    val numericId = id.toIntOrNull()?.takeIf { it > 0 }
+                        ?: return@withContext ScheduleFetch.NoSource
+                    val body = NetworkJson.instance.encodeToString(
+                        AniListQueryOnlyDto.serializer(),
+                        AniListQueryOnlyDto(
+                            "query { Media(id: $numericId, type: ANIME) { " +
+                                "status startDate { year month day } " +
+                                "nextAiringEpisode { episode airingAt } } }"
+                        ),
+                    )
+                    val media = decodeNetworkJson<AniListMediaResponseDto>(
+                        postJsonText("https://graphql.anilist.co", body)
+                    ).data?.Media ?: return@withContext ScheduleFetch.Failed
+                    val next = media.nextAiringEpisode
+                    // A next-episode airtime is the premiere only when
+                    // nothing has aired yet; later episodes must not
+                    // pose as the release date.
+                    val premiereAt = next?.airingAt?.takeIf { it > 0 }?.times(1000L)
+                        ?.takeIf {
+                            media.status.equals("NOT_YET_RELEASED", ignoreCase = true) ||
+                                (next.episode ?: 0) <= 1
+                        }
+                    ScheduleFetch.Found(
+                        ReleaseSchedule.fromDateParts(
+                            media.startDate?.year,
+                            media.startDate?.month,
+                            media.startDate?.day,
+                            exactMillis = premiereAt,
+                        ),
+                        "AniList",
+                    )
+                }
+                item.source.equals("TMDB", ignoreCase = true) -> {
+                    val key = tmdbKey?.trim().orEmpty()
+                    if (key.isBlank() || id.toLongOrNull() == null) {
+                        return@withContext ScheduleFetch.NoSource
+                    }
+                    val typePath = if (item.type == MediaType.Movie) "movie" else "tv"
+                    val detail = getJson<TmdbItemDto>(
+                        "https://api.themoviedb.org/3/$typePath/${URLEncoder.encode(id, "UTF-8")}" +
+                            "?api_key=${URLEncoder.encode(key, "UTF-8")}"
+                    )
+                    ScheduleFetch.Found(
+                        ReleaseSchedule.fromIsoDate(
+                            detail.release_date ?: detail.first_air_date
+                        ),
+                        "TMDB",
+                    )
+                }
+                item.source.equals("TVMaze", ignoreCase = true) -> {
+                    val safeId = validTvmazeShowId(id)
+                        ?: return@withContext ScheduleFetch.NoSource
+                    val show = getJson<TvmazeShowDto>("https://api.tvmaze.com/shows/$safeId")
+                    val schedule = parseTvmazeSchedule(
+                        decodeNetworkJsonList<TvmazeEpisodeDto>(
+                            getJsonText("https://api.tvmaze.com/shows/$safeId/episodes")
+                        ),
+                        System.currentTimeMillis(),
+                    )
+                    val info = tvmazeAiring(show.status.orEmpty(), schedule)
+                    val premiereAt = info.nextAirAt?.takeIf { !info.airingStarted }
+                    ScheduleFetch.Found(
+                        ReleaseSchedule.fromIsoDate(show.premiered).let { premiered ->
+                            if (premiereAt != null) {
+                                ReleaseSchedule.exact(premiereAt)
+                            } else {
+                                premiered
+                            }
+                        },
+                        "TVMaze",
+                    )
+                }
+                item.source.equals("OMDb", ignoreCase = true) -> {
+                    val key = omdbKey?.trim().orEmpty()
+                    if (key.isBlank()) return@withContext ScheduleFetch.NoSource
+                    val detail = getJson<OmdbDetailDto>(
+                        "https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}" +
+                            "&i=${URLEncoder.encode(id, "UTF-8")}"
+                    )
+                    if (!detail.Response.equals("True", ignoreCase = true)) {
+                        return@withContext ScheduleFetch.Failed
+                    }
+                    val exact = parseOmdbDateMillis(detail.Released)
+                    ScheduleFetch.Found(
+                        if (exact != null) {
+                            ReleaseSchedule.exact(exact)
+                        } else {
+                            ReleaseSchedule.tba(
+                                detail.Year?.take(4)?.toIntOrNull()
+                            )
+                        },
+                        "OMDb",
+                    )
+                }
+                else -> ScheduleFetch.NoSource
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ScheduleFetch.Failed
+        }
+    }
+
     suspend fun search(
         query: String,
         tmdbKey: String? = null,
@@ -1190,7 +1346,8 @@ class MetadataRepository {
                     val poster = tmdbPosterUrl(key, "movie", id, posterLanguage)
                         ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
                     // TMDB search does not include genre names, only ids — skip tags.
-                    val releaseAt = parseIsoDateMillis(item.release_date)
+                    val releaseSchedule = ReleaseSchedule.fromIsoDate(item.release_date)
+                    val releaseAt = releaseSchedule.releaseDate
                     val altTitles = mutableListOf<String>()
                     addAltTitle(altTitles, item.original_title)
                     MetadataResult(
@@ -1206,7 +1363,12 @@ class MetadataRepository {
                         type = MediaType.Movie,
                         seasonNumbers = listOf(1),
                         releaseAt = releaseAt,
-                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                        releasePrecision = releaseSchedule.precision,
+                        releaseYear = releaseSchedule.year,
+                        releaseMonth = releaseSchedule.month,
+                        upcoming = ReleaseSchedules.isUpcoming(
+                            releaseSchedule, System.currentTimeMillis()
+                        ),
                         altTitles = altTitles
                     )
                 }
@@ -1220,7 +1382,8 @@ class MetadataRepository {
                     val poster = tmdbPosterUrl(key, "tv", id, posterLanguage)
                         ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
                     val firstAir = item.first_air_date.orEmpty()
-                    val releaseAt = parseIsoDateMillis(firstAir)
+                    val releaseSchedule = ReleaseSchedule.fromIsoDate(firstAir)
+                    val releaseAt = releaseSchedule.releaseDate
                     // Episode count requires a detail call — keep (season_number, episode_count).
                     val allSeasons = fetchTmdbSeasons(key, id)
                     // TMDB returns the whole show; if the query/title names one season
@@ -1245,7 +1408,12 @@ class MetadataRepository {
                         type = MediaType.Series,
                         seasonNumbers = pickedSeasons.map { it.first },
                         releaseAt = releaseAt,
-                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                        releasePrecision = releaseSchedule.precision,
+                        releaseYear = releaseSchedule.year,
+                        releaseMonth = releaseSchedule.month,
+                        upcoming = ReleaseSchedules.isUpcoming(
+                            releaseSchedule, System.currentTimeMillis()
+                        ),
                         altTitles = altTitles
                     )
                 }

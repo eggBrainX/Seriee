@@ -70,14 +70,23 @@ internal fun upcomingCalendarEvents(
         if (item.status == WatchStatus.Completed || item.status == WatchStatus.Dropped) {
             return@mapNotNull null
         }
+        // Month-year/TBA Coming Soon titles have no day to put on a
+        // calendar: they stay in the Coming Soon list, never here.
+        if (item.status == WatchStatus.ComingSoon &&
+            com.seriee.app.data.ReleaseSchedules.of(item).precision !=
+            com.seriee.app.data.SchedulePrecision.Exact
+        ) {
+            return@mapNotNull null
+        }
         val projected = OngoingSeasonRules.projectedNextAir(item, nowMillis, zone)
-        val at = listOfNotNull(projected, item.nextAirAt, item.releaseDate)
+        val exactRelease = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        val at = listOfNotNull(projected, item.nextAirAt, exactRelease)
             .filter { it >= nowMillis }
             .minOrNull() ?: return@mapNotNull null
         CalendarEventCandidate(
             item = item,
             at = at,
-            isRelease = at == item.releaseDate && at != item.nextAirAt
+            isRelease = at == exactRelease && at != item.nextAirAt
         )
     }.sortedWith(compareBy({ it.at }, { it.item.title.lowercase(Locale.ROOT) }))
 

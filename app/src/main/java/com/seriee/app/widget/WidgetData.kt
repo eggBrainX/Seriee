@@ -163,11 +163,23 @@ object WidgetData {
     )
 
     /** The earlier future release/air date of [item], or null when none. */
-    private fun countdownTarget(item: MediaItem, now: Long): Long? =
+    private fun countdownTarget(item: MediaItem, now: Long): Long? {
+        // Month-year/TBA Coming Soon titles have no instant to count
+        // down to; only exact schedules (or a real next-episode
+        // airtime on an ongoing title) qualify.
+        if (item.status == com.seriee.app.data.WatchStatus.ComingSoon &&
+            com.seriee.app.data.ReleaseSchedules.of(item).precision !=
+            com.seriee.app.data.SchedulePrecision.Exact
+        ) {
+            return null
+        }
         // Active-season projected next air (weekly chain survives a
         // missed episode), falling back to a future premiere date.
-        com.seriee.app.data.OngoingSeasonRules.projectedNextAir(item, now, ZoneId.systemDefault())
-            ?: item.releaseDate?.takeIf { it > now }
+        return com.seriee.app.data.OngoingSeasonRules
+            .projectedNextAir(item, now, ZoneId.systemDefault())
+            ?: com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+                ?.takeIf { it > now }
+    }
 
     private fun countdownOf(item: MediaItem, target: Long, now: Long, zone: ZoneId, pinned: Boolean): Countdown {
         // Decompose the actual elapsed span: mixing calendar-date diffs

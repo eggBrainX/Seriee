@@ -310,9 +310,8 @@ private fun shareProgressText(context: Context, item: MediaItem): String {
 /** Meta parts shared by several modes: year (when known), type, up to two tags. */
 private fun metaParts(context: Context, item: MediaItem): List<String> {
     val parts = mutableListOf<String>()
-    item.releaseDate?.let { millis ->
-        val cal = Calendar.getInstance().apply { timeInMillis = millis }
-        parts += cal.get(Calendar.YEAR).toString()
+    com.seriee.app.data.ReleaseSchedules.releaseYear(item)?.let { year ->
+        parts += year.toString()
     }
     parts += context.getString(item.type.labelRes)
     parts += item.tags.take(2)

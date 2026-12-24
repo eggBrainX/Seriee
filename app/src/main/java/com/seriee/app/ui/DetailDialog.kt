@@ -819,11 +819,25 @@ fun DetailDialog(
                             // (shown first) and the button's name.
                             if (showScheduleCard(item)) {
                                 val headerNow = rememberNow()
-                                val headerUntilText = ReminderScheduler.timeUntilRelease(
-                                    context,
-                                    if (AiringRules.isOngoing(item)) item.nextAirAt else item.releaseDate,
-                                    headerNow
-                                )
+                                val headerUntilText = when {
+                                    AiringRules.isOngoing(item) ->
+                                        ReminderScheduler.timeUntilRelease(
+                                            context, item.nextAirAt, headerNow
+                                        )
+                                    // Month-year/TBA: label, no countdown
+                                    // to an invented day.
+                                    com.seriee.app.data.ReleaseSchedules
+                                        .exactReleaseDate(item) == null ->
+                                        ReminderScheduler.formatScheduleLabel(
+                                            context, item
+                                        )
+                                    else -> ReminderScheduler.timeUntilRelease(
+                                        context,
+                                        com.seriee.app.data.ReleaseSchedules
+                                            .exactReleaseDate(item),
+                                        headerNow
+                                    )
+                                }
                                 var showAiringLabel by remember(item.id, headerUntilText) {
                                     mutableStateOf(true)
                                 }
@@ -2291,7 +2305,7 @@ fun DetailDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        ReminderScheduler.formatReleaseDate(context, item.releaseDate),
+                                        ReminderScheduler.formatScheduleLabel(context, item),
                                         fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold,
@@ -2334,7 +2348,7 @@ fun DetailDialog(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    ReminderScheduler.formatReleaseDate(context, item.releaseDate),
+                                    ReminderScheduler.formatScheduleLabel(context, item),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = p.text

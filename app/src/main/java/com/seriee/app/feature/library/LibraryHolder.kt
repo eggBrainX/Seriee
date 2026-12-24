@@ -57,7 +57,15 @@ internal class LibraryHolder(
             altTitles = r.altTitles,
             seasons = seasons,
             totalEp = seasons.sumOf { it.totalEp }.coerceAtLeast(1),
-            releaseDate = r.releaseAt,
+            releaseDate = r.releaseSchedule().releaseDate,
+            schedulePrecision = r.releaseSchedule().precision,
+            releaseYear = r.releaseSchedule().year,
+            releaseMonth = r.releaseSchedule().month,
+            reminderEnabled = r.upcoming &&
+                r.releaseSchedule().precision ==
+                com.seriee.app.data.SchedulePrecision.Exact &&
+                (r.releaseSchedule().releaseDate ?: 0L) >
+                System.currentTimeMillis(),
             airing = r.airing,
             airingStarted = r.airingStarted,
             nextEpisode = r.nextEpisode,

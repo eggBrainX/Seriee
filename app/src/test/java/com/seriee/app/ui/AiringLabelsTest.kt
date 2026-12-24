@@ -134,8 +134,8 @@ class AiringLabelsTest {
         assertNull(libraryBadgeLine(context, ongoing(9, NOW - 1), NOW))
 
     @Test
-    fun `library badge line falls back to the countdown for coming soon`() {
+    fun `library badge line shows TBA for dateless coming soon`() {
         val manual = MediaItem(id = "x", title = "T", type = MediaType.Series, status = WatchStatus.ComingSoon, poster = "")
-        assertEquals(context.getString(com.seriee.app.R.string.badge_soon), libraryBadgeLine(context, manual, NOW))
+        assertEquals(context.getString(com.seriee.app.R.string.schedule_tba_label), libraryBadgeLine(context, manual, NOW))
     }
 }

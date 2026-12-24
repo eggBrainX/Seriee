@@ -327,7 +327,6 @@ fun MediaFormDialog(
     val fetchAppliedMsg = stringResource(R.string.fetch_applied)
     val titleRequiredMsg = stringResource(R.string.title_required)
     val reminderNeedsDateMsg = stringResource(R.string.reminder_needs_date)
-    val comingSoonNeedsDateMsg = stringResource(R.string.coming_soon_needs_date)
     val seasonTotalInvalidTemplate = stringResource(R.string.season_total_invalid)
     val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
     val duplicateMsg = stringResource(R.string.duplicate_media)
@@ -376,8 +375,44 @@ fun MediaFormDialog(
     var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
     var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
     var releaseDate by rememberSaveable { mutableStateOf(initial?.releaseDate) }
+    // Schedule precision: exact date / month-year / TBA. Month-year
+    // and TBA store no timestamp, so nothing downstream can invent
+    // a fake day. scheduleTouched marks a hand-picked schedule so
+    // refetch must confirm before overwriting it; a fetched or
+    // untouched schedule keeps its stored manual flag.
+    var schedulePrecision by rememberSaveable {
+        mutableStateOf(
+            initial?.let {
+                com.seriee.app.data.ReleaseSchedules.of(it).precision
+            } ?: com.seriee.app.data.SchedulePrecision.Exact
+        )
+    }
+    var releaseYear by rememberSaveable {
+        mutableIntStateOf(
+            initial?.let {
+                com.seriee.app.data.ReleaseSchedules.of(it).year
+            } ?: -1
+        )
+    }
+    var releaseMonth by rememberSaveable {
+        mutableIntStateOf(
+            initial?.let {
+                com.seriee.app.data.ReleaseSchedules.of(it).month
+            } ?: -1
+        )
+    }
+    var scheduleManual by rememberSaveable {
+        mutableStateOf(initial?.scheduleManual ?: false)
+    }
+    var scheduleTouched by rememberSaveable { mutableStateOf(false) }
     var reminderEnabled by rememberSaveable {
         mutableStateOf(initial?.reminderEnabled ?: (initial?.status == WatchStatus.ComingSoon))
+    }
+    fun pickExactDate(selected: Long) {
+        releaseDate = selected
+        schedulePrecision = com.seriee.app.data.SchedulePrecision.Exact
+        scheduleTouched = true
+        reminderEnabled = true
     }
     // Airing schedule facts from the metadata source (kept in sync on fetch,
     // persisted on save so the Ongoing badge can render even without new data).
@@ -732,6 +767,12 @@ fun MediaFormDialog(
         if (fs.status != null) {
             status = fs.status
             releaseDate = fs.releaseDate
+            schedulePrecision = fs.precision
+            releaseYear = fs.releaseYear ?: -1
+            releaseMonth = fs.releaseMonth ?: -1
+            // Source-provided schedule: not manual, refetch may move it.
+            scheduleManual = false
+            scheduleTouched = false
             reminderEnabled = fs.reminderEnabled ?: false
         }
         airing = r.airing
@@ -850,7 +891,9 @@ fun MediaFormDialog(
     fun formSignature(): String = mediaFormSignature(
         listOf(
             title, description, type, status, posterUrl, posterLocalPath, posterIsStorage, altTitles, source, sourceId, linkedSeason,
-            streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags, pendingTag,
+            streamUrl, videoPath, videoUri, releaseDate, schedulePrecision,
+            releaseYear, releaseMonth, scheduleManual, scheduleTouched,
+            reminderEnabled, tags, pendingTag,
             rating, episodeDurationMin,
             airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
             seasonsDraft.map { listOf(it.number, it.totalEpStr, it.currentEpStr, it.episodes) }
@@ -897,14 +940,13 @@ fun MediaFormDialog(
             } else if (countError != null) {
                 error = (if (countError.second == "total") seasonTotalInvalidTemplate
                     else seasonCurrentInvalidTemplate).format(countError.first)
-            } else if (reminderEnabled && releaseDate == null &&
+            } else if (reminderEnabled &&
+                !(schedulePrecision ==
+                    com.seriee.app.data.SchedulePrecision.Exact &&
+                    releaseDate != null) &&
                 !(airing && airingStarted)
             ) {
                 error = reminderNeedsDateMsg
-            } else if (status == WatchStatus.ComingSoon && releaseDate == null &&
-                !(airing && airingStarted)
-            ) {
-                error = comingSoonNeedsDateMsg
             } else {
                 val base = initial ?: MediaItem(
                     id = UUID.randomUUID().toString(),
@@ -975,10 +1017,42 @@ fun MediaFormDialog(
                         streamUrl = streamUrl.trim(),
                         videoPath = firstFilePath.trim(),
                         videoUri = firstFileUri,
-                        // Keep the date when the reminder/status toggles
-                        // off instead of silently discarding it (#283).
-                        releaseDate = releaseDate,
-                        reminderEnabled = reminderEnabled && (releaseDate != null || (airing && airingStarted)),
+                        // Keep the schedule when the reminder/status
+                        // toggles off instead of silently discarding
+                        // it (#283); month-year/TBA persist no date.
+                        releaseDate = if (schedulePrecision ==
+                            com.seriee.app.data.SchedulePrecision.Exact
+                        ) {
+                            releaseDate
+                        } else {
+                            null
+                        },
+                        // Coming Soon with no exact date picked is
+                        // TBA, stored as such (not a dateless Exact).
+                        schedulePrecision = if (status ==
+                            WatchStatus.ComingSoon &&
+                            schedulePrecision ==
+                            com.seriee.app.data.SchedulePrecision.Exact &&
+                            releaseDate == null
+                        ) {
+                            com.seriee.app.data.SchedulePrecision.Tba
+                        } else {
+                            schedulePrecision
+                        },
+                        releaseYear = releaseYear.takeIf { it > 0 },
+                        releaseMonth = if (schedulePrecision ==
+                            com.seriee.app.data.SchedulePrecision.MonthYear
+                        ) {
+                            releaseMonth.takeIf { it in 1..12 }
+                        } else {
+                            null
+                        },
+                        scheduleManual = scheduleTouched || scheduleManual,
+                        reminderEnabled = reminderEnabled &&
+                            ((schedulePrecision ==
+                                com.seriee.app.data.SchedulePrecision.Exact &&
+                                releaseDate != null) ||
+                                (airing && airingStarted)),
                         airing = airing,
                         airingStarted = airingStarted,
                         nextEpisode = nextEpisode,
@@ -1246,14 +1320,14 @@ fun MediaFormDialog(
                         onSelect = {
                             status = it
                             if (it == WatchStatus.ComingSoon) {
-                                reminderEnabled = true
-                                val currentRelease = releaseDate
-                                if (currentRelease == null || currentRelease <= System.currentTimeMillis()) {
-                                    ReminderScheduler.showDateTimePicker(context, currentRelease) { selected ->
-                                        releaseDate = selected
-                                        reminderEnabled = true
-                                    }
-                                }
+                                // No forced date: Coming Soon may be
+                                // exact, month-year, or TBA — the
+                                // precision selector below decides.
+                                // The reminder arms only for an exact
+                                // future date.
+                                reminderEnabled = schedulePrecision ==
+                                    com.seriee.app.data.SchedulePrecision.Exact &&
+                                    (releaseDate ?: 0L) > System.currentTimeMillis()
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -1365,11 +1439,18 @@ fun MediaFormDialog(
                                 onCheckedChange = {
                                     reminderEnabled = it
                                     val currentRelease = releaseDate
-                                    if (it && (currentRelease == null || currentRelease <= System.currentTimeMillis())) {
-                                        ReminderScheduler.showDateTimePicker(context, currentRelease) { selected ->
-                                            releaseDate = selected
-                                            reminderEnabled = true
-                                        }
+                                    if (it && !(airing && airingStarted) &&
+                                        (schedulePrecision !=
+                                            com.seriee.app.data.SchedulePrecision.Exact ||
+                                            currentRelease == null ||
+                                            currentRelease <= System.currentTimeMillis())
+                                    ) {
+                                        // A reminder needs an exact
+                                        // instant: picking one switches
+                                        // the precision to Exact.
+                                        ReminderScheduler.showDateTimePicker(
+                                            context, currentRelease
+                                        ) { selected -> pickExactDate(selected) }
                                     }
                                 },
                                 colors = if (p.isNeoBrutalist) {
@@ -1386,7 +1467,10 @@ fun MediaFormDialog(
                                 }
                             )
                         }
-                        if (reminderEnabled || status == WatchStatus.ComingSoon) {
+                        if (reminderEnabled || status == WatchStatus.ComingSoon ||
+                            schedulePrecision !=
+                            com.seriee.app.data.SchedulePrecision.Exact
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     stringResource(R.string.schedule_release_date),
@@ -1395,16 +1479,138 @@ fun MediaFormDialog(
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                     color = p.muted
                                 )
+                                // Precision selector: exact date,
+                                // month-year, or TBA. Month-year/TBA
+                                // store no day, so no calendar entry,
+                                // countdown, or reminder is invented.
+                                Row(
+                                    modifier = Modifier.horizontalScroll(
+                                        rememberScrollState()
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    com.seriee.app.data.SchedulePrecision.entries
+                                        .forEach { precision ->
+                                            PosterSourceChip(
+                                                stringResource(precision.labelRes),
+                                                selected = schedulePrecision == precision
+                                            ) {
+                                                schedulePrecision = precision
+                                                scheduleTouched = true
+                                                when (precision) {
+                                                    com.seriee.app.data
+                                                        .SchedulePrecision.MonthYear -> {
+                                                        val nowDate =
+                                                            java.time.LocalDate.now()
+                                                        if (releaseYear <= 0) {
+                                                            releaseYear = nowDate.year
+                                                        }
+                                                        if (releaseMonth !in 1..12) {
+                                                            releaseMonth =
+                                                                nowDate.monthValue
+                                                        }
+                                                        reminderEnabled = false
+                                                    }
+                                                    com.seriee.app.data
+                                                        .SchedulePrecision.Tba ->
+                                                        reminderEnabled = false
+                                                    com.seriee.app.data
+                                                        .SchedulePrecision.Exact -> Unit
+                                                }
+                                            }
+                                        }
+                                }
+                                if (schedulePrecision ==
+                                    com.seriee.app.data.SchedulePrecision.MonthYear
+                                ) {
+                                    val monthNames = remember {
+                                        (1..12).map { month ->
+                                            month to java.time.Month.of(month)
+                                                .getDisplayName(
+                                                    java.time.format.TextStyle.FULL,
+                                                    java.util.Locale.getDefault()
+                                                )
+                                        }
+                                    }
+                                    val currentYear = java.time.LocalDate.now().year
+                                    val yearOptions = remember(releaseYear) {
+                                        ((currentYear - 1)..(currentYear + 6))
+                                            .toMutableList()
+                                            .apply {
+                                                if (releaseYear > 0 &&
+                                                    releaseYear !in this
+                                                ) {
+                                                    add(releaseYear)
+                                                    sort()
+                                                }
+                                            }
+                                    }
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        DropdownField(
+                                            label = stringResource(
+                                                R.string.schedule_month_label
+                                            ),
+                                            valueLabel = monthNames
+                                                .firstOrNull {
+                                                    it.first == releaseMonth
+                                                }?.second ?: "",
+                                            options = monthNames,
+                                            onSelect = {
+                                                releaseMonth = it
+                                                scheduleTouched = true
+                                            },
+                                            selectedValue = releaseMonth,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        DropdownField(
+                                            label = stringResource(
+                                                R.string.schedule_year_label
+                                            ),
+                                            valueLabel = releaseYear
+                                                .takeIf { it > 0 }
+                                                ?.toString() ?: "",
+                                            options = yearOptions.map {
+                                                it to it.toString()
+                                            },
+                                            onSelect = {
+                                                releaseYear = it
+                                                scheduleTouched = true
+                                            },
+                                            selectedValue = releaseYear,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        stringResource(
+                                            R.string.schedule_month_year_hint
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = p.muted
+                                    )
+                                }
+                                if (schedulePrecision ==
+                                    com.seriee.app.data.SchedulePrecision.Tba
+                                ) {
+                                    Text(
+                                        stringResource(R.string.schedule_tba_hint),
+                                        fontSize = 11.sp,
+                                        color = p.muted
+                                    )
+                                }
+                                if (schedulePrecision ==
+                                    com.seriee.app.data.SchedulePrecision.Exact
+                                ) {
                                 if (p.isNeoBrutalist) {
                                     NeoBrutalistBox(
                                         onClick = {
                                             ReminderScheduler.showDateTimePicker(
                                                 context,
                                                 releaseDate
-                                            ) { selected ->
-                                                releaseDate = selected
-                                                reminderEnabled = true
-                                            }
+                                            ) { selected -> pickExactDate(selected) }
                                         },
                                         role = Role.Button,
                                         backgroundColor = NeoBrutalistColors.Yellow,
@@ -1445,8 +1651,7 @@ fun MediaFormDialog(
                                                     context,
                                                     releaseDate
                                                 ) { selected ->
-                                                    releaseDate = selected
-                                                    reminderEnabled = true
+                                                    pickExactDate(selected)
                                                 }
                                             }
                                             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -1465,10 +1670,10 @@ fun MediaFormDialog(
                                 ) {
                                     Text(stringResource(R.string.preset), fontSize = 11.sp, color = p.muted)
                                     val now = System.currentTimeMillis()
-                                    PresetChip(stringResource(R.string.preset_tomorrow)) { releaseDate = now + 86400000L }
-                                    PresetChip(stringResource(R.string.preset_3_days)) { releaseDate = now + 3 * 86400000L }
-                                    PresetChip(stringResource(R.string.preset_1_week)) { releaseDate = now + 7 * 86400000L }
-                                    PresetChip(stringResource(R.string.preset_1_month)) { releaseDate = now + 30 * 86400000L }
+                                    PresetChip(stringResource(R.string.preset_tomorrow)) { pickExactDate(now + 86400000L) }
+                                    PresetChip(stringResource(R.string.preset_3_days)) { pickExactDate(now + 3 * 86400000L) }
+                                    PresetChip(stringResource(R.string.preset_1_week)) { pickExactDate(now + 7 * 86400000L) }
+                                    PresetChip(stringResource(R.string.preset_1_month)) { pickExactDate(now + 30 * 86400000L) }
                                 }
                                 if (releaseDate != null) {
                                     if (p.isNeoBrutalist) {
@@ -1477,7 +1682,7 @@ fun MediaFormDialog(
                                                 ReminderScheduler.showDateTimePicker(
                                                     context,
                                                     releaseDate
-                                                ) { selected -> releaseDate = selected }
+                                                ) { selected -> pickExactDate(selected) }
                                             },
                                             role = Role.Button,
                                             backgroundColor = p.chip,
@@ -1533,7 +1738,7 @@ fun MediaFormDialog(
                                                     ReminderScheduler.showDateTimePicker(
                                                         context,
                                                         releaseDate
-                                                    ) { selected -> releaseDate = selected }
+                                                    ) { selected -> pickExactDate(selected) }
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
@@ -1554,6 +1759,7 @@ fun MediaFormDialog(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                         }

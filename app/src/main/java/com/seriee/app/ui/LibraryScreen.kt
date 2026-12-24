@@ -368,7 +368,9 @@ fun LibraryScreen(
     val listState = rememberLazyListState()
 
     val yearDataBounds = remember(list) {
-        val years = list.mapNotNull { it.releaseDate?.let { ts -> releaseYearOf(ts) } }
+        val years = list.mapNotNull {
+            com.seriee.app.data.ReleaseSchedules.releaseYear(it)
+        }
         if (years.isEmpty()) null else (years.min() to years.max())
     }
 
@@ -2289,7 +2291,14 @@ private fun GridItem(
     val gradientBrush = remember {
         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
     }
-    val badgeText = remember(item.releaseDate, now) { ReminderScheduler.countdownBadgeText(context, item.releaseDate, now) }
+    val badgeText = remember(item, now) {
+        val exact = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        if (exact != null) {
+            ReminderScheduler.countdownBadgeText(context, exact, now)
+        } else {
+            ReminderScheduler.formatScheduleLabel(context, item)
+        }
+    }
     val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     val badgeLine = remember(item, now) { libraryBadgeLine(context, item, now) }.orEmpty()
     val showTopBadge = badgeLine.isNotEmpty()
@@ -2623,11 +2632,22 @@ private fun ListItem(
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
-    val detailedCountdown = remember(item.releaseDate, now) {
-        ReminderScheduler.countdownDetailedText(context, item.releaseDate, now)
+    // Month-year/TBA shows its label; only exact dates count down.
+    val detailedCountdown = remember(item, now) {
+        val exact = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        if (exact != null) {
+            ReminderScheduler.countdownDetailedText(context, exact, now)
+        } else {
+            ReminderScheduler.formatScheduleLabel(context, item)
+        }
     }
-    val shortBadge = remember(item.releaseDate, now) {
-        ReminderScheduler.countdownShortBadge(context, item.releaseDate, now)
+    val shortBadge = remember(item, now) {
+        val exact = com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        if (exact != null) {
+            ReminderScheduler.countdownShortBadge(context, exact, now)
+        } else {
+            ReminderScheduler.formatScheduleLabel(context, item)
+        }
     }
     val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     var statusMenuOpen by remember { mutableStateOf(false) }
