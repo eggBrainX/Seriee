@@ -206,6 +206,13 @@ internal val gradientPresets = listOf(
     GradientPreset(Color(0xFF64748B), Color(0xFF0F172A), R.string.theme_gradient_slate_black)
 )
 
+/** Compact theme-style grid columns in Look & Feel (device feedback:
+ * two-column preview tiles pushed the accent choices a full screen down). */
+internal const val LOOKFEEL_THEME_COLUMNS = 3
+
+/** Accent swatches keep a 48dp touch target but pack edge-to-edge. */
+internal const val LOOKFEEL_ACCENT_TOUCH_DP = 48
+
 /** Localised TalkBack name for each Cyber neon accent swatch. */
 private val CyberAccent.labelRes: Int
     get() = when (this) {
@@ -1635,21 +1642,22 @@ private fun ThemePage(
         )
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Two-column theme preview tiles (#583), shaped like the
+            // Compact three-column theme tiles, shaped like the
             // Settings tiles for the active theme, with the existing
-            // swatch as the mini preview and an accent border on the
-            // active style. The selected style's description sits under
-            // the grid; its extra controls (Metro accents, Neo tones,
-            // Cyber accents, the Custom editor) open below.
-            AppThemeStyle.entries.chunked(2).forEachIndexed { rowIndex, rowStyles ->
+            // swatch as the mini preview and an accent border + check
+            // on the active style. Accent/secondary colour choices sit
+            // directly under this selector (compact swatches), with
+            // the selected style's description below them.
+            AppThemeStyle.entries.chunked(LOOKFEEL_THEME_COLUMNS)
+                .forEachIndexed { rowIndex, rowStyles ->
                 Row(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     rowStyles.forEachIndexed { columnIndex, style ->
-                        val index = rowIndex * 2 + columnIndex
+                        val index = rowIndex * LOOKFEEL_THEME_COLUMNS + columnIndex
                         val isSelected = style == vm.themeStyle
                         // Material You needs Android 12+ dynamic colour;
                         // pre-12 it silently fell back, so don't offer it
@@ -1673,7 +1681,7 @@ private fun ThemePage(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .heightIn(min = 104.dp)
+                                .heightIn(min = 78.dp)
                                 .focusRing(p.accentForeground, tileShape)
                                 .settingsTileBackground(p, tileShape, index)
                                 .then(
@@ -1710,7 +1718,7 @@ private fun ThemePage(
                                     // controls straight away.
                                     if (style == AppThemeStyle.Custom) onCustomize()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1740,7 +1748,7 @@ private fun ThemePage(
                             Spacer(Modifier.weight(1f))
                             Text(
                                 stringResource(style.labelRes),
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 fontFamily = if (p.isCyber) {
                                     FontFamily.Monospace
                                 } else {
@@ -1761,43 +1769,14 @@ private fun ThemePage(
                                 },
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                lineHeight = 17.sp
+                                lineHeight = 15.sp
                             )
-                            if (isSelected) {
-                                Text(
-                                    stringResource(R.string.lookfeel_theme_active),
-                                    fontSize = 11.sp,
-                                    color = when {
-                                        p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                        p.isMetro && index % 2 == 0 ->
-                                            p.onAccent.copy(alpha = 0.85f)
-                                        p.isMetro -> p.onPrimary.copy(alpha = 0.85f)
-                                        else -> p.accentForeground
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
-                    if (rowStyles.size == 1) {
+                    repeat(LOOKFEEL_THEME_COLUMNS - rowStyles.size) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
-            }
-            Text(
-                stringResource(vm.themeStyle.descriptionRes),
-                fontSize = 11.sp,
-                color = p.muted,
-                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-            )
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                Text(
-                    stringResource(R.string.theme_material_you_unavailable),
-                    fontSize = 11.sp,
-                    color = p.muted,
-                    modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                )
             }
             if (vm.themeStyle == AppThemeStyle.Metro) {
                 Column(
@@ -1812,17 +1791,16 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Twenty accents, four per row so each swatch keeps a
-                    // 48dp hit area (#186).
+                    // Twenty accents packed edge-to-edge; each swatch keeps a
+                    // 48dp hit area (#186) with a smaller visual square.
                     // FlowRow (max 4 per row) instead of fixed chunked
                     // rows: at the 240dp popup floor, or at 125% display
                     // size in a narrow window, 4 x 48dp + gaps no longer
                     // fits and the last swatch clipped; wrapping keeps
                     // every 48dp touch target reachable.
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        maxItemsInEachRow = 4
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                             MetroAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.metroAccent
@@ -1840,7 +1818,7 @@ private fun ThemePage(
                               ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(26.dp)
                                         .background(accent.color)
                                         .then(
                                             if (accentSelected) Modifier.border(2.dp, p.text) else Modifier
@@ -1875,9 +1853,8 @@ private fun ThemePage(
                         color = p.text
                     )
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        maxItemsInEachRow = 3
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         NeoTone.entries.forEach { tone ->
                             val toneSelected = tone == vm.neoTone
@@ -1897,7 +1874,7 @@ private fun ThemePage(
                           ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(28.dp)
                                     .neoBrutalist(
                                         backgroundColor = tone.color,
                                         borderColor = NeoBrutalistColors.Black,
@@ -1936,15 +1913,14 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Eight neons, four per row. Each swatch shows its duotone partner as a corner chip.
+                    // Eight neons packed edge-to-edge. Each swatch shows its duotone partner as a corner chip.
                     // FlowRow wraps when 4 x 48dp + gaps exceeds the
                     // popup content width (240dp floor / 125% display
                     // size in a narrow window) instead of clipping the
                     // last swatch; the 48dp touch targets stay intact.
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        maxItemsInEachRow = 4
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                             CyberAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.cyberAccent
@@ -1968,7 +1944,7 @@ private fun ThemePage(
                               ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(30.dp)
                                         .clip(swatchShape)
                                         .background(accent.color)
                                         .then(
@@ -1995,6 +1971,20 @@ private fun ThemePage(
                             }
                     }
                 }
+            }
+            Text(
+                stringResource(vm.themeStyle.descriptionRes),
+                fontSize = 11.sp,
+                color = p.muted,
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+            )
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                Text(
+                    stringResource(R.string.theme_material_you_unavailable),
+                    fontSize = 11.sp,
+                    color = p.muted,
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                )
             }
         }
         if (vm.themeStyle == AppThemeStyle.Custom) {

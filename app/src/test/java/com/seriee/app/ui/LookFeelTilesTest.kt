@@ -89,6 +89,14 @@ class LookFeelTilesTest {
     }
 
     @Test
+    fun themeGridIsCompactThreeColumns() {
+        // Device feedback: two-column preview tiles pushed the accent
+        // choices a full screen below the style selector.
+        assertEquals(3, LOOKFEEL_THEME_COLUMNS)
+        assertEquals(48, LOOKFEEL_ACCENT_TOUCH_DP)
+    }
+
+    @Test
     fun categoriesHaveDistinctLabels() {
         val labels = LookFeelCategory.entries.map { it.labelRes }
         assertEquals(labels.size, labels.toSet().size)
