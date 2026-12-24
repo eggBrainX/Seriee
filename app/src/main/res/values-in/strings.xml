@@ -794,8 +794,6 @@
     <!-- Same list as values/strings.xml; without it Indonesian users
          fell back to the English What's New (hunt4-I). -->
     <string-array name="changelog_current">
-        <item>@string/changelog_96</item>
-        <item>@string/changelog_97</item>
         <item>@string/changelog_98</item>
         <item>@string/changelog_99</item>
         <item>@string/changelog_100</item>
