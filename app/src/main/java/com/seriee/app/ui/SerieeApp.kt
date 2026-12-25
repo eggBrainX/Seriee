@@ -1983,6 +1983,7 @@ private fun LibraryRecoveryDialog(
     onExport: () -> Unit
 ) {
     val context = LocalContext.current
+    val p = LocalPalette.current
     // Captured via stringResource so callbacks stay configuration-aware
     // (LocalContextGetResourceValueCall lint).
     val exportedMsg = stringResource(R.string.library_recovery_exported)
