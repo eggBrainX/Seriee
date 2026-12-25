@@ -236,9 +236,7 @@ internal fun ComingSoonSection(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(themedLoadingShape(p))
-                        .background(p.chip)
-                        .border(1.dp, p.border, themedLoadingShape(p))
+                        .themedSurface(themedLoadingShape(p), p.chip)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
@@ -349,9 +347,7 @@ private fun Modifier.comingSoonSurface(p: SeriePalette): Modifier {
             p.isCyber || p.isNeoBrutalist || p.isGlass ->
                 Modifier.liquidGlass(shape = shape)
             else -> Modifier
-                .clip(shape)
-                .background(p.card)
-                .border(1.dp, p.border, shape)
+                .themedSurface(shape, p.card)
         }
     )
 }

@@ -121,8 +121,7 @@ private fun BackupActionButton(
         Row(
             modifier = modifier
                 .alpha(if (enabled) 1f else 0.45f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(p.chip)
+                .themedSurface(RoundedCornerShape(12.dp), p.chip)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
@@ -618,8 +617,7 @@ fun BackupRestoreDialog(
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.chip)
+                        .themedSurface(RoundedCornerShape(12.dp), p.chip)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 }
                 Row(
@@ -787,8 +785,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.primary)
+                                .themedSurface(RoundedCornerShape(12.dp), p.primary)
                                 .alpha(if (backupBusy || !exportPasswordValid) 0.45f else 1f)
                                 .clickable(
                                     enabled = !backupBusy && exportPasswordValid,
@@ -1138,8 +1135,7 @@ fun BackupRestoreDialog(
                                 .then(
                                     if (p.isNeoBrutalist) {
                                         Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (!replaceMode) NeoBrutalistColors.Yellow else p.surface)
+                                            .themedSurface(RoundedCornerShape(6.dp), if (!replaceMode) NeoBrutalistColors.Yellow else p.surface)
                                             .border(2.dp, p.border, RoundedCornerShape(6.dp))
                                     } else {
                                         Modifier
@@ -1182,8 +1178,7 @@ fun BackupRestoreDialog(
                                 .then(
                                     if (p.isNeoBrutalist) {
                                         Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (replaceMode) NeoBrutalistColors.CoralRed else p.surface)
+                                            .themedSurface(RoundedCornerShape(6.dp), if (replaceMode) NeoBrutalistColors.CoralRed else p.surface)
                                             .border(2.dp, p.border, RoundedCornerShape(6.dp))
                                     } else {
                                         Modifier
@@ -1271,8 +1266,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.success)
+                                .themedSurface(RoundedCornerShape(12.dp), p.success)
                                 .clickable(enabled = !backupBusy) {
                                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                                 }

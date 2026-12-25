@@ -639,8 +639,7 @@ private fun SeasonalChartSection(
             ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(p.chip)
+                    .themedSurface(RoundedCornerShape(50), p.chip)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -860,8 +859,7 @@ private fun SeasonalChartSection(
                 activeFilters.forEach { filter ->
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(p.chip)
+                            .themedSurface(RoundedCornerShape(50), p.chip)
                             .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1154,8 +1152,7 @@ private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compos
     return this.then(
         when (loadingPlaceholderStyle(p)) {
             LoadingPlaceholderStyle.MetroAccent -> Modifier
-                .clip(shape)
-                .background(if (accent) p.primary else p.chip)
+                .themedSurface(shape, if (accent) p.primary else p.chip)
             LoadingPlaceholderStyle.CyberPanel,
             LoadingPlaceholderStyle.NeoBorder,
             LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
@@ -1167,9 +1164,7 @@ private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compos
                 chromaticAberration = false
             )
             LoadingPlaceholderStyle.Matte -> Modifier
-                .clip(shape)
-                .background(p.chip)
-                .border(1.dp, p.border, shape)
+                .themedSurface(shape, p.chip)
         }
     )
 }
@@ -1315,8 +1310,7 @@ internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
     }
     val bannerSurface = when (loadingPlaceholderStyle(p)) {
         LoadingPlaceholderStyle.MetroAccent -> Modifier
-            .clip(bannerShape)
-            .background(p.primary)
+            .themedSurface(bannerShape, p.primary)
         LoadingPlaceholderStyle.CyberPanel,
         LoadingPlaceholderStyle.NeoBorder,
         LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
@@ -1328,9 +1322,7 @@ internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
             chromaticAberration = false
         )
         LoadingPlaceholderStyle.Matte -> Modifier
-            .clip(bannerShape)
-            .background(p.card)
-            .border(1.dp, p.border, bannerShape)
+            .themedSurface(bannerShape, p.card)
     }
     val onBanner = if (p.isMetro) p.onPrimary else p.muted
     Column(

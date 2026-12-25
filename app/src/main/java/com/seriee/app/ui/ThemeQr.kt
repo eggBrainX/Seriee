@@ -311,8 +311,7 @@ private fun GalleryCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
+            .themedSurface(shape, p.card)
             .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -348,8 +347,7 @@ private fun GalleryAction(label: String, primary: Boolean, onClick: () -> Unit) 
     Box(
         Modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(if (primary) p.primary else p.chip)
+            .themedSurface(shape, if (primary) p.primary else p.chip)
             .then(if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -733,8 +731,7 @@ internal fun ThemeQrScanDialog(
                         Modifier
                             .align(Alignment.CenterHorizontally)
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.primary)
+                            .themedSurface(RoundedCornerShape(10.dp), p.primary)
                             .clickable(role = Role.Button) {
                                 if (denied) {
                                     permissionLauncher.launch(Manifest.permission.CAMERA)

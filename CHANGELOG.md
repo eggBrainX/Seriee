@@ -6,6 +6,22 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Theme consistency across every tab and dialog**: Neo-Brutalism now
+  caps every package corner at 8dp (pills and circles become square-ish
+  tiles, like Metro's square and Cyber's chamfer shims), and plain
+  background-only surfaces — Progress header/toolbar/section icon
+  buttons, smart-order/lock toggles, Library collection cards, Discover
+  season/filter pills, Look & Feel segmented mode and theme tiles,
+  detail/add-edit chips, share/migration cards and the shared
+  FilterChip/RadioCard/SegmentedTabs/PrimaryButton primitives — route
+  through one themed surface token (Neo thick border + hard shadow,
+  Cyber neon panel, Metro flat square, Glass specular). Hero/Banner/
+  Focus cards are flat solid slabs in Neo/Metro/Cyber instead of rounded
+  gradients; Glass/Classic keep the gradient. Translucent tints composite
+  over the card in Neo instead of turning saturated solid.
+
 ## [0.8.3.2] — 2026-12-25
 
 ### Changed

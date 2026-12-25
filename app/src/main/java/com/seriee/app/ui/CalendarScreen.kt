@@ -505,8 +505,7 @@ private fun CalendarChip(label: String, selected: Boolean, onClick: () -> Unit) 
         modifier = Modifier
             .heightIn(min = 48.dp)
             .semantics { this.selected = selected }
-            .clip(shape)
-            .background(if (selected) p.accent else p.chip)
+            .themedSurface(shape, if (selected) p.accent else p.chip)
             .border(
                 if (p.isNeoBrutalist) 2.dp else 1.dp,
                 if (selected) p.accent else p.border,
@@ -644,8 +643,7 @@ private fun WeekStrip(
                         this.selected = isSelected
                         contentDescription = date.toString()
                     }
-                    .clip(shape)
-                    .background(if (isSelected) p.accent else p.chip)
+                    .themedSurface(shape, if (isSelected) p.accent else p.chip)
                     .border(
                         if (p.isNeoBrutalist) 2.dp else 1.dp,
                         if (isSelected) p.accent else p.border,
@@ -674,8 +672,7 @@ private fun WeekStrip(
                         Box(
                             Modifier
                                 .size(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (isSelected) p.onAccent else p.reminder)
+                                .themedSurface(RoundedCornerShape(3.dp), if (isSelected) p.onAccent else p.reminder)
                         )
                     }
                     if (count == 0) Spacer(Modifier.height(6.dp))
@@ -752,8 +749,7 @@ private fun CalendarBadge(label: String) {
     val shape = calendarTileShape(p)
     Box(
         Modifier
-            .clip(shape)
-            .background(p.accentSoft)
+            .themedSurface(shape, p.accentSoft)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(

@@ -718,8 +718,7 @@ private fun StudioHeader(onClose: () -> Unit) {
         Box(
             Modifier
                 .size(48.dp)
-                .clip(CircleShape)
-                .background(p.chip)
+                .themedSurface(CircleShape, p.chip)
                 .clickable(role = Role.Button, onClick = onClose),
             contentAlignment = Alignment.Center
         ) {
@@ -744,8 +743,7 @@ private fun StudioCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
+            .themedSurface(shape, p.card)
             .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -778,8 +776,7 @@ private fun ActionChip(
     Row(
         Modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(if (enabled) p.chip else p.chip.copy(alpha = p.chip.alpha * 0.5f))
+            .themedSurface(shape, if (enabled) p.chip else p.chip.copy(alpha = p.chip.alpha * 0.5f))
             .then(if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, shape) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),

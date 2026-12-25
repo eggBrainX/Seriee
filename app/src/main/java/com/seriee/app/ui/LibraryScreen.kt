@@ -1496,8 +1496,7 @@ fun LibraryScreen(
                     Box(
                         modifier = Modifier
                             .size(20.dp)
-                            .clip(CircleShape)
-                            .background(p.primary),
+                            .themedSurface(CircleShape, p.primary),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -2232,8 +2231,7 @@ private fun BannerItem(
                         )
                     } else {
                         Modifier
-                            .clip(shape)
-                            .background(p.card)
+                            .themedSurface(shape, p.card)
                             .then(
                                 if (p.isCyber) {
                                     Modifier.border(1.5.dp, p.accentForeground, shape)
@@ -2440,8 +2438,7 @@ private fun GridItem(
                         // Leave room for the TopEnd pin button so a full airing
                         // label can never run underneath it.
                         .padding(start = 6.dp, top = 6.dp, end = 44.dp)
-                        .clip(badgeShape)
-                        .background(if (p.isNeoBrutalist && item.status == WatchStatus.ComingSoon) NeoBrutalistColors.Yellow else badgeColor)
+                        .themedSurface(badgeShape, if (p.isNeoBrutalist && item.status == WatchStatus.ComingSoon) NeoBrutalistColors.Yellow else badgeColor)
                         .then(
                             if (p.isNeoBrutalist) {
                                 Modifier.border(if (isAiring) 1.dp else 1.5.dp, NeoBrutalistColors.Black, badgeShape)
@@ -3064,8 +3061,7 @@ private fun CollectionGridCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(shape)
-                .background(p.card)
+                .themedSurface(shape, p.card)
                 .clickable(role = Role.Button) { onToggle() }
                 .semantics { contentDescription = toggleLabel }
         ) {
@@ -3085,8 +3081,7 @@ private fun CollectionGridCard(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(p.primary)
+                    .themedSurface(RoundedCornerShape(50.dp), p.primary)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
@@ -3096,6 +3091,7 @@ private fun CollectionGridCard(
                     color = p.onPrimary
                 )
             }
+            Box(Modifier.matchParentSize().themedBorder(p, shape))
             Icon(
                 if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 contentDescription = null,
@@ -3104,8 +3100,7 @@ private fun CollectionGridCard(
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
                     .size(22.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(p.primary)
+                    .themedSurface(RoundedCornerShape(50.dp), p.primary)
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -3148,8 +3143,7 @@ private fun CollectionListCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
+            .themedSurface(shape, p.card)
             .clickable(role = Role.Button) { onToggle() }
             .semantics { contentDescription = toggleLabel }
             .padding(10.dp)
@@ -3206,15 +3200,13 @@ private fun CollectionProgressBar(fraction: Float) {
         Modifier
             .fillMaxWidth()
             .height(5.dp)
-            .clip(RoundedCornerShape(50.dp))
-            .background(p.surface)
+            .themedSurface(RoundedCornerShape(50.dp), p.surface)
     ) {
         Box(
             Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .height(5.dp)
-                .clip(RoundedCornerShape(50.dp))
-                .background(p.primary)
+                .themedSurface(RoundedCornerShape(50.dp), p.primary)
         )
     }
 }

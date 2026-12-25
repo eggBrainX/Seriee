@@ -209,9 +209,7 @@ private fun BadgeChip(badge: EarnedBadge) {
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 50.dp)
     Row(
         Modifier
-            .clip(shape)
-            .background(if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
-            .border(1.dp, p.border, shape)
+            .themedSurface(shape, if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title, $monthLabel"

@@ -270,8 +270,7 @@ fun ApiKeysDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.chip)
+                            .themedSurface(RoundedCornerShape(12.dp), p.chip)
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Icon(
@@ -665,8 +664,7 @@ private fun ApiKeySection(
                 Box(
                     modifier = Modifier
                         .alpha(if (saveEnabled) 1f else 0.5f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(p.primary)
+                        .themedSurface(RoundedCornerShape(10.dp), p.primary)
                         .clickable(role = Role.Button) {
                             if (saveEnabled) {
                                 ApiKeyDrafts.clear(draftKey)
@@ -682,8 +680,7 @@ private fun ApiKeySection(
                 if (saved) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.chip)
+                            .themedSurface(RoundedCornerShape(10.dp), p.chip)
                             .semantics { contentDescription = deleteLabel }
                             .clickable(role = Role.Button) { confirmDelete = true }
                             .padding(horizontal = 14.dp, vertical = 9.dp)

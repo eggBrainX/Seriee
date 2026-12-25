@@ -251,8 +251,7 @@ fun Poster(
     } else {
         Box(
             modifier = modifier
-                .clip(effectiveShape)
-                .background(p.chip)
+                .themedSurface(effectiveShape, p.chip)
                 .then(borderMod),
             contentAlignment = Alignment.Center
         ) {
@@ -333,13 +332,6 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, enabled: B
         animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "chipText"
     )
-    val borderColor = when {
-        selected && p.isGlass -> Color.White.copy(alpha = 0.55f)
-        p.isGlass && p.isLight -> Color.White.copy(alpha = 0.72f)
-        p.isGlass -> Color.White.copy(alpha = 0.22f)
-        selected -> Color.Transparent
-        else -> p.border
-    }
     Box(
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -360,13 +352,9 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, enabled: B
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(shape)
-            .background(bgColor)
-            .then(
-                if (borderColor != Color.Transparent) {
-                    Modifier.border(if (p.isGlass) 0.75.dp else 1.dp, borderColor, shape)
-                } else Modifier
-            )
+            // Themed surface: Cyber neon panel, Metro flat square, Glass
+            // specular — plain background+border bypassed all three.
+            .themedSurface(shape, bgColor)
             .padding(horizontal = 13.dp, vertical = 7.dp)
       ) {
         Text(
@@ -582,11 +570,17 @@ fun SField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = p.text,
             unfocusedTextColor = p.text,
-            focusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
-            unfocusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
+            focusedContainerColor = if (p.isGlass) Color.Transparent else p.surface,
+            unfocusedContainerColor = if (p.isGlass) Color.Transparent else p.surface,
             cursorColor = p.primaryForeground,
             focusedBorderColor = p.primaryForeground,
-            unfocusedBorderColor = p.border,
+            // Cyber fields carry the neon edge; Metro is flat with no
+            // outline until focused.
+            unfocusedBorderColor = when {
+                p.isCyber -> p.accentForeground
+                p.isMetro -> Color.Transparent
+                else -> p.border
+            },
             errorBorderColor = p.dangerForeground,
             errorCursorColor = p.dangerForeground,
             focusedPlaceholderColor = p.muted,
@@ -1189,8 +1183,7 @@ fun TagInputField(
                             Box(
                                 modifier = Modifier
                                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.primary)
+                                    .themedSurface(RoundedCornerShape(8.dp), p.primary)
                                     .clickable(role = Role.Button) { addTag(input) }
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
@@ -1270,8 +1263,7 @@ fun TagInputField(
                       ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.primary.copy(alpha = 0.2f))
+                                .themedSurface(RoundedCornerShape(8.dp), p.primary.copy(alpha = 0.2f))
                                 .border(1.dp, p.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
@@ -1371,8 +1363,7 @@ fun TagInputField(
                       ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSelected) p.primary else p.chip)
+                                .themedSurface(RoundedCornerShape(6.dp), if (isSelected) p.primary else p.chip)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

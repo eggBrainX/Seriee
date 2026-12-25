@@ -2105,8 +2105,7 @@ private fun LibraryRecoveryDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.card)
+                                .themedSurface(RoundedCornerShape(12.dp), p.card)
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -2480,6 +2479,9 @@ private fun SerieeTopBar(
                             Modifier
                                 .background(p.chip)
                                 .border(1.5.dp, p.accentForeground, logoShape)
+                        } else if (p.isMetro) {
+                            // Metro is flat: solid accent tile, no gradient.
+                            Modifier.background(p.accent)
                         } else {
                             Modifier
                                 .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
@@ -2497,6 +2499,7 @@ private fun SerieeTopBar(
                     tint = when {
                         p.isNeoBrutalist -> NeoBrutalistColors.Black
                         p.isCyber -> p.accent
+                        p.isMetro -> p.onAccent
                         else -> p.onPrimaryAccent
                     },
                     modifier = Modifier.size(24.dp)

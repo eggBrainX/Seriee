@@ -912,7 +912,7 @@ private fun ListCoverCollage(posters: List<String>, modifier: Modifier = Modifie
     val shown = posters.filter { it.isNotBlank() }.take(4)
     Box(
         modifier
-            .background(p.card, RoundedCornerShape(16.dp))
+            .themedSurface(RoundedCornerShape(16.dp), p.card)
             .semantics {
                 contentDescription = ""
             }

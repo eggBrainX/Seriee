@@ -373,8 +373,7 @@ fun DetailDialog(
                         Box(
                             Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(p.chip)
+                                .themedSurface(RoundedCornerShape(50), p.chip)
                                 .clickable(role = Role.Button, onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {
@@ -468,8 +467,7 @@ fun DetailDialog(
                         ) {
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (p.isNeoBrutalist) NeoBrutalistColors.SkyBlue else headerAccent.copy(alpha = 0.25f))
+                                    .themedSurface(RoundedCornerShape(6.dp), if (p.isNeoBrutalist) NeoBrutalistColors.SkyBlue else headerAccent.copy(alpha = 0.25f))
                                     .then(
                                         if (p.isNeoBrutalist) {
                                             Modifier.border(1.5.dp, p.border, RoundedCornerShape(6.dp))
@@ -545,8 +543,7 @@ fun DetailDialog(
                             if (AiringRules.isOngoing(item)) {
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(p.info.copy(alpha = 0.22f))
+                                        .themedSurface(RoundedCornerShape(6.dp), p.info.copy(alpha = 0.22f))
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text(
@@ -569,8 +566,7 @@ fun DetailDialog(
                                 Row(
                                     Modifier
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(p.accentSoft)
+                                        .themedSurface(RoundedCornerShape(6.dp), p.accentSoft)
                                         .then(
                                             if (onUpdateLinkedSeason != null) {
                                                 Modifier.clickable(role = Role.Button) {
@@ -682,8 +678,7 @@ fun DetailDialog(
                                 Row(
                                     Modifier
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(p.accentSoft)
+                                        .themedSurface(RoundedCornerShape(6.dp), p.accentSoft)
                                         .clickable(role = Role.Button) {
                                             posterLanguageMenuOpen = true
                                         }
@@ -912,8 +907,7 @@ fun DetailDialog(
                                     .align(Alignment.End)
                                     .widthIn(max = 180.dp)
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(p.primary)
+                                    .themedSurface(RoundedCornerShape(50), p.primary)
                                     .heightIn(min = 48.dp)
                                     .clickable(role = Role.Button) { sharePopupOpen = true }
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -954,8 +948,7 @@ fun DetailDialog(
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
                             .size(32.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(p.chip)
+                            .themedSurface(RoundedCornerShape(50), p.chip)
                             .clickable {
                                 Toast.makeText(context, muteToastText, Toast.LENGTH_SHORT).show()
                                 onToggleNotificationsMuted()
@@ -982,8 +975,7 @@ fun DetailDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.reminder.copy(alpha = 0.14f))
+                            .themedSurface(RoundedCornerShape(12.dp), p.reminder.copy(alpha = 0.14f))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1251,8 +1243,7 @@ fun DetailDialog(
                                                 ((if (isCurrent) 32f else 40f) *
                                                     fontScale).dp
                                             )
-                                            .clip(CircleShape)
-                                            .background(if (watched) p.primary else p.chip)
+                                            .themedSurface(CircleShape, if (watched) p.primary else p.chip)
                                             .then(
                                                 if (!watched) {
                                                     Modifier.border(1.dp, p.border, CircleShape)
@@ -1485,8 +1476,7 @@ fun DetailDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.accent.copy(alpha = 0.14f))
+                            .themedSurface(RoundedCornerShape(10.dp), p.accent.copy(alpha = 0.14f))
                             .padding(10.dp)
                     ) {
                         Icon(
@@ -1647,8 +1637,7 @@ fun DetailDialog(
                                 } else {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(100.dp))
-                                            .background(if (isSel) p.primary else p.chip)
+                                            .themedSurface(RoundedCornerShape(100.dp), if (isSel) p.primary else p.chip)
                                             // TalkBack (hunt5): announce as a
                                             // selected tab, 48dp target
                                             // (was ~27dp, no role/selected).
@@ -2244,8 +2233,7 @@ fun DetailDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.chip)
+                                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2329,8 +2317,7 @@ fun DetailDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.chip)
+                                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                                 .clickable {
                                     ReminderScheduler.showDateTimePicker(context, item.releaseDate) { newDate ->
                                         onUpdateReleaseDate?.invoke(newDate)
@@ -2399,8 +2386,7 @@ fun DetailDialog(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (item.reminderEnabled) p.chip else p.reminder.copy(alpha = 0.2f))
+                                        .themedSurface(RoundedCornerShape(10.dp), if (item.reminderEnabled) p.chip else p.reminder.copy(alpha = 0.2f))
                                         .clickable(onClick = onToggleReminder)
                                         .padding(vertical = 9.dp),
                                     contentAlignment = Alignment.Center
@@ -2444,8 +2430,7 @@ fun DetailDialog(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(p.primary.copy(alpha = 0.18f))
+                                        .themedSurface(RoundedCornerShape(10.dp), p.primary.copy(alpha = 0.18f))
                                         .clickable {
                                             val sent = onTestReminder()
                                             android.widget.Toast.makeText(context, context.getString(if (sent) R.string.notification_sent else R.string.notification_send_failed), android.widget.Toast.LENGTH_SHORT).show()
@@ -2469,8 +2454,7 @@ fun DetailDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.warning.copy(alpha = 0.16f))
+                                .themedSurface(RoundedCornerShape(8.dp), p.warning.copy(alpha = 0.16f))
                                 .padding(10.dp)
                         ) {
                             Row(
@@ -2494,8 +2478,7 @@ fun DetailDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.chip)
+                                    .themedSurface(RoundedCornerShape(8.dp), p.chip)
                                     .clickable(role = Role.Button) {
                                         ReminderScheduler.openNotificationSettings(context)
                                     }
@@ -2517,8 +2500,7 @@ fun DetailDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.warning.copy(alpha = 0.16f))
+                                .themedSurface(RoundedCornerShape(8.dp), p.warning.copy(alpha = 0.16f))
                                 .padding(10.dp)
                         ) {
                             Row(
@@ -2542,8 +2524,7 @@ fun DetailDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.chip)
+                                    .themedSurface(RoundedCornerShape(8.dp), p.chip)
                                     .clickable { ReminderScheduler.openExactAlarmSettings(context) }
                                     .padding(vertical = 9.dp),
                                 contentAlignment = Alignment.Center
@@ -2598,8 +2579,7 @@ fun DetailDialog(
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                         .size(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(p.chip)
+                        .themedSurface(RoundedCornerShape(50), p.chip)
                         .semantics(mergeDescendants = true) {
                             contentDescription = posterPreviewCloseLabel
                         }
@@ -2971,8 +2951,7 @@ private fun DetailHeaderChip(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .height(36.dp)
-            .clip(RoundedCornerShape(50))
-            .background(p.chip)
+            .themedSurface(RoundedCornerShape(50), p.chip)
             .padding(horizontal = 14.dp)
       ) {
         if (icon != null) {
@@ -3006,8 +2985,7 @@ private fun EpisodePagerButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(36.dp)
-            .clip(CircleShape)
-            .background(p.chip)
+            .themedSurface(CircleShape, p.chip)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Icon(

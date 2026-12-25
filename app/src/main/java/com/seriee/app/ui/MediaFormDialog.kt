@@ -1639,8 +1639,7 @@ fun MediaFormDialog(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(p.reminder.copy(alpha = 0.15f))
+                                            .themedSurface(RoundedCornerShape(12.dp), p.reminder.copy(alpha = 0.15f))
                                             .border(
                                                 1.dp,
                                                 p.reminder.copy(alpha = 0.4f),
@@ -1731,9 +1730,7 @@ fun MediaFormDialog(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(p.chip)
-                                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                                                 .clickable {
                                                     ReminderScheduler.showDateTimePicker(
                                                         context,
@@ -1751,8 +1748,7 @@ fun MediaFormDialog(
                                             }
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(p.reminder.copy(alpha = 0.2f))
+                                                    .themedSurface(RoundedCornerShape(6.dp), p.reminder.copy(alpha = 0.2f))
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
                                                 Text(ReminderScheduler.timeUntilRelease(context, releaseDate), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
@@ -1820,8 +1816,7 @@ fun MediaFormDialog(
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .clip(themedLoadingShape(p, 12.dp))
-                                        .background(p.chip)
+                                        .themedSurface(themedLoadingShape(p, 12.dp), p.chip)
                                         .border(
                                             1.dp, p.border, themedLoadingShape(p, 12.dp)
                                         )
@@ -1936,9 +1931,7 @@ fun MediaFormDialog(
                             } else {
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(p.chip)
-                                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                        .themedSurface(RoundedCornerShape(12.dp), p.chip)
                                         .clickable {
                                             manualTarget = null; picker.launch(arrayOf("video/*"))
                                         }
@@ -2128,8 +2121,7 @@ private fun MediaFormFetchSection(
             } else {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.primary)
+                        .themedSurface(RoundedCornerShape(12.dp), p.primary)
                         .clickable(enabled = !fetchLoading) { onFetch() }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
@@ -2225,9 +2217,7 @@ private fun MediaFormFetchSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.chip)
-                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                        .themedSurface(RoundedCornerShape(12.dp), p.chip)
                         .clickable { onApplyFetch(r) }
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -2240,8 +2230,7 @@ private fun MediaFormFetchSection(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(p.primary.copy(alpha = 0.2f))
+                            .themedSurface(RoundedCornerShape(6.dp), p.primary.copy(alpha = 0.2f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground) }
                 }
@@ -2402,9 +2391,7 @@ private fun MediaFormSeasonsSection(
             } else {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(p.chip)
-                        .border(1.dp, p.border, RoundedCornerShape(8.dp))
+                        .themedSurface(RoundedCornerShape(8.dp), p.chip)
                         .clickable {
                             val nextNum = nextSeasonNumber(seasonsDraft.map { it.number })
                             seasonsDraft = (seasonsDraft + SeasonDraft(
@@ -2481,8 +2468,7 @@ private fun MediaFormSeasonsSection(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(p.danger.copy(alpha = 0.15f))
+                                    .themedSurface(RoundedCornerShape(6.dp), p.danger.copy(alpha = 0.15f))
                                     .clickable { pendingRemoveSeason = draft.number }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
@@ -2555,9 +2541,7 @@ private fun MediaFormSeasonsSection(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.chip)
-                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                                 .clickable {
                                     onPickFolder(sIdx)
                                 }
@@ -2567,9 +2551,7 @@ private fun MediaFormSeasonsSection(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.chip)
-                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                                 .clickable {
                                     onPickFiles(sIdx)
                                 }
@@ -2633,8 +2615,7 @@ private fun MediaFormSeasonsSection(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(100.dp))
-                                    .background(if (chipSelected) p.primary else p.chip)
+                                    .themedSurface(RoundedCornerShape(100.dp), if (chipSelected) p.primary else p.chip)
                                     .border(
                                         1.dp,
                                         if (chipSelected) p.primary else p.border,
@@ -2799,8 +2780,7 @@ private fun MediaFormSeasonsSection(
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(p.primary)
+                                        .themedSurface(RoundedCornerShape(10.dp), p.primary)
                                         .clickable(
                                             enabled = gotoText.isNotBlank(),
                                             onClick = goToPage
@@ -2863,8 +2843,7 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
     } else {
         Box(
             Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(p.chip)
+                .themedSurface(RoundedCornerShape(6.dp), p.chip)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) { Text(label, fontSize = 11.sp, color = p.text) }
@@ -2904,9 +2883,7 @@ private fun EpisodeListToggle(open: Boolean, label: String, onClick: () -> Unit)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(p.chip)
-                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                .themedSurface(RoundedCornerShape(10.dp), p.chip)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2951,9 +2928,7 @@ private fun EpisodePagerButton(label: String, enabled: Boolean, onClick: () -> U
     } else {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (enabled) p.chip else p.chip.copy(alpha = 0.5f))
-                .border(1.dp, p.border, RoundedCornerShape(8.dp))
+                .themedSurface(RoundedCornerShape(8.dp), if (enabled) p.chip else p.chip.copy(alpha = 0.5f))
                 .clickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
@@ -3104,8 +3079,7 @@ private fun PosterSourceChip(label: String, selected: Boolean, enabled: Boolean 
     } else {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(100.dp))
-                .background(if (selected) p.primary else p.chip)
+                .themedSurface(RoundedCornerShape(100.dp), if (selected) p.primary else p.chip)
                 .border(
                     1.dp,
                     if (selected) p.primary else p.border,

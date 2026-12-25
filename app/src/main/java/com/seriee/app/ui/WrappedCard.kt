@@ -253,9 +253,7 @@ private fun YearChip(year: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(if (selected) p.primary else p.chip)
-            .border(1.dp, if (selected) p.primary else p.border, shape)
+            .themedSurface(shape, if (selected) p.primary else p.chip)
             // Hunt4 H: semantics must merge INTO the clickable node;
             // after clickable it was a separate node and TalkBack
             // never heard the selected state on the radio button.
@@ -282,8 +280,10 @@ private fun WrappedTile(label: String, value: String, modifier: Modifier = Modif
     val mono = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default
     Column(
         modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
+            .themedSurface(
+                RoundedCornerShape(12.dp),
+                if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(

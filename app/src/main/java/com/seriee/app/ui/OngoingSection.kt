@@ -250,9 +250,7 @@ private fun OngoingChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Box(
         Modifier.heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) p.primary else p.chip)
-            .border(1.dp, p.border, RoundedCornerShape(50))
+            .themedSurface(RoundedCornerShape(50), if (selected) p.primary else p.chip)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = text },

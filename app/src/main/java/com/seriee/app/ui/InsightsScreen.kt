@@ -552,8 +552,7 @@ private fun MiniStat(
     }
     Column(
         modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
+            .themedSurface(RoundedCornerShape(12.dp), if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(label, fontSize = 10.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -680,8 +679,7 @@ private fun StatusCard(insights: Insights) {
                                 cornerRadius = CornerRadius(radiusPx, radiusPx)
                             )
                         }
-                        .clip(barShape)
-                        .background(p.chip)
+                        .themedSurface(barShape, p.chip)
                         .border(2.5.dp, p.border, barShape)
                 ) {
                     if (total > 0) {
@@ -708,8 +706,7 @@ private fun StatusCard(insights: Insights) {
                     Modifier
                         .fillMaxWidth()
                         .height(10.dp)
-                        .clip(barShape)
-                        .background(p.chip)
+                        .themedSurface(barShape, p.chip)
                 ) {
                     if (total > 0) {
                         insights.statusCounts.forEach { (status, count) ->
@@ -931,15 +928,13 @@ private fun AdvancedInsightsCard(insights: Insights) {
                             Modifier
                                 .weight(1f)
                                 .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(p.chip)
+                                .themedSurface(RoundedCornerShape(5.dp), p.chip)
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(count.toFloat() / maxMonth)
                                     .height(10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(p.primary)
+                                    .themedSurface(RoundedCornerShape(5.dp), p.primary)
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -1197,8 +1192,7 @@ private fun HeatCell(
     Box(
         Modifier
             .size(size)
-            .clip(shape)
-            .background(if (count <= 0) p.chip else p.primary.copy(alpha = alpha))
+            .themedSurface(shape, if (count <= 0) p.chip else p.primary.copy(alpha = alpha))
             .then(if (isToday) Modifier.border(1.dp, p.primaryForeground, shape) else Modifier)
     )
 }
@@ -1254,8 +1248,7 @@ private fun RecentActivityCard(
                             Box(
                                 Modifier
                                     .heightIn(min = 48.dp)
-                                    .clip(SerieeShape.pill)
-                                    .background(if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
+                                    .themedSurface(SerieeShape.pill, if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
                                     .clickable(role = Role.Button, onClick = onClear)
                                     .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center

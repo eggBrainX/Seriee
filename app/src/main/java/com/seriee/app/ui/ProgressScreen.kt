@@ -819,9 +819,7 @@ fun ProgressScreen(
                             )
                         } else {
                             Modifier
-                                .clip(pillShape)
-                                .background(p.card)
-                                .border(1.dp, p.border, pillShape)
+                                .themedSurface(pillShape, p.card)
                         }
                         val searchDescription = if (query.isNotBlank()) {
                             query
@@ -955,8 +953,10 @@ fun ProgressScreen(
                             Box(
                                 Modifier
                                     .size(40.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (smartOrder) p.primary else p.chip),
+                                    .themedSurface(
+                                        RoundedCornerShape(50),
+                                        if (smartOrder) p.primary else p.chip
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -980,8 +980,10 @@ fun ProgressScreen(
                             Box(
                                 Modifier
                                     .size(40.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (progressLocked) p.primary else p.chip),
+                                    .themedSurface(
+                                        RoundedCornerShape(50),
+                                        if (progressLocked) p.primary else p.chip
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1877,8 +1879,7 @@ private fun ProgressCard(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.2f))
+                                .themedSurface(RoundedCornerShape(6.dp), if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.2f))
                                 .then(
                                     if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(6.dp))
                                     else Modifier
@@ -2065,8 +2066,7 @@ private fun ProgressCard(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (item.reminderEnabled) NeoBrutalistColors.Pink else p.chip)
+                                .themedSurface(RoundedCornerShape(6.dp), if (item.reminderEnabled) NeoBrutalistColors.Pink else p.chip)
                                 .border(2.dp, p.border, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2131,8 +2131,7 @@ private fun ProgressCard(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.chip),
+                            .themedSurface(RoundedCornerShape(12.dp), p.chip),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -2170,8 +2169,7 @@ private fun ProgressCard(
                                 scaleX = incScale
                                 scaleY = incScale
                             }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                            .themedSurface(RoundedCornerShape(12.dp), if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
                         contentAlignment = Alignment.Center
                       ) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primaryForeground else p.muted, modifier = Modifier.size(18.dp))
@@ -2181,8 +2179,7 @@ private fun ProgressCard(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.success.copy(alpha = 0.12f)),
+                            .themedSurface(RoundedCornerShape(12.dp), p.success.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.successForeground, modifier = Modifier.size(18.dp))
@@ -2316,8 +2313,7 @@ private fun StepperMinusButton(
                     scaleX = decScale
                     scaleY = decScale
                 }
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                .themedSurface(RoundedCornerShape(12.dp), if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
             contentAlignment = Alignment.Center
           ) {
             Icon(
@@ -2536,8 +2532,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(boxShape)
-                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.15f))
+                .themedSurface(boxShape, if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.15f))
                 .then(
                     if (p.isNeoBrutalist) Modifier.border(2.dp, NeoBrutalistColors.Black, boxShape)
                     else Modifier

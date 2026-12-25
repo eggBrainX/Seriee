@@ -1419,8 +1419,7 @@ fun SerieeOverflowMenu(
                                     val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
                                     Box(
                                         Modifier
-                                            .clip(badgeShape)
-                                            .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
+                                            .themedSurface(badgeShape, if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
                                             .then(
                                                 if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, badgeShape)
                                                 else Modifier
@@ -1622,7 +1621,7 @@ private fun ThemePage(
             Modifier
                 .padding(horizontal = 16.dp, vertical = 4.dp)
                 .fillMaxWidth()
-                .background(p.card, RoundedCornerShape(24.dp))
+                .themedSurface(RoundedCornerShape(24.dp), p.card)
                 .padding(4.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1633,13 +1632,15 @@ private fun ThemePage(
                     Modifier
                         .weight(1f)
                         .height(36.dp)
-                        .background(
-                            when {
-                                !modeSelected -> Color.Transparent
-                                p.isNeoBrutalist -> NeoBrutalistColors.Yellow
-                                else -> p.accent
-                            },
-                            RoundedCornerShape(20.dp)
+                        .then(
+                            if (modeSelected) {
+                                Modifier.themedSurface(
+                                    RoundedCornerShape(20.dp),
+                                    if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .selectable(
                             selected = modeSelected,
@@ -1712,28 +1713,25 @@ private fun ThemePage(
                                 .fillMaxHeight()
                                 .heightIn(min = 78.dp)
                                 .focusRing(p.accentForeground, tileShape)
-                                .settingsTileBackground(p, tileShape, index)
-                                .then(
-                                    if (isSelected && !p.isMetro) {
-                                        Modifier.background(selectedBg, tileShape)
-                                    } else {
-                                        Modifier
-                                    }
+                                .settingsTileBackground(
+                                    p, tileShape, index,
+                                    fill = if (isSelected && !p.isMetro) selectedBg else null
                                 )
-                                .border(
-                                    BorderStroke(
-                                        when {
-                                            isSelected -> 2.dp
-                                            p.isNeoBrutalist -> 2.dp
-                                            else -> 1.dp
-                                        },
-                                        when {
-                                            p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                            isSelected -> p.accentForeground
-                                            else -> p.border
-                                        }
-                                    ),
-                                    tileShape
+                                .then(
+                                    // Neo/Cyber/Glass already carry their
+                                    // border+shadow/neon/specular edge from
+                                    // liquidGlass; a second border doubled it.
+                                    if (p.isNeoBrutalist || p.isCyber || p.isGlass) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(
+                                            BorderStroke(
+                                                if (isSelected) 2.dp else 1.dp,
+                                                if (isSelected) p.accentForeground else p.border
+                                            ),
+                                            tileShape
+                                        )
+                                    }
                                 )
                                 .semantics(mergeDescendants = true) {}
                                 .selectable(
@@ -1816,18 +1814,7 @@ private fun ThemePage(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(p.card, panelShape)
-                            .border(
-                                BorderStroke(
-                                    if (p.isNeoBrutalist) 2.dp else 1.dp,
-                                    if (p.isNeoBrutalist) {
-                                        NeoBrutalistColors.Black
-                                    } else {
-                                        p.border
-                                    }
-                                ),
-                                panelShape
-                            )
+                            .themedSurface(panelShape, p.card)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -2454,8 +2441,7 @@ private fun UiSizeRow(
             Modifier
                 .fillMaxWidth()
                 .height(58.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(p.chip)
+                .themedSurface(RoundedCornerShape(12.dp), p.chip)
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -2470,8 +2456,7 @@ private fun UiSizeRow(
                     Box(
                         Modifier
                             .size(width = 30.dp, height = 40.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(p.accentSoft)
+                            .themedSurface(RoundedCornerShape(6.dp), p.accentSoft)
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
@@ -2487,8 +2472,7 @@ private fun UiSizeRow(
                             Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(p.border)
+                                .themedSurface(RoundedCornerShape(3.dp), p.border)
                         ) {
                             Box(
                                 Modifier
@@ -2546,11 +2530,14 @@ private fun settingsTileShape(p: SeriePalette): Shape = when {
 private fun Modifier.settingsTileBackground(
     p: SeriePalette,
     shape: Shape,
-    index: Int
+    index: Int,
+    fill: Color? = null
 ): Modifier = when {
-    p.isMetro -> clip(shape).background(if (index % 2 == 0) p.accent else p.primary)
-    p.isCyber || p.isNeoBrutalist || p.isGlass -> liquidGlass(shape = shape)
-    else -> clip(shape).background(p.card).border(1.dp, p.border, shape)
+    p.isMetro -> clip(shape).background(fill ?: if (index % 2 == 0) p.accent else p.primary)
+    // Selected fill goes INTO the themed surface: painting it over the
+    // top afterwards covered the Neo hard shadow / Cyber neon edge.
+    p.isCyber || p.isNeoBrutalist || p.isGlass -> liquidGlass(shape = shape, tint = fill)
+    else -> clip(shape).background(fill ?: p.card).border(1.dp, p.border, shape)
 }
 
 /** Two-column Settings tile grid; wide tiles span both columns. */
@@ -2956,8 +2943,7 @@ private fun BackgroundActionChip(
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(p.chip)
+            .themedSurface(shape, p.chip)
             .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
             .then(
                 if (loading) {
@@ -3545,8 +3531,7 @@ internal fun ThemePreview(palette: SeriePalette) {
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (useNeo) NeoBrutalistColors.SkyBlue else palette.accent.copy(alpha = 0.2f))
+                        .themedSurface(RoundedCornerShape(6.dp), if (useNeo) NeoBrutalistColors.SkyBlue else palette.accent.copy(alpha = 0.2f))
                         .then(
                             if (useNeo) {
                                 Modifier.border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(6.dp))
@@ -3736,8 +3721,7 @@ internal fun ContinueWatchingReminderDialog(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .clip(themedLoadingShape(p, 16.dp))
-                        .background(p.accentSoft)
+                        .themedSurface(themedLoadingShape(p, 16.dp), p.accentSoft)
                         .padding(16.dp)
                 ) {
                     Text(
