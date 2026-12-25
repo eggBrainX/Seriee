@@ -209,8 +209,8 @@ fun ProgressIconButton(
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.size(40.dp).clip(themeCardShape())
-                .background(if (active) p.primary else p.chip),
+            Modifier.size(40.dp)
+                .themedSurface(themeCardShape(), if (active) p.primary else p.chip),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -340,8 +340,7 @@ fun ProgressBannerRow(
     val p = LocalPalette.current
     val shape = themeCardShape()
     Box(
-        modifier.fillMaxWidth().heightIn(min = 104.dp).clip(shape)
-            .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
+        modifier.fillMaxWidth().heightIn(min = 104.dp).themedHeroSurface(shape)
             .semantics { contentDescription = item.title }
             .clickable(role = Role.Button, onClick = onOpen)
     ) {
@@ -388,7 +387,7 @@ fun ProgressTimelineRow(
         Box(Modifier.size(10.dp).clip(CircleShape).background(p.primary))
         Spacer(Modifier.width(10.dp))
         Column(
-            Modifier.weight(1f).clip(themeCardShape()).background(p.card)
+            Modifier.weight(1f).themedSurface(themeCardShape(), p.card)
                 .semantics { contentDescription = item.title }
                 .clickable(role = Role.Button, onClick = onOpen)
                 .padding(12.dp)
@@ -414,7 +413,7 @@ fun ProgressQueueRow(
     val p = LocalPalette.current
     val next = nextEpisodePosition(item, now)
     Row(
-        modifier.fillMaxWidth().clip(themeCardShape()).background(p.card)
+        modifier.fillMaxWidth().themedSurface(themeCardShape(), p.card)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -450,8 +449,7 @@ fun ProgressFocusCard(
     val p = LocalPalette.current
     val shape = themeCardShape()
     Box(
-        modifier.fillMaxWidth().height(420.dp).clip(shape)
-            .background(Brush.verticalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
+        modifier.fillMaxWidth().height(420.dp).themedHeroSurface(shape)
             .semantics { contentDescription = item.title }
             .clickable(role = Role.Button, onClick = onOpen)
     ) {
@@ -536,7 +534,7 @@ fun ProgressViewPickerDialog(
     val p = LocalPalette.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(themeCardShape()).background(p.surface)
+            Modifier.fillMaxWidth().themedSurface(themeCardShape(), p.surface)
                 .padding(18.dp).verticalScroll(rememberScrollState())
         ) {
             Text(
@@ -552,7 +550,7 @@ fun ProgressViewPickerDialog(
             ) {
                 gridItems(ProgressViewStyle.entries) { style ->
                     Column(
-                        Modifier.clip(themeCardShape())
+                        Modifier.themedSurface(themeCardShape(), p.chip)
                             .then(
                                 if (style == current) Modifier.border(2.dp, p.primary, themeCardShape())
                                 else Modifier

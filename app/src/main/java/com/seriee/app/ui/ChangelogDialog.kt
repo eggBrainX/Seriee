@@ -122,8 +122,7 @@ fun ChangelogDialog(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(p.chip)
+                                    .themedSurface(RoundedCornerShape(50), p.chip)
                                     .clickable(onClick = onDismiss),
                                 contentAlignment = Alignment.Center
                             ) {

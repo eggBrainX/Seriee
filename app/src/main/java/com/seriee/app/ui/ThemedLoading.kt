@@ -63,12 +63,10 @@ internal fun Modifier.themedLoadingSurface(p: SeriePalette): Modifier {
             p.isCyber || p.isGlass -> Modifier.liquidGlass(shape = shape)
             // Neo-Brutalism: opaque card, thick border.
             p.isNeoBrutalist -> Modifier
-                .clip(shape)
-                .background(p.card)
+                .themedSurface(shape, p.card)
                 .border(2.dp, p.border, shape)
             else -> Modifier
-                .clip(shape)
-                .background(p.card)
+                .themedSurface(shape, p.card)
                 .border(1.dp, p.border, shape)
         }
     )

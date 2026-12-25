@@ -67,6 +67,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -819,9 +820,7 @@ fun ProgressScreen(
                             )
                         } else {
                             Modifier
-                                .clip(pillShape)
-                                .background(p.card)
-                                .border(1.dp, p.border, pillShape)
+                                .themedSurface(pillShape, p.card)
                         }
                         val searchDescription = if (query.isNotBlank()) {
                             query
@@ -908,9 +907,11 @@ fun ProgressScreen(
                             DropdownMenu(
                                 expanded = filterMenuOpen,
                                 onDismissRequest = { filterMenuOpen = false },
-                                shape = RoundedCornerShape(20.dp),
-                                containerColor = p.surface,
-                                tonalElevation = 0.dp, shadowElevation = 8.dp
+                                shape = themedMenuShape(p),
+                                containerColor = p.popupContainerColor(),
+                                tonalElevation = 0.dp,
+                                shadowElevation = themedMenuShadow(p),
+                                border = themedMenuBorder(p)
                             ) {
                                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                                     progressFilterChoices().forEach { choice ->
@@ -955,8 +956,10 @@ fun ProgressScreen(
                             Box(
                                 Modifier
                                     .size(40.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (smartOrder) p.primary else p.chip),
+                                    .themedSurface(
+                                        RoundedCornerShape(50),
+                                        if (smartOrder) p.primary else p.chip
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -980,8 +983,10 @@ fun ProgressScreen(
                             Box(
                                 Modifier
                                     .size(40.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (progressLocked) p.primary else p.chip),
+                                    .themedSurface(
+                                        RoundedCornerShape(50),
+                                        if (progressLocked) p.primary else p.chip
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1449,8 +1454,8 @@ fun ProgressScreen(
                         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
                         containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
                         tonalElevation = 0.dp,
-                        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
-                        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
+                        shadowElevation = themedMenuShadow(p),
+                        border = themedMenuBorder(p)
                     ) {
                         CompositionLocalProvider(LocalDensity provides scaledDensity) {
                         val pillQuickLabels = mapOf(
@@ -1567,7 +1572,19 @@ fun ProgressScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = bottomInset + 16.dp)
-        )
+        ) { data ->
+            // Same themed snackbar as the shell undo host.
+            Box(Modifier.themedLoadingSurface(p)) {
+                Snackbar(
+                    snackbarData = data,
+                    shape = themedLoadingShape(p),
+                    containerColor = Color.Transparent,
+                    contentColor = themedLoadingForeground(p),
+                    actionColor = themedLoadingAccent(p),
+                    actionContentColor = themedLoadingAccent(p)
+                )
+            }
+        }
     }
 }
 
@@ -1877,8 +1894,7 @@ private fun ProgressCard(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.2f))
+                                .themedSurface(RoundedCornerShape(6.dp), if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.2f))
                                 .then(
                                     if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(6.dp))
                                     else Modifier
@@ -2065,8 +2081,7 @@ private fun ProgressCard(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (item.reminderEnabled) NeoBrutalistColors.Pink else p.chip)
+                                .themedSurface(RoundedCornerShape(6.dp), if (item.reminderEnabled) NeoBrutalistColors.Pink else p.chip)
                                 .border(2.dp, p.border, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2131,8 +2146,7 @@ private fun ProgressCard(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.chip),
+                            .themedSurface(RoundedCornerShape(12.dp), p.chip),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -2170,8 +2184,7 @@ private fun ProgressCard(
                                 scaleX = incScale
                                 scaleY = incScale
                             }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                            .themedSurface(RoundedCornerShape(12.dp), if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
                         contentAlignment = Alignment.Center
                       ) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primaryForeground else p.muted, modifier = Modifier.size(18.dp))
@@ -2181,8 +2194,7 @@ private fun ProgressCard(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.success.copy(alpha = 0.12f)),
+                            .themedSurface(RoundedCornerShape(12.dp), p.success.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.successForeground, modifier = Modifier.size(18.dp))
@@ -2316,8 +2328,7 @@ private fun StepperMinusButton(
                     scaleX = decScale
                     scaleY = decScale
                 }
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                .themedSurface(RoundedCornerShape(12.dp), if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
             contentAlignment = Alignment.Center
           ) {
             Icon(
@@ -2536,8 +2547,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(boxShape)
-                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.15f))
+                .themedSurface(boxShape, if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.15f))
                 .then(
                     if (p.isNeoBrutalist) Modifier.border(2.dp, NeoBrutalistColors.Black, boxShape)
                     else Modifier

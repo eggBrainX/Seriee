@@ -1335,12 +1335,9 @@ fun SerieeApp(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-                            .background(p.card)
-                            .then(
-                                if (p.isNeoBrutalist) {
-                                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                                } else Modifier
+                            .themedSurface(
+                                RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp),
+                                p.card
                             )
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -1928,12 +1925,9 @@ private fun LibraryIssueBanner(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-            .background(p.card)
-            .then(
-                if (p.isNeoBrutalist) {
-                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                } else Modifier
+            .themedSurface(
+                RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp),
+                p.card
             )
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
@@ -2028,6 +2022,9 @@ private fun LibraryRecoveryDialog(
 
     discardEntry?.let { entry ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { discardEntry = null },
             title = { Text(stringResource(R.string.library_recovery_discard_entry_title)) },
             text = {
@@ -2058,6 +2055,9 @@ private fun LibraryRecoveryDialog(
     }
     if (confirmDiscard) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { confirmDiscard = false },
             title = { Text(stringResource(R.string.library_recovery_discard_confirm_title)) },
             text = { Text(stringResource(R.string.library_recovery_discard_confirm_desc)) },
@@ -2079,6 +2079,9 @@ private fun LibraryRecoveryDialog(
         return
     }
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.library_recovery_title)) },
         text = {
@@ -2105,8 +2108,7 @@ private fun LibraryRecoveryDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.card)
+                                .themedSurface(RoundedCornerShape(12.dp), p.card)
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -2299,7 +2301,11 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         vm.consumePendingUpdateInstall()
         vm.dismissUpdate()
     }
+    val p = LocalPalette.current
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = { if (!download.running) vm.dismissUpdate() },
         title = { ProvideUiScaleDensity { Text(stringResource(R.string.update_available_title, info.version)) } },
         text = {
@@ -2480,6 +2486,9 @@ private fun SerieeTopBar(
                             Modifier
                                 .background(p.chip)
                                 .border(1.5.dp, p.accentForeground, logoShape)
+                        } else if (p.isMetro) {
+                            // Metro is flat: solid accent tile, no gradient.
+                            Modifier.background(p.accent)
                         } else {
                             Modifier
                                 .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
@@ -2497,6 +2506,7 @@ private fun SerieeTopBar(
                     tint = when {
                         p.isNeoBrutalist -> NeoBrutalistColors.Black
                         p.isCyber -> p.accent
+                        p.isMetro -> p.onAccent
                         else -> p.onPrimaryAccent
                     },
                     modifier = Modifier.size(24.dp)

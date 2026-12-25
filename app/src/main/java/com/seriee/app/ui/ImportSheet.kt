@@ -150,6 +150,8 @@ fun ImportSheet(
             )
         } else {
             AlertDialog(
+                shape = themedMenuShape(p),
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmReplace = false },
                 title = { Text(stringResource(R.string.import_replace_confirm_title)) },
                 text = { Text(replaceMessage) },

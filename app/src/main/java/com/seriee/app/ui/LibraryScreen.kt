@@ -1496,8 +1496,7 @@ fun LibraryScreen(
                     Box(
                         modifier = Modifier
                             .size(20.dp)
-                            .clip(CircleShape)
-                            .background(p.primary),
+                            .themedSurface(CircleShape, p.primary),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1524,6 +1523,8 @@ fun LibraryScreen(
         // here and re-provided inside each dialog slot.
         val scaledDensity = LocalDensity.current
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { ratingEditId = null },
             containerColor = p.surface,
             title = {
@@ -1731,7 +1732,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = pickerOpen,
-                onDismissRequest = { pickerOpen = false }
+                onDismissRequest = { pickerOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 // Popup windows render at window density; re-provide
                 // the activity's scaled density (display size).
@@ -1803,7 +1809,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = toolsMenuOpen,
-                onDismissRequest = { toolsMenuOpen = false }
+                onDismissRequest = { toolsMenuOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                     Text(
@@ -1873,7 +1884,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = shareMenuOpen,
-                onDismissRequest = { shareMenuOpen = false }
+                onDismissRequest = { shareMenuOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                     DropdownMenuItem(
@@ -2232,8 +2248,7 @@ private fun BannerItem(
                         )
                     } else {
                         Modifier
-                            .clip(shape)
-                            .background(p.card)
+                            .themedSurface(shape, p.card)
                             .then(
                                 if (p.isCyber) {
                                     Modifier.border(1.5.dp, p.accentForeground, shape)
@@ -2339,7 +2354,16 @@ private fun QuickStatusMenu(
     // Display size: re-provide the activity's scaled density inside
     // the popup window (see ThemeMenu).
     val scaledDensity = LocalDensity.current
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    val p = LocalPalette.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = 0.dp,
+        shadowElevation = themedMenuShadow(p),
+        border = themedMenuBorder(p)
+    ) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
         if (onSelectTitles != null) {
             DropdownMenuItem(
@@ -2440,8 +2464,7 @@ private fun GridItem(
                         // Leave room for the TopEnd pin button so a full airing
                         // label can never run underneath it.
                         .padding(start = 6.dp, top = 6.dp, end = 44.dp)
-                        .clip(badgeShape)
-                        .background(if (p.isNeoBrutalist && item.status == WatchStatus.ComingSoon) NeoBrutalistColors.Yellow else badgeColor)
+                        .themedSurface(badgeShape, if (p.isNeoBrutalist && item.status == WatchStatus.ComingSoon) NeoBrutalistColors.Yellow else badgeColor)
                         .then(
                             if (p.isNeoBrutalist) {
                                 Modifier.border(if (isAiring) 1.dp else 1.5.dp, NeoBrutalistColors.Black, badgeShape)
@@ -3064,8 +3087,7 @@ private fun CollectionGridCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(shape)
-                .background(p.card)
+                .themedSurface(shape, p.card)
                 .clickable(role = Role.Button) { onToggle() }
                 .semantics { contentDescription = toggleLabel }
         ) {
@@ -3085,8 +3107,7 @@ private fun CollectionGridCard(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(p.primary)
+                    .themedSurface(RoundedCornerShape(50.dp), p.primary)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
@@ -3096,6 +3117,7 @@ private fun CollectionGridCard(
                     color = p.onPrimary
                 )
             }
+            Box(Modifier.matchParentSize().themedBorder(p, shape))
             Icon(
                 if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 contentDescription = null,
@@ -3104,8 +3126,7 @@ private fun CollectionGridCard(
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
                     .size(22.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(p.primary)
+                    .themedSurface(RoundedCornerShape(50.dp), p.primary)
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -3148,8 +3169,7 @@ private fun CollectionListCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
+            .themedSurface(shape, p.card)
             .clickable(role = Role.Button) { onToggle() }
             .semantics { contentDescription = toggleLabel }
             .padding(10.dp)
@@ -3206,15 +3226,13 @@ private fun CollectionProgressBar(fraction: Float) {
         Modifier
             .fillMaxWidth()
             .height(5.dp)
-            .clip(RoundedCornerShape(50.dp))
-            .background(p.surface)
+            .themedSurface(RoundedCornerShape(50.dp), p.surface)
     ) {
         Box(
             Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .height(5.dp)
-                .clip(RoundedCornerShape(50.dp))
-                .background(p.primary)
+                .themedSurface(RoundedCornerShape(50.dp), p.primary)
         )
     }
 }

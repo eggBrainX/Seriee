@@ -121,8 +121,7 @@ private fun BackupActionButton(
         Row(
             modifier = modifier
                 .alpha(if (enabled) 1f else 0.45f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(p.chip)
+                .themedSurface(RoundedCornerShape(12.dp), p.chip)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
@@ -265,6 +264,8 @@ fun BackupRestoreDialog(
 
     if (confirmResetStreak) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { confirmResetStreak = false },
             containerColor = p.surface,
             title = { Text(stringResource(R.string.reset_streak_confirm), color = p.text) },
@@ -363,6 +364,8 @@ fun BackupRestoreDialog(
     // PDF catalog scope picker (issue #454).
     pdfScopeAction?.let { action ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pdfScopeAction = null },
             containerColor = p.surface,
             title = { Text(stringResource(R.string.pdf_scope_title), color = p.text) },
@@ -618,8 +621,7 @@ fun BackupRestoreDialog(
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.chip)
+                        .themedSurface(RoundedCornerShape(12.dp), p.chip)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 }
                 Row(
@@ -787,8 +789,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.primary)
+                                .themedSurface(RoundedCornerShape(12.dp), p.primary)
                                 .alpha(if (backupBusy || !exportPasswordValid) 0.45f else 1f)
                                 .clickable(
                                     enabled = !backupBusy && exportPasswordValid,
@@ -1138,8 +1139,7 @@ fun BackupRestoreDialog(
                                 .then(
                                     if (p.isNeoBrutalist) {
                                         Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (!replaceMode) NeoBrutalistColors.Yellow else p.surface)
+                                            .themedSurface(RoundedCornerShape(6.dp), if (!replaceMode) NeoBrutalistColors.Yellow else p.surface)
                                             .border(2.dp, p.border, RoundedCornerShape(6.dp))
                                     } else {
                                         Modifier
@@ -1182,8 +1182,7 @@ fun BackupRestoreDialog(
                                 .then(
                                     if (p.isNeoBrutalist) {
                                         Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (replaceMode) NeoBrutalistColors.CoralRed else p.surface)
+                                            .themedSurface(RoundedCornerShape(6.dp), if (replaceMode) NeoBrutalistColors.CoralRed else p.surface)
                                             .border(2.dp, p.border, RoundedCornerShape(6.dp))
                                     } else {
                                         Modifier
@@ -1271,8 +1270,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.success)
+                                .themedSurface(RoundedCornerShape(12.dp), p.success)
                                 .clickable(enabled = !backupBusy) {
                                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                                 }
@@ -1308,6 +1306,9 @@ fun BackupRestoreDialog(
     val pendingPreview = vm.pendingReplacePreview
     if (pendingPreview != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { vm.cancelPendingReplacePreview() },
             title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
             text = {
@@ -1352,6 +1353,8 @@ fun BackupRestoreDialog(
     val pendingCheck = vm.pendingEncryptedCheck
     if (pendingCheck != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = {
                 vm.cancelPendingEncryptedCheck()
                 restorePassword = ""
@@ -1424,6 +1427,8 @@ fun BackupRestoreDialog(
     // Set/change the auto-backup password (issue #405).
     if (showAutoPasswordDialog) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { showAutoPasswordDialog = false },
             containerColor = p.surface,
             title = {

@@ -124,6 +124,20 @@ object MetroState {
     var active by mutableStateOf(false)
 }
 
+/**
+ * True while the Neo-Brutalism style is on screen. Read by the shape shims
+ * below so Neo corners cap at the style's 8dp everywhere — a pill or a
+ * 28dp sheet corner built anywhere in the package lands on the same
+ * square-ish radius as the bordered hard-shadow surfaces, instead of
+ * staying round while the rest of the screen goes brutalist.
+ */
+object NeoState {
+    var active by mutableStateOf(false)
+}
+
+/** Neo-Brutalism corner cap: no package shape rounds past this. */
+private val NeoCornerCap = 8.dp
+
 // ------------------------------------------------------------- square shapes
 
 private val MetroSquare = FoundationRoundedCornerShape(0.dp)
@@ -132,7 +146,8 @@ private val MetroSquare = FoundationRoundedCornerShape(0.dp)
  * These shadow androidx.compose.foundation.shape.RoundedCornerShape and
  * CircleShape for everything in this package (files here no longer import the
  * originals). In Metro they return square corners, in Cyber chamfered (cut)
- * corners (see CyberTheme.kt); elsewhere they are exactly the Compose shapes.
+ * corners (see CyberTheme.kt), in Neo-Brutalism corners capped at 8dp;
+ * elsewhere they are exactly the Compose shapes.
  * The return type is the common supertype, CornerBasedShape. Because
  * MetroState and CyberState are snapshot state, reading them while composing
  * subscribes the caller, so no call site needs to know about either style.
@@ -141,24 +156,29 @@ private val MetroSquare = FoundationRoundedCornerShape(0.dp)
 fun RoundedCornerShape(size: Dp): CornerBasedShape = when {
     MetroState.active -> MetroSquare
     CyberState.active -> cyberChamfer(size)
+    NeoState.active -> FoundationRoundedCornerShape(minOf(size, NeoCornerCap))
     else -> FoundationRoundedCornerShape(size)
 }
 
 fun RoundedCornerShape(size: Float): CornerBasedShape = when {
     MetroState.active -> MetroSquare
     CyberState.active -> cyberChamferPx(size)
+    // Float sizes are px at the call site; the cap is applied in dp by the
+    // Dp overload, and px callers pass small radii already.
     else -> FoundationRoundedCornerShape(size)
 }
 
 fun RoundedCornerShape(percent: Int): CornerBasedShape = when {
     MetroState.active -> MetroSquare
     CyberState.active -> cyberChamferPercent(percent)
+    NeoState.active -> FoundationRoundedCornerShape(NeoCornerCap)
     else -> FoundationRoundedCornerShape(percent)
 }
 
 fun RoundedCornerShape(size: CornerSize): CornerBasedShape = when {
     MetroState.active -> MetroSquare
     CyberState.active -> cyberChamferCorner(size)
+    NeoState.active -> FoundationRoundedCornerShape(NeoCornerCap)
     else -> FoundationRoundedCornerShape(size)
 }
 
@@ -170,6 +190,10 @@ fun RoundedCornerShape(
 ): CornerBasedShape = when {
     MetroState.active -> MetroSquare
     CyberState.active -> cyberChamferCorners(topStart, topEnd, bottomEnd, bottomStart)
+    NeoState.active -> FoundationRoundedCornerShape(
+        minOf(topStart, NeoCornerCap), minOf(topEnd, NeoCornerCap),
+        minOf(bottomEnd, NeoCornerCap), minOf(bottomStart, NeoCornerCap)
+    )
     else -> FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
 }
 
@@ -180,6 +204,7 @@ fun RoundedCornerShape(
     bottomStartPercent: Int = 0
 ): CornerBasedShape = when {
     MetroState.active -> MetroSquare
+    NeoState.active -> FoundationRoundedCornerShape(NeoCornerCap)
     CyberState.active -> cyberChamferCornersPercent(
         topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
     )
@@ -196,6 +221,8 @@ val CircleShape: Shape
     get() = when {
         MetroState.active -> RectangleShape
         CyberState.active -> CyberOctagon
+        // Neo icon buttons, chips and dots are square-ish tiles, not discs.
+        NeoState.active -> FoundationRoundedCornerShape(NeoCornerCap)
         else -> FoundationCircleShape
     }
 

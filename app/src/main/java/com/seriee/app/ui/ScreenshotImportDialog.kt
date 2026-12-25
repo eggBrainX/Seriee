@@ -295,6 +295,8 @@ fun ScreenshotImportDialog(
     }
 
     AlertDialog(
+        shape = themedMenuShape(p),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = { if (phase != ScreenshotPhase.Matching) onDismiss() },
         containerColor = p.surface,
         title = {

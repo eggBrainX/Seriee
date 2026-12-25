@@ -12,6 +12,7 @@ import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -442,8 +443,11 @@ fun Modifier.liquidGlass(
 ): Modifier = composed {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
+        // Translucent tints (info/accentSoft/reminder washes) composite
+        // over the card instead of being forced to a saturated solid —
+        // the border + hard shadow carry the Neo look, not the fill.
         val bgColor = (tint ?: p.card).let {
-            if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
+            if (it.alpha < 0.99f) it.compositeOver(p.card) else it
         }
         return@composed this.neoBrutalist(
             backgroundColor = bgColor,
@@ -551,6 +555,55 @@ fun Modifier.liquidGlass(
             }
         )
 }
+
+/**
+ * The shared themed surface token for cards, chips, icon buttons, rows and
+ * tiles: Neo-Brutalism thick border + hard shadow, Cyber chamfered neon
+ * panel, Metro flat square, Glass/Liquid/Frost translucent specular,
+ * Classic/AMOLED/Material You/Custom palette card with themed border.
+ * Plain `.background(p.chip, shape)` bypasses all of that — route surfaces
+ * through here (or [liquidGlass], which this wraps) instead.
+ */
+fun Modifier.themedSurface(
+    shape: Shape,
+    fill: Color? = null,
+    elevated: Boolean = false,
+    withBorder: Boolean = true
+): Modifier = liquidGlass(shape = shape, tint = fill, elevated = elevated, withBorder = withBorder)
+
+/**
+ * Hero/banner surface: a primary-to-accent gradient only where the style
+ * allows gradients (Classic, Glass/Liquid/Frost, AMOLED, Material You,
+ * Custom). Neo-Brutalism, Metro and Cyber are flat styles — they get a
+ * solid primary slab with their own border/shadow/chamfer instead of a
+ * rounded gradient card floating in a flat screen.
+ */
+fun Modifier.themedHeroSurface(shape: Shape): Modifier = composed {
+    val p = LocalPalette.current
+    if (p.isNeoBrutalist || p.isMetro || p.isCyber) {
+        liquidGlass(shape = shape, tint = p.primaryGradientFill)
+    } else {
+        this.clip(shape)
+            .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
+            .themedBorder(p, shape)
+    }
+}
+
+/** Dropdown menu shape per theme family (Neo 8dp, Metro square via shim, Cyber chamfer via shim). */
+fun themedMenuShape(p: SeriePalette): Shape =
+    if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp)
+
+/** Menu edge: Neo thick border, Cyber neon edge, Glass specular-ish, else none. */
+fun themedMenuBorder(p: SeriePalette): BorderStroke? = when {
+    p.isNeoBrutalist -> BorderStroke(2.5.dp, p.border)
+    p.isCyber -> BorderStroke(1.5.dp, p.accentForeground)
+    p.isGlass -> BorderStroke(0.75.dp, Color.White.copy(alpha = if (p.isLight) 0.65f else 0.30f))
+    else -> null
+}
+
+/** Flat styles cast no soft shadow. */
+fun themedMenuShadow(p: SeriePalette) =
+    if (p.isNeoBrutalist || p.isMetro) 0.dp else 8.dp
 
 /** Translucent floating chrome (nav bar, top bar) or Neo-Brutalist solid chrome. */
 fun Modifier.glassChrome(
@@ -1261,8 +1314,7 @@ fun RadioCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(tintColor)
+            .themedSurface(cardShape, tintColor)
             .border(
                 width = if (selected) 1.dp else if (p.isGlass) 0.75.dp else 1.dp,
                 color = if (selected) p.primaryForeground else p.border,
@@ -1387,9 +1439,7 @@ fun SegmentedTabs(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(SerieeShape.pill)
-            .background(containerTint)
-            .themedBorder(p, SerieeShape.pill, width = if (p.isGlass) 0.75.dp else 1.dp)
+            .themedSurface(SerieeShape.pill, containerTint)
             .padding(4.dp)
     ) {
         Box(
@@ -1404,7 +1454,15 @@ fun SegmentedTabs(
                     val faceTop = (size.height - faceHeight) / 2f
                     val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
+                        // Flat styles get a solid indicator; gradients are
+                        // for Classic/Glass-family palettes only.
+                        brush = if (p.isMetro || p.isCyber) {
+                            SolidColor(p.primaryGradientFill)
+                        } else {
+                            Brush.horizontalGradient(
+                                listOf(p.primaryGradientFill, p.accentGradientFill)
+                            )
+                        },
                         topLeft = Offset(left, faceTop),
                         size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
@@ -1567,9 +1625,7 @@ fun SegmentedIconTabs(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(SerieeShape.pill)
-            .background(containerTint)
-            .themedBorder(p, SerieeShape.pill, width = if (p.isGlass) 0.75.dp else 1.dp)
+            .themedSurface(SerieeShape.pill, containerTint)
             .padding(4.dp)
     ) {
         Box(
@@ -1583,7 +1639,15 @@ fun SegmentedIconTabs(
                     val faceTop = (size.height - faceHeight) / 2f
                     val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
+                        // Flat styles get a solid indicator; gradients are
+                        // for Classic/Glass-family palettes only.
+                        brush = if (p.isMetro || p.isCyber) {
+                            SolidColor(p.primaryGradientFill)
+                        } else {
+                            Brush.horizontalGradient(
+                                listOf(p.primaryGradientFill, p.accentGradientFill)
+                            )
+                        },
                         topLeft = Offset(left, faceTop),
                         size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
@@ -1704,7 +1768,10 @@ fun PrimaryButton(
                 lens = true
             )
             .then(
-                if (enabled && gradient) {
+                // Gradient overlay only where the style allows gradients;
+                // painting it over liquidGlass hid the Cyber neon edge and
+                // made Metro (flat) gradient. Neo returned earlier.
+                if (enabled && gradient && !p.isMetro && !p.isCyber) {
                     Modifier.background(
                         Brush.horizontalGradient(
                             listOf(
@@ -1731,7 +1798,7 @@ fun PrimaryButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
-            color = if (enabled) (if (gradient) p.onPrimaryAccent else p.onPrimary) else p.muted,
+            color = if (enabled) (if (gradient && !p.isMetro && !p.isCyber) p.onPrimaryAccent else p.onPrimary) else p.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1966,8 +2033,7 @@ fun EmptyState(
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clip(SerieeShape.pill)
-                    .border(1.dp, p.border, SerieeShape.pill)
+                    .themedSurface(SerieeShape.pill, p.chip)
                     .clickable(role = Role.Button, onClick = onSecondaryCta)
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
@@ -2002,8 +2068,11 @@ fun SheetDragHandle() {
                 when {
                     p.isCyber -> p.accent
                     p.isNeoBrutalist -> p.border
+                    // Metro's border token is transparent: the handle
+                    // vanished. Accent tile colour reads on the sheet.
+                    p.isMetro -> p.accent
                     p.isGlass -> Color.White.copy(alpha = if (p.isLight) 0.7f else 0.35f)
-                    else -> p.border
+                    else -> p.muted
                 }
             )
     )

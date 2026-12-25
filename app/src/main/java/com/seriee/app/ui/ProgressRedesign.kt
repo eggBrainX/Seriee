@@ -628,10 +628,7 @@ fun ProgressHeroCard(
     val shape = themeCardShape()
     val next = remember(item, now / 60_000L) { nextEpisodePosition(item, now) }
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 190.dp).clip(shape)
-            .background(
-                Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill))
-            )
+        Modifier.fillMaxWidth().heightIn(min = 190.dp).themedHeroSurface(shape)
             .semantics(mergeDescendants = false) { contentDescription = item.title }
             .clickable(role = Role.Button, onClick = onOpen)
     ) {
@@ -640,17 +637,21 @@ fun ProgressHeroCard(
             Modifier.align(Alignment.CenterEnd).width(130.dp).fillMaxHeight(),
             shape
         )
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.horizontalGradient(
-                    listOf(
-                        p.primaryGradientFill,
-                        p.primaryGradientFill.copy(alpha = 0.72f),
-                        Color.Transparent
+        // Flat styles (Neo/Metro/Cyber) keep the solid slab from
+        // themedHeroSurface; only gradient styles get the fade overlay.
+        if (!p.isNeoBrutalist && !p.isMetro && !p.isCyber) {
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            p.primaryGradientFill,
+                            p.primaryGradientFill.copy(alpha = 0.72f),
+                            Color.Transparent
+                        )
                     )
                 )
             )
-        )
+        }
         Column(Modifier.padding(18.dp).fillMaxWidth(0.78f)) {
             Text(
                 stringResource(R.string.progress_continue_watching), fontSize = 11.sp,

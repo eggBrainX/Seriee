@@ -1296,7 +1296,7 @@ private fun MigrationCodeBlock(code: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(p.card, RoundedCornerShape(16.dp))
+            .themedSurface(RoundedCornerShape(16.dp), p.card)
             .padding(16.dp)
             .semantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally,

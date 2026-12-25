@@ -92,8 +92,7 @@ internal fun Modifier.loadingSurface(p: SeriePalette, shape: Shape): Modifier = 
     p.isMetro -> this.clip(shape).background(p.accent)
     p.isCyber || p.isNeoBrutalist || p.isGlass -> this.liquidGlass(shape = shape)
     else -> this
-        .clip(shape)
-        .background(p.card)
+        .themedSurface(shape, p.card)
         .border(1.dp, p.border, shape)
 }
 
@@ -245,8 +244,7 @@ internal fun ShareCardSkeleton(
                 Modifier
                     .fillMaxWidth(fraction)
                     .height(12.dp)
-                    .clip(themedLoadingShape(p, 6.dp))
-                    .background(p.muted.copy(alpha = 0.35f))
+                    .themedSurface(themedLoadingShape(p, 6.dp), p.muted.copy(alpha = 0.35f))
                     .clearAndSetSemantics {}
             )
         }

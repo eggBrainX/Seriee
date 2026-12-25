@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
@@ -180,6 +181,9 @@ fun DiscoverScreen(
     var pendingRemoval by remember { mutableStateOf<MetadataResult?>(null) }
     pendingRemoval?.let { item ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingRemoval = null },
             title = { Text(stringResource(R.string.discover_remove_confirm_title)) },
             text = { Text(stringResource(R.string.discover_remove_confirm_message, item.title)) },
@@ -206,6 +210,9 @@ fun DiscoverScreen(
     var pendingAddition by remember { mutableStateOf<MetadataResult?>(null) }
     pendingAddition?.let { item ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingAddition = null },
             title = { Text(stringResource(R.string.discover_add_confirm_title)) },
             text = { Text(stringResource(R.string.discover_add_confirm_message, item.title)) },
@@ -639,8 +646,7 @@ private fun SeasonalChartSection(
             ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(p.chip)
+                    .themedSurface(RoundedCornerShape(50), p.chip)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -689,7 +695,12 @@ private fun SeasonalChartSection(
                     DropdownMenu(
                         expanded = yearExpanded,
                         onDismissRequest = { yearExpanded = false },
-                        scrollState = yearScrollState
+                        scrollState = yearScrollState,
+                        shape = themedMenuShape(p),
+                        containerColor = p.popupContainerColor(),
+                        tonalElevation = 0.dp,
+                        shadowElevation = themedMenuShadow(p),
+                        border = themedMenuBorder(p)
                     ) {
                         chartYears(current.year).forEach { year ->
                             val isCurrentYear = year == selection.year
@@ -762,8 +773,27 @@ private fun SeasonalChartSection(
             }
         }
         if (filterSheet) {
-            ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
+            ModalBottomSheet(
+                onDismissRequest = { filterSheet = false },
+                shape = RoundedCornerShape(
+                    topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
+                    topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
+                ),
+                containerColor = if (p.isGlass) {
+                    p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f)
+                } else {
+                    p.surface
+                },
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) {
+                    0.dp
+                } else {
+                    androidx.compose.material3.BottomSheetDefaults.Elevation
+                },
+                scrimColor = Color.Black.copy(alpha = 0.55f),
+                dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
+            ) {
                 ProvideUiScaleDensity {
+                LiquidSheetHost {
                 Column(
                     Modifier
                         // Scrollable + screen-capped (#516): many genre
@@ -845,6 +875,7 @@ private fun SeasonalChartSection(
                         Text(stringResource(R.string.chart_filter_reset), color = p.text)
                     }
                 }
+                }
 }
             }
         }
@@ -860,8 +891,7 @@ private fun SeasonalChartSection(
                 activeFilters.forEach { filter ->
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(p.chip)
+                            .themedSurface(RoundedCornerShape(50), p.chip)
                             .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1154,8 +1184,7 @@ private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compos
     return this.then(
         when (loadingPlaceholderStyle(p)) {
             LoadingPlaceholderStyle.MetroAccent -> Modifier
-                .clip(shape)
-                .background(if (accent) p.primary else p.chip)
+                .themedSurface(shape, if (accent) p.primary else p.chip)
             LoadingPlaceholderStyle.CyberPanel,
             LoadingPlaceholderStyle.NeoBorder,
             LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
@@ -1167,9 +1196,7 @@ private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compos
                 chromaticAberration = false
             )
             LoadingPlaceholderStyle.Matte -> Modifier
-                .clip(shape)
-                .background(p.chip)
-                .border(1.dp, p.border, shape)
+                .themedSurface(shape, p.chip)
         }
     )
 }
@@ -1315,8 +1342,7 @@ internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
     }
     val bannerSurface = when (loadingPlaceholderStyle(p)) {
         LoadingPlaceholderStyle.MetroAccent -> Modifier
-            .clip(bannerShape)
-            .background(p.primary)
+            .themedSurface(bannerShape, p.primary)
         LoadingPlaceholderStyle.CyberPanel,
         LoadingPlaceholderStyle.NeoBorder,
         LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
@@ -1328,9 +1354,7 @@ internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
             chromaticAberration = false
         )
         LoadingPlaceholderStyle.Matte -> Modifier
-            .clip(bannerShape)
-            .background(p.card)
-            .border(1.dp, p.border, bannerShape)
+            .themedSurface(bannerShape, p.card)
     }
     val onBanner = if (p.isMetro) p.onPrimary else p.muted
     Column(

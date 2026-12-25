@@ -18,6 +18,7 @@ import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.MetroState
 import com.seriee.app.ui.NeoBrutalistColors
+import com.seriee.app.ui.NeoState
 import com.seriee.app.ui.NeoTone
 import okhttp3.OkHttpClient
 import kotlin.system.exitProcess
@@ -39,6 +40,7 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // Cyber likewise: neon accent and chamfer switch before the first frame.
             CyberColors.setAccent(CyberAccent.fromName(repo.loadCyberAccent()))
             CyberState.active = repo.loadThemeStyle() == AppThemeStyle.Cyber
+            NeoState.active = repo.loadThemeStyle() == AppThemeStyle.NeoBrutalism
             // Poster hosts the user approved by entering a URL in the
             // form, so the Coil host allowlist honours them from the
             // first poster load.

@@ -1577,6 +1577,7 @@ fun SerieeTheme(
     SideEffect {
         MetroState.active = effective.palette.isMetro
         CyberState.active = effective.palette.isCyber
+        NeoState.active = effective.palette.isNeoBrutalist
     }
 
     // Keyed on the un-animated target so the glow colour is not rebuilt every frame of a cross-fade.

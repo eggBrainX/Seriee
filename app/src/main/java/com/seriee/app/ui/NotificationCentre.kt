@@ -110,6 +110,8 @@ fun NotificationCentreDialog(
     val (airing, quiet) = remember(items, context) { notificationCentreEntries(context, items) }
 
     AlertDialog(
+        shape = themedMenuShape(p),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
         containerColor = p.surface,
         title = {

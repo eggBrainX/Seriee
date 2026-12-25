@@ -339,8 +339,7 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .size(width = width, height = 8.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) p.accent else p.muted.copy(alpha = 0.35f))
+                    .themedSurface(CircleShape, if (selected) p.accent else p.muted.copy(alpha = 0.35f))
             )
         }
     }

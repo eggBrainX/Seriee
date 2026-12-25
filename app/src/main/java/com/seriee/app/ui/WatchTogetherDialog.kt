@@ -273,7 +273,7 @@ fun WatchTogetherDialog(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .background(p.card, RoundedCornerShape(14.dp))
+                                .themedSurface(RoundedCornerShape(14.dp), p.card)
                                 .padding(12.dp)
                         ) {
                             Text(

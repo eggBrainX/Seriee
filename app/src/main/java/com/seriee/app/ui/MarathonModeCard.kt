@@ -281,6 +281,9 @@ private fun MarathonSetupDialog(
     val isCurrentPlan = plan != null && effectivePickedId == plan.itemId && currentItem != null
 
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.marathon_title)) },
         text = {
