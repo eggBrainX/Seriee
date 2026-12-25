@@ -684,6 +684,7 @@ private fun StudioConfirmDialog(
             confirmRes = R.string.studio_remove_image
         }
     }
+    val p = LocalPalette.current
     AlertDialog(
         shape = themedMenuShape(p),
         containerColor = p.popupContainerColor(),

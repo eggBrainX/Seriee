@@ -2078,6 +2078,7 @@ private fun LibraryRecoveryDialog(
         )
         return
     }
+    val p = LocalPalette.current
     AlertDialog(
         shape = themedMenuShape(p),
         containerColor = p.popupContainerColor(),
