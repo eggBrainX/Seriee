@@ -264,6 +264,8 @@ fun BackupRestoreDialog(
 
     if (confirmResetStreak) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { confirmResetStreak = false },
             containerColor = p.surface,
             title = { Text(stringResource(R.string.reset_streak_confirm), color = p.text) },
@@ -362,6 +364,8 @@ fun BackupRestoreDialog(
     // PDF catalog scope picker (issue #454).
     pdfScopeAction?.let { action ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pdfScopeAction = null },
             containerColor = p.surface,
             title = { Text(stringResource(R.string.pdf_scope_title), color = p.text) },
@@ -1302,6 +1306,9 @@ fun BackupRestoreDialog(
     val pendingPreview = vm.pendingReplacePreview
     if (pendingPreview != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { vm.cancelPendingReplacePreview() },
             title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
             text = {
@@ -1346,6 +1353,8 @@ fun BackupRestoreDialog(
     val pendingCheck = vm.pendingEncryptedCheck
     if (pendingCheck != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = {
                 vm.cancelPendingEncryptedCheck()
                 restorePassword = ""
@@ -1418,6 +1427,8 @@ fun BackupRestoreDialog(
     // Set/change the auto-backup password (issue #405).
     if (showAutoPasswordDialog) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { showAutoPasswordDialog = false },
             containerColor = p.surface,
             title = {

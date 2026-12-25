@@ -685,6 +685,9 @@ private fun StudioConfirmDialog(
         }
     }
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onCancel,
         title = { Text(stringResource(titleRes)) },
         text = { Text(body) },

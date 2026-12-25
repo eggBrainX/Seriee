@@ -180,6 +180,9 @@ fun DiscoverScreen(
     var pendingRemoval by remember { mutableStateOf<MetadataResult?>(null) }
     pendingRemoval?.let { item ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingRemoval = null },
             title = { Text(stringResource(R.string.discover_remove_confirm_title)) },
             text = { Text(stringResource(R.string.discover_remove_confirm_message, item.title)) },
@@ -206,6 +209,9 @@ fun DiscoverScreen(
     var pendingAddition by remember { mutableStateOf<MetadataResult?>(null) }
     pendingAddition?.let { item ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingAddition = null },
             title = { Text(stringResource(R.string.discover_add_confirm_title)) },
             text = { Text(stringResource(R.string.discover_add_confirm_message, item.title)) },
@@ -688,7 +694,12 @@ private fun SeasonalChartSection(
                     DropdownMenu(
                         expanded = yearExpanded,
                         onDismissRequest = { yearExpanded = false },
-                        scrollState = yearScrollState
+                        scrollState = yearScrollState,
+                        shape = themedMenuShape(p),
+                        containerColor = p.popupContainerColor(),
+                        tonalElevation = 0.dp,
+                        shadowElevation = themedMenuShadow(p),
+                        border = themedMenuBorder(p)
                     ) {
                         chartYears(current.year).forEach { year ->
                             val isCurrentYear = year == selection.year
@@ -761,8 +772,27 @@ private fun SeasonalChartSection(
             }
         }
         if (filterSheet) {
-            ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
+            ModalBottomSheet(
+                onDismissRequest = { filterSheet = false },
+                shape = RoundedCornerShape(
+                    topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
+                    topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
+                ),
+                containerColor = if (p.isGlass) {
+                    p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f)
+                } else {
+                    p.surface
+                },
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) {
+                    0.dp
+                } else {
+                    androidx.compose.material3.BottomSheetDefaults.Elevation
+                },
+                scrimColor = Color.Black.copy(alpha = 0.55f),
+                dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
+            ) {
                 ProvideUiScaleDensity {
+                LiquidSheetHost {
                 Column(
                     Modifier
                         // Scrollable + screen-capped (#516): many genre
@@ -843,6 +873,7 @@ private fun SeasonalChartSection(
                     OutlinedButton(onClick = { resetFilters() }) {
                         Text(stringResource(R.string.chart_filter_reset), color = p.text)
                     }
+                }
                 }
 }
             }

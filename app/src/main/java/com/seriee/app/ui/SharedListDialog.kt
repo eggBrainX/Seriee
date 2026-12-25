@@ -319,10 +319,21 @@ fun SharedListDialog(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
         ),
-        containerColor = p.elevated,
-        dragHandle = { ProvideUiScaleDensity { BottomSheetDefaults.DragHandle(color = p.muted) } }
+        containerColor = if (p.isGlass) {
+            p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f)
+        } else {
+            p.surface
+        },
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) {
+            0.dp
+        } else {
+            BottomSheetDefaults.Elevation
+        },
+        scrimColor = Color.Black.copy(alpha = 0.55f),
+        dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
     ) {
         ProvideUiScaleDensity {
+        LiquidSheetHost {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -900,6 +911,7 @@ fun SharedListDialog(
                     }
                 }
             }
+        }
         }
         }
     }

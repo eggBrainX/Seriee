@@ -100,6 +100,8 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
     val chooserTitle = stringResource(R.string.list_export_title)
 
     AlertDialog(
+        shape = themedMenuShape(p),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = p.surface,
         title = { Text(chooserTitle, color = p.text, fontWeight = FontWeight.Bold) },

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -587,6 +588,22 @@ fun Modifier.themedHeroSurface(shape: Shape): Modifier = composed {
             .themedBorder(p, shape)
     }
 }
+
+/** Dropdown menu shape per theme family (Neo 8dp, Metro square via shim, Cyber chamfer via shim). */
+fun themedMenuShape(p: SeriePalette): Shape =
+    if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp)
+
+/** Menu edge: Neo thick border, Cyber neon edge, Glass specular-ish, else none. */
+fun themedMenuBorder(p: SeriePalette): BorderStroke? = when {
+    p.isNeoBrutalist -> BorderStroke(2.5.dp, p.border)
+    p.isCyber -> BorderStroke(1.5.dp, p.accentForeground)
+    p.isGlass -> BorderStroke(0.75.dp, Color.White.copy(alpha = if (p.isLight) 0.65f else 0.30f))
+    else -> null
+}
+
+/** Flat styles cast no soft shadow. */
+fun themedMenuShadow(p: SeriePalette) =
+    if (p.isNeoBrutalist || p.isMetro) 0.dp else 8.dp
 
 /** Translucent floating chrome (nav bar, top bar) or Neo-Brutalist solid chrome. */
 fun Modifier.glassChrome(
@@ -2016,8 +2033,7 @@ fun EmptyState(
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clip(SerieeShape.pill)
-                    .border(1.dp, p.border, SerieeShape.pill)
+                    .themedSurface(SerieeShape.pill, p.chip)
                     .clickable(role = Role.Button, onClick = onSecondaryCta)
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
@@ -2052,8 +2068,11 @@ fun SheetDragHandle() {
                 when {
                     p.isCyber -> p.accent
                     p.isNeoBrutalist -> p.border
+                    // Metro's border token is transparent: the handle
+                    // vanished. Accent tile colour reads on the sheet.
+                    p.isMetro -> p.accent
                     p.isGlass -> Color.White.copy(alpha = if (p.isLight) 0.7f else 0.35f)
-                    else -> p.border
+                    else -> p.muted
                 }
             )
     )

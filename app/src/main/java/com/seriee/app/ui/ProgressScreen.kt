@@ -67,6 +67,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -906,9 +907,11 @@ fun ProgressScreen(
                             DropdownMenu(
                                 expanded = filterMenuOpen,
                                 onDismissRequest = { filterMenuOpen = false },
-                                shape = RoundedCornerShape(20.dp),
-                                containerColor = p.surface,
-                                tonalElevation = 0.dp, shadowElevation = 8.dp
+                                shape = themedMenuShape(p),
+                                containerColor = p.popupContainerColor(),
+                                tonalElevation = 0.dp,
+                                shadowElevation = themedMenuShadow(p),
+                                border = themedMenuBorder(p)
                             ) {
                                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                                     progressFilterChoices().forEach { choice ->
@@ -1451,8 +1454,8 @@ fun ProgressScreen(
                         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
                         containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
                         tonalElevation = 0.dp,
-                        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
-                        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
+                        shadowElevation = themedMenuShadow(p),
+                        border = themedMenuBorder(p)
                     ) {
                         CompositionLocalProvider(LocalDensity provides scaledDensity) {
                         val pillQuickLabels = mapOf(
@@ -1569,7 +1572,19 @@ fun ProgressScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = bottomInset + 16.dp)
-        )
+        ) { data ->
+            // Same themed snackbar as the shell undo host.
+            Box(Modifier.themedLoadingSurface(p)) {
+                Snackbar(
+                    snackbarData = data,
+                    shape = themedLoadingShape(p),
+                    containerColor = Color.Transparent,
+                    contentColor = themedLoadingForeground(p),
+                    actionColor = themedLoadingAccent(p),
+                    actionContentColor = themedLoadingAccent(p)
+                )
+            }
+        }
     }
 }
 

@@ -381,10 +381,8 @@ private fun LiquidAddOrb(
         val metroInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = modifier
-                .shadow(12.dp, RectangleShape)
                 .metroTilt(metroInteraction)
                 .background(p.accent)
-                .border(3.dp, p.bg, RectangleShape)
                 .semantics(mergeDescendants = true) { contentDescription = addLabel }
                 .clickable(
                     interactionSource = metroInteraction,
@@ -410,12 +408,7 @@ private fun LiquidAddOrb(
         val cyberShape = RoundedCornerShape(18.dp)
         Box(
             modifier = modifier
-                .shadow(12.dp, cyberShape)
-                .clip(cyberShape)
-                .background(p.primary)
-                // Cyber's accent equals its primary, so an accent outline
-                // would be invisible; the border token stays contrasting.
-                .border(1.5.dp, p.border, cyberShape)
+                .themedSurface(cyberShape, p.primary)
                 .semantics(mergeDescendants = true) { contentDescription = addLabel }
                 .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center

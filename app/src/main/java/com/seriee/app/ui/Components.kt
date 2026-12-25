@@ -725,8 +725,8 @@ fun <T> DropdownField(
                 shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
                 containerColor = p.popupContainerColor(),
                 tonalElevation = 0.dp,
-                shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
-                border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 options.forEach { option ->

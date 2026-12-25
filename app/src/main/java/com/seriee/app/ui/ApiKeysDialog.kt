@@ -145,6 +145,7 @@ fun ApiKeysDialog(
             )
         } else {
             AlertDialog(
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmDiscard = false },
                 title = { Text(stringResource(R.string.api_key_discard_title)) },
                 text = { Text(stringResource(R.string.api_key_discard_message)) },
@@ -462,6 +463,8 @@ private fun ApiKeySection(
             )
         } else {
             AlertDialog(
+                shape = themedMenuShape(p),
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmDelete = false },
                 title = { Text(stringResource(R.string.api_key_delete_title, title)) },
                 text = { Text(stringResource(R.string.api_key_delete_message, title)) },

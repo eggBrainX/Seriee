@@ -1094,6 +1094,9 @@ fun MediaFormDialog(
             // removed navigation input (crash 2026-12-18).
             if (showDiscardConfirm) {
                 AlertDialog(
+                    shape = themedMenuShape(p),
+                    containerColor = p.popupContainerColor(),
+                    tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                     onDismissRequest = { showDiscardConfirm = false },
                     title = { Text(stringResource(R.string.discard_changes_title)) },
                     text = { Text(stringResource(R.string.discard_changes_message)) },
@@ -1112,6 +1115,9 @@ fun MediaFormDialog(
             }
             if (pendingTypeChange != null) {
                 AlertDialog(
+                    shape = themedMenuShape(p),
+                    containerColor = p.popupContainerColor(),
+                    tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                     onDismissRequest = { pendingTypeChange = null },
                     title = { Text(stringResource(R.string.type_change_confirm_title)) },
                     text = { Text(stringResource(R.string.type_change_confirm_message)) },
@@ -1130,6 +1136,9 @@ fun MediaFormDialog(
             }
             if (showDuplicateConfirm) {
                 AlertDialog(
+                    shape = themedMenuShape(p),
+                    containerColor = p.popupContainerColor(),
+                    tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                     onDismissRequest = { showDuplicateConfirm = false },
                     title = { Text(stringResource(R.string.duplicate_confirm_title)) },
                     text = { Text(stringResource(R.string.duplicate_confirm_message)) },
@@ -1148,6 +1157,9 @@ fun MediaFormDialog(
             }
             pendingFetch?.let { r ->
                 AlertDialog(
+                    shape = themedMenuShape(p),
+                    containerColor = p.popupContainerColor(),
+                    tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                     onDismissRequest = { pendingFetch = null },
                     title = { Text(stringResource(R.string.fetch_apply_confirm_title)) },
                     text = {
@@ -2334,6 +2346,9 @@ private fun MediaFormSeasonsSection(
     var pendingRemoveSeason by remember { mutableStateOf<Int?>(null) }
     pendingRemoveSeason?.let { num ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            containerColor = p.popupContainerColor(),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingRemoveSeason = null },
             title = { Text(stringResource(R.string.remove_season_confirm_title, num)) },
             text = { Text(stringResource(R.string.remove_season_confirm_message)) },

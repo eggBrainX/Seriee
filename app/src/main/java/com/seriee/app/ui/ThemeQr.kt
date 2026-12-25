@@ -398,6 +398,9 @@ internal fun ThemeShareQrDialog(code: String, onDismiss: () -> Unit) {
     val shareTitle = stringResource(R.string.theme_qr_share_title)
     val shareText = stringResource(R.string.theme_qr_share_text, code)
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.theme_qr_share_title)) },
         text = {
@@ -512,6 +515,9 @@ internal fun ThemeImportPreviewDialog(
 ) {
     val p = LocalPalette.current
     AlertDialog(
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.theme_import_preview_title)) },
         text = {

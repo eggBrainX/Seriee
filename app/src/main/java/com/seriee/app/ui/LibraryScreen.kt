@@ -1523,6 +1523,8 @@ fun LibraryScreen(
         // here and re-provided inside each dialog slot.
         val scaledDensity = LocalDensity.current
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { ratingEditId = null },
             containerColor = p.surface,
             title = {
@@ -1730,7 +1732,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = pickerOpen,
-                onDismissRequest = { pickerOpen = false }
+                onDismissRequest = { pickerOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 // Popup windows render at window density; re-provide
                 // the activity's scaled density (display size).
@@ -1802,7 +1809,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = toolsMenuOpen,
-                onDismissRequest = { toolsMenuOpen = false }
+                onDismissRequest = { toolsMenuOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                     Text(
@@ -1872,7 +1884,12 @@ private fun LibraryToolbarRow(
             )
             DropdownMenu(
                 expanded = shareMenuOpen,
-                onDismissRequest = { shareMenuOpen = false }
+                onDismissRequest = { shareMenuOpen = false },
+                shape = themedMenuShape(p),
+                containerColor = p.popupContainerColor(),
+                tonalElevation = 0.dp,
+                shadowElevation = themedMenuShadow(p),
+                border = themedMenuBorder(p)
             ) {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                     DropdownMenuItem(
@@ -2337,7 +2354,16 @@ private fun QuickStatusMenu(
     // Display size: re-provide the activity's scaled density inside
     // the popup window (see ThemeMenu).
     val scaledDensity = LocalDensity.current
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    val p = LocalPalette.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = themedMenuShape(p),
+        containerColor = p.popupContainerColor(),
+        tonalElevation = 0.dp,
+        shadowElevation = themedMenuShadow(p),
+        border = themedMenuBorder(p)
+    ) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
         if (onSelectTitles != null) {
             DropdownMenuItem(

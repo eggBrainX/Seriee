@@ -30,8 +30,18 @@ class QuickActionsWidgetProvider : SerieeWidgetBase() {
             fill = palette.card.toArgb(),
             border = palette.border.toArgb(),
             borderPx = if (palette.isNeoBrutalist) 2f * renderDensity(context) else 1f * renderDensity(context),
-            radiusPx = dpPx(context, 22f).toFloat(),
-            shadow = if (palette.isNeoBrutalist) android.graphics.Color.BLACK else null,
+            // Theme silhouette: Metro square, Cyber chamfered via the
+            // small radius, Neo 8dp tile, else the round shortcut.
+            radiusPx = dpPx(
+                context,
+                when {
+                    palette.isMetro -> 0f
+                    palette.isNeoBrutalist -> 8f
+                    palette.isCyber -> 6f
+                    else -> 22f
+                }
+            ).toFloat(),
+            shadow = if (palette.isNeoBrutalist) palette.border.toArgb() else null,
             shadowOffsetPx = if (palette.isNeoBrutalist) 2f * renderDensity(context) else 0f,
         )
         val actions = listOf(

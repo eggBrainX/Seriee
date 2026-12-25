@@ -504,7 +504,12 @@ fun DetailDialog(
                                     }
                                     DropdownMenu(
                                         expanded = statusMenuOpen,
-                                        onDismissRequest = { statusMenuOpen = false }
+                                        onDismissRequest = { statusMenuOpen = false },
+                                        shape = themedMenuShape(p),
+                                        containerColor = p.popupContainerColor(),
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = themedMenuShadow(p),
+                                        border = themedMenuBorder(p)
                                     ) {
                                         CompositionLocalProvider(
                                             LocalDensity provides scaledDensity
@@ -604,7 +609,12 @@ fun DetailDialog(
                                 if (onUpdateLinkedSeason != null) {
                                     DropdownMenu(
                                         expanded = linkedSeasonMenuOpen,
-                                        onDismissRequest = { linkedSeasonMenuOpen = false }
+                                        onDismissRequest = { linkedSeasonMenuOpen = false },
+                                        shape = themedMenuShape(p),
+                                        containerColor = p.popupContainerColor(),
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = themedMenuShadow(p),
+                                        border = themedMenuBorder(p)
                                     ) {
                                         CompositionLocalProvider(
                                             LocalDensity provides scaledDensity
@@ -707,7 +717,12 @@ fun DetailDialog(
                                 }
                                 DropdownMenu(
                                     expanded = posterLanguageMenuOpen,
-                                    onDismissRequest = { posterLanguageMenuOpen = false }
+                                    onDismissRequest = { posterLanguageMenuOpen = false },
+                                    shape = themedMenuShape(p),
+                                    containerColor = p.popupContainerColor(),
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = themedMenuShadow(p),
+                                    border = themedMenuBorder(p)
                                 ) {
                                     CompositionLocalProvider(
                                         LocalDensity provides scaledDensity
@@ -1102,7 +1117,12 @@ fun DetailDialog(
                                     )
                                     DropdownMenu(
                                         expanded = episodeSeasonMenuOpen,
-                                        onDismissRequest = { episodeSeasonMenuOpen = false }
+                                        onDismissRequest = { episodeSeasonMenuOpen = false },
+                                        shape = themedMenuShape(p),
+                                        containerColor = p.popupContainerColor(),
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = themedMenuShadow(p),
+                                        border = themedMenuBorder(p)
                                     ) {
                                         CompositionLocalProvider(
                                             LocalDensity provides scaledDensity
@@ -1927,6 +1947,8 @@ fun DetailDialog(
     episodeEditTarget?.let { (seasonNo, epNo) ->
         val key = episodeKey(seasonNo, epNo)
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { closeEpisodeEditor() },
             // Themed like the sibling dialogs (share/reminder/list):
             // palette surface + text colours instead of stock Material,
@@ -2004,6 +2026,8 @@ fun DetailDialog(
     // render looked like a dead tap. Cancel stops the preparation.
     if (sharePreparing && sharePreview == null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = {
                 sharePrepareGeneration++
                 sharePrepareJob?.cancel()
@@ -2034,6 +2058,8 @@ fun DetailDialog(
     // Share-card preview: the exact rendered card + caption before sharing.
     sharePreview?.let { prepared ->
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { sharePreview = null },
             containerColor = p.surface,
             titleContentColor = p.text,
@@ -2082,6 +2108,8 @@ fun DetailDialog(
     // preview exactly like the old inline section did.
     if (sharePopupOpen && onUpdateShareComment != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { sharePopupOpen = false },
             containerColor = p.surface,
             titleContentColor = p.text,
@@ -2116,7 +2144,12 @@ fun DetailDialog(
                         }
                         DropdownMenu(
                             expanded = shareModeMenuOpen,
-                            onDismissRequest = { shareModeMenuOpen = false }
+                            onDismissRequest = { shareModeMenuOpen = false },
+                            shape = themedMenuShape(p),
+                            containerColor = p.popupContainerColor(),
+                            tonalElevation = 0.dp,
+                            shadowElevation = themedMenuShadow(p),
+                            border = themedMenuBorder(p)
                         ) {
                             ShareCardMode.entries.forEach { mode ->
                                 DropdownMenuItem(
@@ -2196,6 +2229,8 @@ fun DetailDialog(
     // the airing chip, which now shows in the header under the button.
     if (reminderPopupOpen && showScheduleCard(item)) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { reminderPopupOpen = false },
             containerColor = p.surface,
             titleContentColor = p.text,
@@ -2603,6 +2638,8 @@ fun DetailDialog(
     // to the existing create-list dialog below.
     if (listPopupOpen && onToggleList != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { listPopupOpen = false },
             containerColor = p.surface,
             titleContentColor = p.text,
@@ -2675,6 +2712,8 @@ fun DetailDialog(
     // collection, type a new franchise name, or clear back to automatic.
     if (collectionPopupOpen && onSetCollection != null) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { collectionPopupOpen = false },
             containerColor = p.surface,
             titleContentColor = p.text,
@@ -2765,6 +2804,8 @@ fun DetailDialog(
     // F6: create a new custom list and add this title to it.
     if (newListOpen) {
         AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = {
                 newListOpen = false
                 newListName = ""
@@ -2847,6 +2888,8 @@ fun DetailDialog(
             )
         } else {
             AlertDialog(
+                shape = themedMenuShape(p),
+                tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmDelete = false },
                 containerColor = p.surface,
                 titleContentColor = p.text,
