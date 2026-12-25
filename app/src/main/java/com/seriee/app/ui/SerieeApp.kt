@@ -1983,7 +1983,6 @@ private fun LibraryRecoveryDialog(
     onExport: () -> Unit
 ) {
     val context = LocalContext.current
-    val p = LocalPalette.current
     // Captured via stringResource so callbacks stay configuration-aware
     // (LocalContextGetResourceValueCall lint).
     val exportedMsg = stringResource(R.string.library_recovery_exported)
@@ -2078,7 +2077,6 @@ private fun LibraryRecoveryDialog(
         )
         return
     }
-    val p = LocalPalette.current
     AlertDialog(
         shape = themedMenuShape(p),
         containerColor = p.popupContainerColor(),
@@ -2302,6 +2300,7 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         vm.consumePendingUpdateInstall()
         vm.dismissUpdate()
     }
+    val p = LocalPalette.current
     AlertDialog(
         shape = themedMenuShape(p),
         containerColor = p.popupContainerColor(),
