@@ -1,6 +1,10 @@
 package com.seriee.app.ui
 
+import android.content.Intent
+import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,11 +53,15 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -129,6 +137,9 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
+import com.seriee.app.data.episodePageIndexFor
+import com.seriee.app.data.episodeRangePages
+import com.seriee.app.data.nextUnwatchedEpisode
 import com.seriee.app.data.episodeKey
 import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
@@ -167,7 +178,9 @@ fun DetailDialog(
     onUpdatePosterLanguage: ((PosterLanguage?) -> Unit)? = null,
     onRefetchPoster: (() -> Unit)? = null,
     onUpdateOngoing: ((MediaItem) -> Unit)? = null,
-    watchHistory: List<com.seriee.app.data.WatchEvent> = emptyList()
+    watchHistory: List<com.seriee.app.data.WatchEvent> = emptyList(),
+    onAttachEpisodeFile: ((Int, Int, String, String) -> Unit)? = null,
+    onScanEpisodeFolder: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -208,6 +221,48 @@ fun DetailDialog(
         episodeNoteDraft = ""
         episodeRatingDraft = 0
     }
+    // Detail redesign v2: tapping an episode in the single grid opens
+    // its action panel (play/note/mark/attach) instead of jumping
+    // progress directly; the old offline-player section with its second
+    // episode-number row is gone.
+    var selectedEpisodeTarget by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
+    var ongoingAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var posterAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var historyAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var attachTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val attachFilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = attachTarget
+        attachTarget = null
+        if (uri != null && target != null && onAttachEpisodeFile != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            var displayName = "video"
+            try {
+                context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        displayName = cursor.getString(0) ?: displayName
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            onAttachEpisodeFile(target.first, target.second, uri.toString(), displayName)
+        }
+    }
+    fun pickEpisodeFile(seasonNo: Int, epNo: Int) {
+        attachTarget = seasonNo to epNo
+        attachFilePicker.launch(arrayOf("video/*"))
+    }
     var newListOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var newListName by rememberSaveable(item.id) { mutableStateOf("") }
     // Vetro P1a: share-card draft state (comment + card mode).
@@ -220,7 +275,6 @@ fun DetailDialog(
     var shareModeMenuOpen by remember { mutableStateOf(false) }
     var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
-    var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     val posterPreviewLabel = stringResource(R.string.poster_preview_open, item.title)
     val posterPreviewCloseLabel = stringResource(R.string.poster_preview_close)
@@ -440,11 +494,6 @@ fun DetailDialog(
                                     )
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        PosterRatingStars(
-                            rating = item.rating,
-                            onRatingChange = onUpdateRating
-                        )
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
@@ -678,118 +727,6 @@ fun DetailDialog(
                             }
                             Spacer(Modifier.height(6.dp))
                         }
-                        // Poster language (#439): per-title override or
-                        // follow the global preference; changing it (or
-                        // the refetch action) re-asks the source.
-                        if (item.source.isNotBlank() && item.sourceId.isNotBlank() &&
-                            onUpdatePosterLanguage != null
-                        ) {
-                            Box {
-                                Row(
-                                    Modifier
-                                        .heightIn(min = 48.dp)
-                                        .themedSurface(RoundedCornerShape(6.dp), p.accentSoft)
-                                        .clickable(role = Role.Button) {
-                                            posterLanguageMenuOpen = true
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            R.string.poster_language_chip,
-                                            stringResource(
-                                                (item.posterLanguage ?: globalPosterLanguage).labelRes
-                                            )
-                                        ),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = p.accentForeground
-                                    )
-                                    Icon(
-                                        Icons.Filled.ArrowDropDown,
-                                        contentDescription = stringResource(
-                                            R.string.poster_language_change
-                                        ),
-                                        tint = p.muted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = posterLanguageMenuOpen,
-                                    onDismissRequest = { posterLanguageMenuOpen = false },
-                                    shape = themedMenuShape(p),
-                                    containerColor = p.popupContainerColor(),
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = themedMenuShadow(p),
-                                    border = themedMenuBorder(p)
-                                ) {
-                                    CompositionLocalProvider(
-                                        LocalDensity provides scaledDensity
-                                    ) {
-                                    DropdownMenuItem(
-                                        modifier = Modifier.semantics {
-                                            selected = item.posterLanguage == null
-                                        },
-                                        text = {
-                                            Text(
-                                                stringResource(
-                                                    R.string.poster_language_follow_global,
-                                                    stringResource(globalPosterLanguage.labelRes)
-                                                )
-                                            )
-                                        },
-                                        onClick = {
-                                            onUpdatePosterLanguage(null)
-                                            posterLanguageMenuOpen = false
-                                        },
-                                        leadingIcon = if (item.posterLanguage == null) {
-                                            {
-                                                Icon(
-                                                    Icons.Filled.Check,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        } else null
-                                    )
-                                    PosterLanguage.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            modifier = Modifier.semantics {
-                                                selected = item.posterLanguage == option
-                                            },
-                                            text = { Text(stringResource(option.labelRes)) },
-                                            onClick = {
-                                                onUpdatePosterLanguage(option)
-                                                posterLanguageMenuOpen = false
-                                            },
-                                            leadingIcon = if (item.posterLanguage == option) {
-                                                {
-                                                    Icon(
-                                                        Icons.Filled.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            } else null
-                                        )
-                                    }
-                                    if (onRefetchPoster != null) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(stringResource(R.string.poster_refetch))
-                                            },
-                                            onClick = {
-                                                onRefetchPoster()
-                                                posterLanguageMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                        }
                         Spacer(Modifier.height(10.dp))
                         // The alarm pill is 180dp wide while the title
                         // column can be narrower than that on phones with a
@@ -983,6 +920,107 @@ fun DetailDialog(
                 }
                 }
 
+                // Detail redesign v2 hero actions: Continue the next
+                // episode (plays its offline file when one is attached,
+                // otherwise opens that episode's panel), then title and
+                // season ratings on one row. Both route through the
+                // themed surface token so shape/border/shadow follow the
+                // active theme family.
+                if (item.type == MediaType.Series && onSelectEpisode != null) {
+                    val continueSeason = seasons.getOrNull(safeSeasonIdx)
+                        ?: seasons.firstOrNull()
+                    val continueEp = continueSeason?.let { nextUnwatchedEpisode(it) }
+                    if (continueSeason != null && continueEp != null) {
+                        val continueFile = continueSeason.episodes
+                            .firstOrNull { it.number == continueEp }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .themedSurface(RoundedCornerShape(16.dp), p.primary)
+                                .clickable(role = Role.Button) {
+                                    if (continueFile != null) {
+                                        launchExternalPlayer(
+                                            chipWatchedPromptTarget(
+                                                continueSeason.number,
+                                                continueSeason.currentEp,
+                                                continueEp
+                                            ),
+                                            continueFile.uri,
+                                            null
+                                        )
+                                    } else {
+                                        selectedEpisodeTarget =
+                                            continueSeason.number to continueEp
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = p.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(
+                                    R.string.detail_continue_episode, continueEp
+                                ),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.onPrimary
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        stringResource(R.string.detail_rating_row),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                    StarRatingBar(
+                        rating = item.rating,
+                        onRatingChange = onUpdateRating,
+                        starSize = 18.dp,
+                        showLabel = false
+                    )
+                    val ratingSeason = seasons.getOrNull(safeSeasonIdx)
+                        ?: seasons.firstOrNull()
+                    if (item.type == MediaType.Series && onSeasonRating != null &&
+                        ratingSeason != null
+                    ) {
+                        Text(
+                            stringResource(R.string.season_rating_label),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted
+                        )
+                        StarRatingBar(
+                            rating = item.seasonRatings[
+                                seasonKey(ratingSeason.number)
+                            ] ?: 0,
+                            onRatingChange = { rating ->
+                                onSeasonRating(ratingSeason.number, rating)
+                            },
+                            starSize = 18.dp,
+                            showLabel = false
+                        )
+                    }
+                }
+
                 // Vetro P2b: countdown block to the next episode.
                 if (AiringRules.isOngoing(item) && item.nextAirAt != null) {
                     val countdownNow = rememberNow()
@@ -1076,21 +1114,36 @@ fun DetailDialog(
                     }
                 }
 
-                // Episodes: a chip header (season progress, Add to list,
-                // season switcher) above a paged grid of round buttons for
-                // the active season; tapping one jumps progress to that
-                // episode via onSelectEpisode. The switcher drives the same
-                // selectedSeasonIdx state the rest of the sheet uses. Under
-                // the header sits the active season's own star rating, and
-                // the grid surfaces stored per-episode data: a star marker
-                // for a rated episode, a dot for one with a note.
-                // Long-pressing a grid button (or the chip under the grid,
-                // for the current episode) opens the per-episode editor
-                // with that episode's star row and note field.
+                // Episodes (detail redesign v2): ONE grid for progress
+                // and offline playback. Season chips switch the active
+                // season, long seasons page by 1-50 ranges, and an
+                // episode with an attached file carries a play badge.
+                // Tapping an episode opens its action panel (play when
+                // a file exists, note, mark, attach); long-press still
+                // opens the per-episode rating/note editor. There is no
+                // second offline-player episode row any more.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
                         Spacer(Modifier.height(16.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.episodes_section_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
+                            )
+                            Text(
+                                "${activeSeason.currentEp}/${activeSeason.totalEp.coerceAtLeast(1)}",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = p.muted
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1098,100 +1151,96 @@ fun DetailDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            DetailHeaderChip(
-                                text = stringResource(R.string.episodes_section_title) +
-                                    " ${activeSeason.currentEp}/${activeSeason.totalEp.coerceAtLeast(1)}"
-                            )
-                            if (onToggleList != null) {
-                                DetailHeaderChip(
-                                    text = stringResource(R.string.add_to_list),
-                                    icon = Icons.Filled.PlaylistAdd,
-                                    onClick = { listPopupOpen = true }
-                                )
-                            }
-                            if (seasons.size > 1) {
-                                Box {
-                                    DetailHeaderChip(
-                                        text = stringResource(R.string.season_format, activeSeason.number) + " \u25BE",
-                                        onClick = { episodeSeasonMenuOpen = true }
+                            seasons.forEachIndexed { idx, sec ->
+                                val isSel = idx == safeSeasonIdx
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .themedSurface(
+                                            RoundedCornerShape(50),
+                                            if (isSel) p.primary else p.chip
+                                        )
+                                        .semantics { selected = isSel }
+                                        .clickable(role = Role.Tab) {
+                                            selectedSeasonIdx = idx
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (sec.number == 0) {
+                                            stringResource(R.string.detail_season_specials)
+                                        } else {
+                                            stringResource(R.string.season_format, sec.number)
+                                        },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSel) p.onPrimary else p.muted
                                     )
-                                    DropdownMenu(
-                                        expanded = episodeSeasonMenuOpen,
-                                        onDismissRequest = { episodeSeasonMenuOpen = false },
-                                        shape = themedMenuShape(p),
-                                        containerColor = p.popupContainerColor(),
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = themedMenuShadow(p),
-                                        border = themedMenuBorder(p)
-                                    ) {
-                                        CompositionLocalProvider(
-                                            LocalDensity provides scaledDensity
-                                        ) {
-                                        seasons.forEachIndexed { idx, sec ->
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.season_format, sec.number)) },
-                                                onClick = {
-                                                    selectedSeasonIdx = idx
-                                                    episodeSeasonMenuOpen = false
-                                                }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.detail_episode_legend),
+                            fontSize = 11.sp,
+                            color = p.muted
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // Range pages of 50: the page first shown holds
+                        // the next unwatched episode (or the current one
+                        // when the season is finished).
+                        val totalEp = activeSeason.totalEp
+                        val rangePages = episodeRangePages(totalEp)
+                        var episodePage by remember(item.id, activeSeason.number) {
+                            mutableIntStateOf(
+                                episodePageIndexFor(
+                                    nextUnwatchedEpisode(activeSeason)
+                                        ?: activeSeason.currentEp.coerceAtLeast(1),
+                                    totalEp
+                                )
+                            )
+                        }
+                        val safeEpisodePage = episodePage
+                            .coerceIn(0, (rangePages.size - 1).coerceAtLeast(0))
+                        val pageRange = rangePages.getOrNull(safeEpisodePage) ?: (1..0)
+                        val pageFirstEp = pageRange.first
+                        val pageLastEp = pageRange.last
+                        if (rangePages.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rangePages.forEachIndexed { idx, range ->
+                                    val isSel = idx == safeEpisodePage
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .themedSurface(
+                                                RoundedCornerShape(50),
+                                                if (isSel) p.primary else p.chip
                                             )
-                                        }
-                                        }
+                                            .semantics { selected = isSel }
+                                            .clickable(role = Role.Tab) {
+                                                episodePage = idx
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            "${range.first}\u2013${range.last}",
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSel) p.onPrimary else p.muted
+                                        )
                                     }
                                 }
                             }
+                            Spacer(Modifier.height(8.dp))
                         }
-                        // #115: the active season's own star rating, kept
-                        // with the season switcher above. Stored per season
-                        // (seasonRatings), independent of the title rating.
-                        if (onSeasonRating != null) {
-                            Spacer(Modifier.height(6.dp))
-                            // Stacked (#165): label + stars + word label in
-                            // one Row needs ~415dp and squeezed the fifth
-                            // star under 48dp on a 360dp phone. The season
-                            // label gets its own line and the rating word
-                            // sits under the stars.
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    stringResource(R.string.season_rating_label),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.muted
-                                )
-                                StarRatingBar(
-                                    rating = item.seasonRatings[
-                                        seasonKey(activeSeason.number)
-                                    ] ?: 0,
-                                    onRatingChange = { rating ->
-                                        onSeasonRating(activeSeason.number, rating)
-                                    },
-                                    starSize = 20.dp,
-                                    labelBelow = true
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        // Paged grid: at most 20 episode buttons at a time,
-                        // with a < range / total > pager underneath when the
-                        // season runs longer. The page first shown is the one
-                        // holding the season's current episode.
-                        val episodePageSize = 20
-                        val totalEp = activeSeason.totalEp
-                        val episodePageCount =
-                            ((totalEp + episodePageSize - 1) / episodePageSize).coerceAtLeast(1)
-                        var episodePage by remember(item.id, activeSeason.number) {
-                            mutableIntStateOf(
-                                if (activeSeason.currentEp <= 0) {
-                                    0
-                                } else {
-                                    ((activeSeason.currentEp - 1) / episodePageSize)
-                                        .coerceIn(0, episodePageCount - 1)
-                                }
-                            )
-                        }
-                        val safeEpisodePage = episodePage.coerceIn(0, episodePageCount - 1)
-                        val pageFirstEp = safeEpisodePage * episodePageSize + 1
-                        val pageLastEp = minOf(pageFirstEp + episodePageSize - 1, totalEp)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1203,6 +1252,8 @@ fun DetailDialog(
                                 val unaired = ep > airedInSeason
                                 val watched = ep <= activeSeason.currentEp
                                 val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
+                                val isNext = ep == nextUnwatchedEpisode(activeSeason)
+                                val epHasFile = activeSeason.episodes.any { it.number == ep }
                                 // #115: stored per-episode data surfaced on
                                 // the button itself — a star for a rated
                                 // episode, a dot for one carrying a note.
@@ -1237,6 +1288,22 @@ fun DetailDialog(
                                         append(", ")
                                         append(stringResource(R.string.ongoing_not_aired))
                                     }
+                                    if (epHasFile) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_has_file_desc
+                                            )
+                                        )
+                                    }
+                                    if (isNext) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_next_desc
+                                            )
+                                        )
+                                    }
                                 }
                                 // #199: grow the circle with the system
                                 // font scale so the number + marker row
@@ -1249,10 +1316,14 @@ fun DetailDialog(
                                     modifier = Modifier
                                         .size((40f * fontScale).dp)
                                         .then(
-                                            if (isCurrent) {
-                                                Modifier.border(2.dp, p.primaryForeground, CircleShape)
-                                            } else {
-                                                Modifier
+                                            when {
+                                                isNext -> Modifier.border(
+                                                    2.dp, p.accentForeground, CircleShape
+                                                )
+                                                isCurrent -> Modifier.border(
+                                                    2.dp, p.primaryForeground, CircleShape
+                                                )
+                                                else -> Modifier
                                             }
                                         )
                                 ) {
@@ -1263,7 +1334,14 @@ fun DetailDialog(
                                                 ((if (isCurrent) 32f else 40f) *
                                                     fontScale).dp
                                             )
-                                            .themedSurface(CircleShape, if (watched) p.primary else p.chip)
+                                            .themedSurface(
+                                                CircleShape,
+                                                when {
+                                                    watched -> p.primary
+                                                    unaired -> p.chip.copy(alpha = 0.45f)
+                                                    else -> p.chip
+                                                }
+                                            )
                                             .then(
                                                 if (!watched) {
                                                     Modifier.border(1.dp, p.border, CircleShape)
@@ -1287,11 +1365,13 @@ fun DetailDialog(
                                                     null
                                                 },
                                                 onClick = {
-                                                    // Progressive reveal: unaired
-                                                    // episodes cannot be checked.
-                                                    if (!unaired) {
-                                                        onSelectEpisode?.invoke(activeSeason.number, ep)
-                                                    }
+                                                    // Detail redesign v2: tap
+                                                    // opens the episode panel;
+                                                    // marking happens there, so
+                                                    // unaired episodes can be
+                                                    // inspected but not checked.
+                                                    selectedEpisodeTarget =
+                                                        activeSeason.number to ep
                                                 }
                                             )
                                             .semantics {
@@ -1343,123 +1423,280 @@ fun DetailDialog(
                                                 }
                                             }
                                         }
+                                        if (epHasFile) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(14.dp)
+                                                    .themedSurface(CircleShape, p.accent)
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.PlayArrow,
+                                                    contentDescription = null,
+                                                    tint = p.onAccent,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        if (totalEp > episodePageSize) {
+                        // Attach/scan live with the grid now: attach
+                        // targets the next unwatched episode (per-episode
+                        // attach/replace is in the episode panel), scan
+                        // opens the existing library folder scan.
+                        if (onAttachEpisodeFile != null || onScanEpisodeFolder != null) {
                             Spacer(Modifier.height(10.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
                             ) {
-                                EpisodePagerButton(
-                                    icon = Icons.Filled.ChevronLeft,
-                                    enabled = safeEpisodePage > 0,
-                                    onClick = { episodePage = safeEpisodePage - 1 }
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    "$pageFirstEp\u2013$pageLastEp / $totalEp",
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.muted
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                EpisodePagerButton(
-                                    icon = Icons.Filled.ChevronRight,
-                                    enabled = safeEpisodePage < episodePageCount - 1,
-                                    onClick = { episodePage = safeEpisodePage + 1 }
-                                )
-                            }
-                        }
-                        // F1 + #115: episode editor entry point for the
-                        // season's current episode (tap a grid button first
-                        // to make another episode current, or long-press a
-                        // grid button to edit that one directly). The chip
-                        // label gains a check once that episode has a note,
-                        // and the note text itself is shown under the chip
-                        // so it can be read without opening the editor.
-                        if (onEpisodeNote != null &&
-                            activeSeason.currentEp in 1..totalEp.coerceAtLeast(1)
-                        ) {
-                            val noteEp = activeSeason.currentEp
-                            val noteText = item.episodeNotes[
-                                episodeKey(activeSeason.number, noteEp)
-                            ]
-                            val hasNote = !noteText.isNullOrBlank()
-                            Spacer(Modifier.height(10.dp))
-                            DetailHeaderChip(
-                                text = stringResource(
-                                    if (hasNote) {
-                                        R.string.detail_note_saved
-                                    } else {
-                                        R.string.detail_note_short
-                                    }
-                                ) + " • S${activeSeason.number}E$noteEp",
-                                icon = Icons.Filled.StickyNote2,
-                                onClick = {
-                                    openEpisodeEditor(activeSeason.number, noteEp)
+                                if (onAttachEpisodeFile != null) {
+                                    DetailHeaderChip(
+                                        text = stringResource(R.string.detail_attach_file),
+                                        icon = Icons.Filled.AttachFile,
+                                        onClick = {
+                                            val targetEp = nextUnwatchedEpisode(activeSeason)
+                                                ?: activeSeason.currentEp.coerceAtLeast(1)
+                                            pickEpisodeFile(activeSeason.number, targetEp)
+                                        }
+                                    )
                                 }
-                            )
-                            if (hasNote) {
-                                Text(
-                                    noteText!!,
-                                    fontSize = 12.sp,
-                                    color = p.muted,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
-                                )
+                                if (onScanEpisodeFolder != null) {
+                                    DetailHeaderChip(
+                                        text = stringResource(R.string.detail_scan_folder),
+                                        icon = Icons.Filled.FolderOpen,
+                                        onClick = onScanEpisodeFolder
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 if (item.type == MediaType.Series && onUpdateOngoing != null) {
-                    OngoingSection(
-                        item = item,
-                        history = watchHistory,
-                        now = System.currentTimeMillis(),
-                        onUpdate = onUpdateOngoing,
-                        onUpdateStatus = onUpdateStatus,
-                    )
+                    DetailAccordion(
+                        title = stringResource(R.string.detail_accordion_ongoing),
+                        icon = Icons.Filled.Alarm,
+                        expanded = ongoingAccordionOpen,
+                        onToggle = { ongoingAccordionOpen = !ongoingAccordionOpen }
+                    ) {
+                        OngoingSection(
+                            item = item,
+                            history = watchHistory,
+                            now = System.currentTimeMillis(),
+                            onUpdate = onUpdateOngoing,
+                            onUpdateStatus = onUpdateStatus,
+                        )
+                    }
                 }
 
-                // F6: custom lists membership now lives in the Add to
-                // list popup, opened from the chip in the Episodes header.
-                // Titles without an episodes section (movies) keep a
-                // standalone Add to list chip here so lists stay reachable
-                // for them too.
-                if (onToggleList != null &&
-                    !(item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null)
-                ) {
-                    Spacer(Modifier.height(12.dp))
-                    DetailHeaderChip(
-                        text = stringResource(R.string.add_to_list),
-                        icon = Icons.Filled.PlaylistAdd,
-                        onClick = { listPopupOpen = true }
-                    )
-                }
-
-                // Manual franchise/collection assignment (issue #430).
-                // Blank keeps automatic grouping; a name pins this title
-                // into that collection in the Library collection view.
-                if (onSetCollection != null) {
-                    Spacer(Modifier.height(12.dp))
-                    DetailHeaderChip(
-                        text = stringResource(R.string.detail_collection) + ": " +
-                            item.collection.ifBlank {
-                                stringResource(R.string.detail_collection_none)
-                            },
+                // Collection & lists accordion (detail redesign v2):
+                // custom-list membership and the manual franchise
+                // assignment live here instead of loose chips.
+                if (onToggleList != null || onSetCollection != null) {
+                    DetailAccordion(
+                        title = stringResource(R.string.detail_accordion_collection),
                         icon = Icons.Filled.Collections,
-                        onClick = {
-                            collectionDraft = item.collection
-                            collectionPopupOpen = true
+                        expanded = collectionAccordionOpen,
+                        onToggle = {
+                            collectionAccordionOpen = !collectionAccordionOpen
                         }
-                    )
+                    ) {
+                        if (onToggleList != null) {
+                            DetailHeaderChip(
+                                text = stringResource(R.string.add_to_list),
+                                icon = Icons.Filled.PlaylistAdd,
+                                onClick = { listPopupOpen = true }
+                            )
+                        }
+                        if (onSetCollection != null) {
+                            Spacer(Modifier.height(8.dp))
+                            DetailHeaderChip(
+                                text = stringResource(R.string.detail_collection) + ": " +
+                                    item.collection.ifBlank {
+                                        stringResource(R.string.detail_collection_none)
+                                    },
+                                icon = Icons.Filled.Collections,
+                                onClick = {
+                                    collectionDraft = item.collection
+                                    collectionPopupOpen = true
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Poster & language accordion: the per-title poster
+                // language override moved out of the hero header.
+                if (item.source.isNotBlank() && item.sourceId.isNotBlank() &&
+                    onUpdatePosterLanguage != null
+                ) {
+                    DetailAccordion(
+                        title = stringResource(R.string.detail_accordion_poster),
+                        icon = Icons.Filled.Public,
+                        expanded = posterAccordionOpen,
+                        onToggle = { posterAccordionOpen = !posterAccordionOpen }
+                    ) {
+                        // Poster language (#439): per-title override or
+                        // follow the global preference; changing it (or
+                        // the refetch action) re-asks the source.
+                        if (item.source.isNotBlank() && item.sourceId.isNotBlank() &&
+                            onUpdatePosterLanguage != null
+                        ) {
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .themedSurface(RoundedCornerShape(6.dp), p.accentSoft)
+                                        .clickable(role = Role.Button) {
+                                            posterLanguageMenuOpen = true
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.poster_language_chip,
+                                            stringResource(
+                                                (item.posterLanguage ?: globalPosterLanguage).labelRes
+                                            )
+                                        ),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentForeground
+                                    )
+                                    Icon(
+                                        Icons.Filled.ArrowDropDown,
+                                        contentDescription = stringResource(
+                                            R.string.poster_language_change
+                                        ),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = posterLanguageMenuOpen,
+                                    onDismissRequest = { posterLanguageMenuOpen = false },
+                                    shape = themedMenuShape(p),
+                                    containerColor = p.popupContainerColor(),
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = themedMenuShadow(p),
+                                    border = themedMenuBorder(p)
+                                ) {
+                                    CompositionLocalProvider(
+                                        LocalDensity provides scaledDensity
+                                    ) {
+                                    DropdownMenuItem(
+                                        modifier = Modifier.semantics {
+                                            selected = item.posterLanguage == null
+                                        },
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.poster_language_follow_global,
+                                                    stringResource(globalPosterLanguage.labelRes)
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            onUpdatePosterLanguage(null)
+                                            posterLanguageMenuOpen = false
+                                        },
+                                        leadingIcon = if (item.posterLanguage == null) {
+                                            {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else null
+                                    )
+                                    PosterLanguage.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            modifier = Modifier.semantics {
+                                                selected = item.posterLanguage == option
+                                            },
+                                            text = { Text(stringResource(option.labelRes)) },
+                                            onClick = {
+                                                onUpdatePosterLanguage(option)
+                                                posterLanguageMenuOpen = false
+                                            },
+                                            leadingIcon = if (item.posterLanguage == option) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                    if (onRefetchPoster != null) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(R.string.poster_refetch))
+                                            },
+                                            onClick = {
+                                                onRefetchPoster()
+                                                posterLanguageMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+
+                // History accordion: this title's watch events, newest
+                // first (full history stays in Insights).
+                DetailAccordion(
+                    title = stringResource(R.string.detail_accordion_history),
+                    icon = Icons.Filled.History,
+                    expanded = historyAccordionOpen,
+                    onToggle = { historyAccordionOpen = !historyAccordionOpen }
+                ) {
+                    val titleHistory = remember(item.id, watchHistory) {
+                        watchHistory.filter { it.itemId == item.id }
+                            .sortedByDescending { it.watchedAt }
+                            .take(20)
+                    }
+                    if (titleHistory.isEmpty()) {
+                        Text(
+                            stringResource(R.string.detail_history_empty),
+                            fontSize = 13.sp,
+                            color = p.muted
+                        )
+                    } else {
+                        val historyDateFormat = remember {
+                            java.text.DateFormat.getDateTimeInstance(
+                                java.text.DateFormat.MEDIUM,
+                                java.text.DateFormat.SHORT
+                            )
+                        }
+                        titleHistory.forEach { event ->
+                            Text(
+                                stringResource(
+                                    R.string.detail_history_event,
+                                    event.season,
+                                    event.episode,
+                                    historyDateFormat.format(
+                                        java.util.Date(event.watchedAt)
+                                    )
+                                ),
+                                fontSize = 13.sp,
+                                color = p.text,
+                                modifier = Modifier.padding(vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
 
                 // F1: rewatch counter for completed titles, with a
@@ -1617,235 +1854,40 @@ fun DetailDialog(
                     }
                 }
 
-                val hasOffline = seasons.any { it.episodes.isNotEmpty() } || item.videoUri.isNotBlank() || item.videoPath.isNotBlank()
-                if (hasOffline) {
+                // Movies keep a single-file offline panel (no episode
+                // numbers to duplicate). Series playback lives in the
+                // episode grid panel above — the old offline-player
+                // section with its second E1..En row is gone.
+                if (item.type == MediaType.Movie &&
+                    (item.videoUri.isNotBlank() || item.videoPath.isNotBlank())
+                ) {
                     Spacer(Modifier.height(16.dp))
                     DetailHeaderChip(text = stringResource(R.string.offline_player).uppercase())
                     Spacer(Modifier.height(8.dp))
-
-                    if (item.type == MediaType.Series && seasons.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            seasons.forEachIndexed { idx, s ->
-                                val isSel = idx == safeSeasonIdx
-                                if (p.isNeoBrutalist) {
-                                    NeoBrutalistBox(
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                        onClick = { selectedSeasonIdx = idx },
-                                        role = Role.Tab,
-                                        selected = isSel,
-                                        backgroundColor = if (isSel) NeoBrutalistColors.Yellow else p.chip,
-                                        borderColor = p.border,
-                                        shadowColor = NeoBrutalistColors.Black,
-                                        borderWidth = 2.dp,
-                                        shadowOffset = 2.dp,
-                                        cornerRadius = 6.dp,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.season_format, s.number),
-                                            fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (isSel) NeoBrutalistColors.Black else p.text
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .themedSurface(RoundedCornerShape(100.dp), if (isSel) p.primary else p.chip)
-                                            // TalkBack (hunt5): announce as a
-                                            // selected tab, 48dp target
-                                            // (was ~27dp, no role/selected).
-                                            .semantics { selected = isSel }
-                                            .clickable(role = Role.Tab) {
-                                                selectedSeasonIdx = idx
-                                            }
-                                            .heightIn(min = 48.dp)
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.season_format, s.number),
-                                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                            color = if (isSel) p.onPrimary else p.muted
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    if (item.type == MediaType.Series) {
-                        val season = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                        if (season != null) {
-                            // Map lookup avoids O(n^2) find-in-loop for 1000+ ep shows.
-                            val episodeByNumber = remember(season.episodes) {
-                                season.episodes.associateBy { it.number }
-                            }
-                            val totalEpSafe = season.totalEp.coerceAtLeast(1)
-                            val epListState = rememberLazyListState()
-                            // Start at the current episode instead of E1 —
-                            // but only when the sheet opens or the season
-                            // changes. Keying this effect on currentEp made
-                            // the row re-scroll after every episode change
-                            // made from inside this very picker.
-                            LaunchedEffect(item.id, season.number) {
-                                val targetIdx = (season.currentEp - 1).coerceIn(0, (totalEpSafe - 1).coerceAtLeast(0))
-                                epListState.scrollToItem(targetIdx)
-                            }
-                            Text(
-                                stringResource(R.string.select_episode_title),
-                                fontSize = 11.sp,
-                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
-                                color = p.muted
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            // LazyRow composes only visible chips — smooth for 100+ / 1000+ episodes.
-                            LazyRow(
-                                state = epListState,
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(count = totalEpSafe, key = { "ep$it" }, contentType = { 0 }) { idx ->
-                                    val ep = idx + 1
-                                    val file = episodeByNumber[ep]
-                                    val isCurrent = ep == season.currentEp
-                                    if (p.isNeoBrutalist) {
-                                        NeoBrutalistBox(
-                                            onClick = {
-                                                if (file != null) {
-                                                    // Play first, mark only via the
-                                                    // on-return prompt: tapping a chip
-                                                    // must not advance progress
-                                                    // pre-watch (issue #353).
-                                                    launchExternalPlayer(
-                                                        chipWatchedPromptTarget(season.number, season.currentEp, ep),
-                                                        file.uri, null
-                                                    )
-                                                } else {
-                                                    android.widget.Toast.makeText(context, context.getString(R.string.file_not_picked), android.widget.Toast.LENGTH_SHORT).show()
-                                                }
-                                            },
-                                            role = Role.Button,
-                                            backgroundColor = when {
-                                                isCurrent -> NeoBrutalistColors.Yellow
-                                                file != null -> NeoBrutalistColors.Mint
-                                                else -> p.chip
-                                            },
-                                            borderColor = p.border,
-                                            shadowColor = NeoBrutalistColors.Black,
-                                            borderWidth = 2.dp,
-                                            shadowOffset = 2.dp,
-                                            cornerRadius = 6.dp,
-                                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                "E$ep",
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = when {
-                                                    isCurrent || file != null -> NeoBrutalistColors.Black
-                                                    else -> p.muted
-                                                }
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(
-                                                    when {
-                                                        isCurrent -> p.primary
-                                                        file != null -> p.chip
-                                                        else -> p.chip.copy(alpha = 0.5f)
-                                                    }
-                                                )
-                                                .clickable {
-                                                    if (file != null) {
-                                                        launchExternalPlayer(
-                                                            chipWatchedPromptTarget(season.number, season.currentEp, ep),
-                                                            file.uri, null
-                                                        )
-                                                    } else {
-                                                        android.widget.Toast.makeText(context, context.getString(R.string.file_not_picked), android.widget.Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                                .padding(horizontal = 11.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                "E$ep",
-                                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                                color = if (isCurrent) p.onPrimary else if (file != null) p.text else p.muted
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            val currentFile = episodeByNumber[season.currentEp]
-                            Text(
-                                "S${season.number}E${season.currentEp} — ${currentFile?.displayName ?: stringResource(R.string.episode_missing)}",
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    } else {
-                        Text(
-                            stringResource(R.string.file_label, item.videoPath.ifBlank { "video" }),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                            color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    // Player buttons operate on currently displayed episode (series) or single file (movie)
-                    val playUri = if (item.type == MediaType.Series) {
-                        val season = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                        season?.episodes?.find { it.number == season.currentEp }?.uri ?: item.videoUri
-                    } else item.videoUri
-                    // After an external player closes, offer to mark the
-                    // next episode — only when there is an unwatched
-                    // target (not at the last episode or for a watched
-                    // movie), and a failed open disarms the prompt
-                    // (issue #353).
-                    val playerPromptTarget: () -> Pair<Int, Int>? = {
-                        if (item.type == MediaType.Movie) {
-                            playerWatchedPromptTarget(true, 1, item.currentEp, item.totalEp)
-                        } else {
-                            val season = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                            season?.let {
-                                playerWatchedPromptTarget(false, it.number, it.currentEp, it.totalEp)
-                            }
-                        }
+                    Text(
+                        stringResource(R.string.file_label, item.videoPath.ifBlank { "video" }),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                        color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val moviePromptTarget: () -> Pair<Int, Int>? = {
+                        playerWatchedPromptTarget(true, 1, item.currentEp, item.totalEp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerButton("VLC Player", if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder, Modifier.weight(1f)) {
-                            launchExternalPlayer(playerPromptTarget(), playUri, VLC_PACKAGE)
+                            launchExternalPlayer(moviePromptTarget(), item.videoUri, VLC_PACKAGE)
                         }
                         PlayerButton("MX Player", if (p.isNeoBrutalist) NeoBrutalistColors.SkyBlue else p.info, Modifier.weight(1f)) {
-                            launchExternalPlayer(playerPromptTarget(), playUri, MX_PACKAGE)
+                            launchExternalPlayer(moviePromptTarget(), item.videoUri, MX_PACKAGE)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     PlayerButton(stringResource(R.string.open_with_other_player), if (p.isNeoBrutalist) NeoBrutalistColors.OffWhite else p.muted, Modifier.fillMaxWidth()) {
-                        launchExternalPlayer(playerPromptTarget(), playUri, null)
+                        launchExternalPlayer(moviePromptTarget(), item.videoUri, null)
                     }
                 }
 
@@ -1936,6 +1978,176 @@ fun DetailDialog(
             }
         }
         }
+    }
+
+    // Episode action panel (detail redesign v2): one place for play
+    // (only when a file is attached), note/rating, mark watched or up
+    // to here, attach/replace the offline file, and folder scan. The
+    // dialog container and every button follow the active theme.
+    selectedEpisodeTarget?.let { (seasonNo, epNo) ->
+        val panelSeason = seasons.firstOrNull { it.number == seasonNo }
+        val panelFile = panelSeason?.episodes?.firstOrNull { it.number == epNo }
+        val panelWatched = panelSeason != null && epNo <= panelSeason.currentEp
+        val panelAired = if (panelSeason != null) {
+            com.seriee.app.data.OngoingSeasonRules.airedCount(
+                item, panelSeason, System.currentTimeMillis()
+            )
+        } else {
+            epNo
+        }
+        val panelUnaired = epNo > panelAired
+        AlertDialog(
+            shape = themedMenuShape(p),
+            tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
+            onDismissRequest = { selectedEpisodeTarget = null },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text("S${seasonNo}E$epNo") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        stringResource(
+                            when {
+                                panelUnaired -> R.string.detail_episode_unaired_state
+                                panelWatched -> R.string.detail_episode_watched_state
+                                else -> R.string.detail_episode_unwatched_state
+                            }
+                        ),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        panelFile?.displayName
+                            ?: stringResource(R.string.detail_no_file),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = p.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (panelFile != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerButton(
+                                "VLC Player",
+                                if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder,
+                                Modifier.weight(1f)
+                            ) {
+                                launchExternalPlayer(
+                                    chipWatchedPromptTarget(
+                                        seasonNo,
+                                        panelSeason?.currentEp ?: 0,
+                                        epNo
+                                    ),
+                                    panelFile.uri,
+                                    VLC_PACKAGE
+                                )
+                                selectedEpisodeTarget = null
+                            }
+                            PlayerButton(
+                                "MX Player",
+                                if (p.isNeoBrutalist) NeoBrutalistColors.SkyBlue else p.info,
+                                Modifier.weight(1f)
+                            ) {
+                                launchExternalPlayer(
+                                    chipWatchedPromptTarget(
+                                        seasonNo,
+                                        panelSeason?.currentEp ?: 0,
+                                        epNo
+                                    ),
+                                    panelFile.uri,
+                                    MX_PACKAGE
+                                )
+                                selectedEpisodeTarget = null
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        PlayerButton(
+                            stringResource(R.string.open_with_other_player),
+                            if (p.isNeoBrutalist) NeoBrutalistColors.OffWhite else p.muted,
+                            Modifier.fillMaxWidth()
+                        ) {
+                            launchExternalPlayer(
+                                chipWatchedPromptTarget(
+                                    seasonNo,
+                                    panelSeason?.currentEp ?: 0,
+                                    epNo
+                                ),
+                                panelFile.uri,
+                                null
+                            )
+                            selectedEpisodeTarget = null
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (!panelUnaired && onSelectEpisode != null) {
+                        DetailHeaderChip(
+                            text = stringResource(
+                                if (panelWatched) {
+                                    R.string.detail_mark_unwatched
+                                } else {
+                                    R.string.detail_mark_up_to_here
+                                }
+                            ),
+                            icon = Icons.Filled.Check,
+                            onClick = {
+                                onSelectEpisode(
+                                    seasonNo,
+                                    if (panelWatched) epNo - 1 else epNo
+                                )
+                                selectedEpisodeTarget = null
+                            }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (onEpisodeNote != null || onEpisodeRating != null) {
+                        DetailHeaderChip(
+                            text = stringResource(R.string.detail_note_short),
+                            icon = Icons.Filled.StickyNote2,
+                            onClick = {
+                                selectedEpisodeTarget = null
+                                openEpisodeEditor(seasonNo, epNo)
+                            }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (onAttachEpisodeFile != null) {
+                        DetailHeaderChip(
+                            text = stringResource(
+                                if (panelFile != null) {
+                                    R.string.detail_replace_file
+                                } else {
+                                    R.string.detail_attach_file
+                                }
+                            ),
+                            icon = Icons.Filled.AttachFile,
+                            onClick = { pickEpisodeFile(seasonNo, epNo) }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (onScanEpisodeFolder != null) {
+                        DetailHeaderChip(
+                            text = stringResource(R.string.detail_scan_folder),
+                            icon = Icons.Filled.FolderOpen,
+                            onClick = {
+                                selectedEpisodeTarget = null
+                                onScanEpisodeFolder()
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedEpisodeTarget = null }) {
+                    Text(stringResource(R.string.close))
+                }
+            }
+        )
     }
 
     // F1 + #115: per-episode editor — the episode's star rating and note
@@ -2910,6 +3122,64 @@ fun DetailDialog(
     }
 }
 
+/**
+ * Collapsed-by-default detail section (detail redesign v2). The header
+ * row and container route through [themedSurface], so corner shape,
+ * border, shadow and glass/flat/neon treatment follow the active theme
+ * family like every other detail component.
+ */
+@Composable
+private fun DetailAccordion(
+    title: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val p = LocalPalette.current
+    Spacer(Modifier.height(12.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .themedSurface(RoundedCornerShape(16.dp), p.card)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics { selected = expanded }
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = p.muted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = p.muted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        if (expanded) {
+            content()
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     val p = LocalPalette.current
@@ -3016,116 +3286,3 @@ private fun DetailHeaderChip(
       }
     }
 }
-
-@Composable
-private fun EpisodePagerButton(
-    icon: ImageVector,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val p = LocalPalette.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(36.dp)
-            .themedSurface(CircleShape, p.chip)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (enabled) p.text else p.muted,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-/**
- * Rating stars for the detail header's poster column. Unlike the shared
- * StarRatingBar, the five stars span exactly the poster's 112.dp width —
- * the first and last stars sit flush with the poster's edges — and the
- * rating label is centred beneath them, using the stars as the centre
- * reference. Star visuals and tap behaviour replicate StarRatingBar.
- */
-@Composable
-private fun PosterRatingStars(
-    rating: Int,
-    onRatingChange: ((Int) -> Unit)? = null
-) {
-    val p = LocalPalette.current
-    val labelText = when (rating) {
-        5 -> stringResource(R.string.rating_masterpiece)
-        4 -> stringResource(R.string.rating_great)
-        3 -> stringResource(R.string.rating_good)
-        2 -> stringResource(R.string.rating_okay)
-        1 -> stringResource(R.string.rating_poor)
-        else -> stringResource(R.string.rating_none)
-    }
-    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
-
-    Column(Modifier.width(112.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            for (i in 1..5) {
-                val isFilled = i <= rating
-                val starDescription = stringResource(R.string.rating_content_desc, i, 5)
-                // The tap target takes an equal share of the poster's width
-                // and the full 48.dp height; the 20x28.dp visual star stays
-                // flush with the poster's edges (first star left, last star
-                // right), exactly as before.
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable(enabled = onRatingChange != null) {
-                            if (onRatingChange != null) {
-                                onRatingChange(if (rating == i) 0 else i)
-                            }
-                        }
-                        .semantics { contentDescription = starDescription },
-                    contentAlignment = when (i) {
-                        1 -> Alignment.CenterStart
-                        5 -> Alignment.CenterEnd
-                        else -> Alignment.Center
-                    }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 20.dp, height = 28.dp)
-                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                            .then(
-                                if (p.isNeoBrutalist && isFilled) {
-                                    Modifier
-                                        .background(NeoBrutalistColors.Yellow)
-                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                                } else Modifier
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = null,
-                            tint = if (isFilled) {
-                                if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
-                            } else {
-                                p.muted.copy(alpha = 0.45f)
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = labelText,
-            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-            fontSize = 12.sp,
-            fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
-            color = labelColor,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-

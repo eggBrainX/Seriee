@@ -1659,7 +1659,15 @@ fun SerieeApp(
                 onUpdatePosterLanguage = { language -> vm.setItemPosterLanguage(item.id, language) },
                 onRefetchPoster = { vm.refetchPoster(item.id) },
                 onUpdateOngoing = { updated -> vm.upsert(updated) },
-                watchHistory = vm.history
+                watchHistory = vm.history,
+                onAttachEpisodeFile = { seasonNo, epNo, uri, displayName ->
+                    vm.upsert(
+                        com.seriee.app.data.attachEpisodeFile(
+                            item, seasonNo, epNo, uri, displayName
+                        )
+                    )
+                },
+                onScanEpisodeFolder = { showFolderScan = true }
             )
         }
     }
