@@ -78,9 +78,11 @@ internal fun fetchTrustedText(url: String, maxBytes: Int = 64 * 1024): String? {
                     ) ?: return null
                 }
                 HttpURLConnection.HTTP_OK -> {
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    if (bytes.size > maxBytes) return null
-                    return bytes.toString(Charsets.UTF_8)
+                    // Bounded read: never pull an unbounded body into
+                    // memory before checking the size.
+                    return conn.inputStream.use {
+                        it.readBoundedText(maxBytes.toLong())
+                    }
                 }
                 else -> return null
             }
