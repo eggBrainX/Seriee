@@ -6,6 +6,25 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Complete in-app update flow**: the automatic update check now runs
+  at most once per day on first open (manual check stays in Settings),
+  and the offer dialog shows old → new version, the APK size, and a
+  summarized New/Fixes changelog with Download & install, Later (until
+  tomorrow), and Skip this version. The themed download screen shows
+  percent, MB, and time left; the download can be left with a progress
+  notification and resumes with a Range request after a cancel or
+  interruption. Before install, the APK is verified against the
+  release SHA256SUMS (when published) and this app's signing
+  certificate/package, an automatic full backup is saved to the app's
+  updates folder (plus the configured auto-backup folder), and the
+  one-time "Install unknown apps" permission is explained — install
+  still needs the user's tap. Wi-Fi-only and background auto-download
+  options live in Settings → About. Every new component routes
+  through the themed surface/hero tokens, so it follows the active
+  theme family.
+
 ### Changed
 
 - **Detail sheet redesign**: a Continue-next-episode button in the hero

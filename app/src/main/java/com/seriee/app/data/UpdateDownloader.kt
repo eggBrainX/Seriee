@@ -32,7 +32,7 @@ internal class DownloadSizeMismatchException(done: Long, total: Long) :
     IOException("download size mismatch: got $done bytes, expected $total")
 
 /** Leftover `.part` files older than this are swept before a new download. */
-internal const val STALE_DOWNLOAD_AGE_MS = 60L * 60 * 1000
+internal const val STALE_DOWNLOAD_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
 /** Completed APKs older than this are swept; shorter-lived ones may still be
  *  waiting for the installer handoff. */
@@ -78,10 +78,11 @@ internal suspend fun copyWithProgress(
     output: OutputStream,
     total: Long,
     maxBytes: Long,
+    initialDone: Long = 0L,
     onProgress: (done: Long, total: Long) -> Unit,
 ): Long {
     if (total > maxBytes) throw DownloadTooLargeException()
-    var done = 0L
+    var done = initialDone
     val buffer = ByteArray(64 * 1024)
     while (true) {
         currentCoroutineContext().ensureActive()
@@ -107,8 +108,9 @@ class UpdateDownloader(private val context: Context) {
 
     /**
      * Downloads [url] to `files/updates/[fileName]`, reporting bytes as they
-     * arrive. Returns the finished file, or null on failure (the partial file
-     * is deleted). Cancelling the calling coroutine aborts the transfer.
+     * arrive. Returns the finished file, or null on failure. A partial file
+     * is kept and resumed with a Range request on the next attempt;
+     * cancelling the calling coroutine aborts the transfer.
      */
     suspend fun download(
         url: String,
@@ -130,11 +132,16 @@ class UpdateDownloader(private val context: Context) {
         dir.mkdirs()
         cleanStaleDownloads(dir)
         val target = File(dir, fileName)
-        // Unique temp name: a cancelled download may still be blocked in a
-        // read when the user retries, and its cleanup must not delete the
-        // fresh attempt's part file.
-        val part = runCatching { File.createTempFile("$fileName.", ".part", dir) }
-            .getOrNull() ?: return@withContext null
+        // Deterministic part name so a cancelled/interrupted download
+        // resumes with a Range request instead of starting over
+        // (issue #598). The ViewModel runs one download at a time, so
+        // no second writer can share this file.
+        val part = File(dir, "$fileName.part")
+        var resumeFrom = if (part.isFile) part.length() else 0L
+        if (resumeFrom > MAX_BYTES) {
+            part.delete()
+            resumeFrom = 0L
+        }
         var connection: HttpURLConnection? = null
         try {
             var currentUrl = url
@@ -154,6 +161,9 @@ class UpdateDownloader(private val context: Context) {
                     setRequestProperty("Accept-Encoding", "identity")
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "Seriee-Android")
+                    if (resumeFrom > 0) {
+                        setRequestProperty("Range", "bytes=$resumeFrom-")
+                    }
                 }
                 connection = conn
                 val code = conn.responseCode
@@ -162,25 +172,33 @@ class UpdateDownloader(private val context: Context) {
                     conn.disconnect()
                     connection = null
                     if (next == null || ++redirects > MAX_REDIRECTS) {
-                        part.delete()
                         return@withContext null
                     }
                     currentUrl = next
                     continue
                 }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    // A 204/206 or other non-200 response is not a complete
-                    // APK; reject instead of handing an empty/partial file on.
+                if (code == 416 && resumeFrom > 0) {
+                    // Range not satisfiable: the part file no longer
+                    // matches the asset; drop it and fail so the retry
+                    // starts clean.
                     conn.disconnect()
                     connection = null
                     part.delete()
                     return@withContext null
                 }
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    conn.disconnect()
+                    connection = null
+                    return@withContext null
+                }
+                if (code == HttpURLConnection.HTTP_OK) {
+                    // Server ignored the Range header: restart from zero.
+                    resumeFrom = 0L
+                }
                 response = conn
             }
             val active = response
             if (active == null) {
-                part.delete()
                 return@withContext null
             }
             val encoding = active.contentEncoding
@@ -189,20 +207,20 @@ class UpdateDownloader(private val context: Context) {
                 // does not describe the decompressed bytes.
                 active.disconnect()
                 connection = null
-                part.delete()
                 return@withContext null
             }
-            val total = active.contentLengthLong
-            if (total == 0L) {
+            val remaining = active.contentLengthLong
+            if (remaining == 0L) {
                 active.disconnect()
                 connection = null
-                part.delete()
                 return@withContext null
             }
+            val total = if (remaining > 0) resumeFrom + remaining else -1L
             currentCoroutineContext().ensureActive()
-            val copied = part.outputStream().buffered().use { out ->
+            if (resumeFrom > 0) onProgress(resumeFrom, total)
+            val copied = java.io.FileOutputStream(part, resumeFrom > 0).buffered().use { out ->
                 active.inputStream.use { input ->
-                    copyWithProgress(input, out, total, MAX_BYTES, onProgress)
+                    copyWithProgress(input, out, total, MAX_BYTES, resumeFrom, onProgress)
                 }
             }
             if (copied <= 0L) throw IOException("empty update download")
@@ -212,10 +230,17 @@ class UpdateDownloader(private val context: Context) {
             }
             target
         } catch (error: CancellationException) {
-            part.delete()
+            // Keep the part file: the next attempt resumes from it.
             throw error
         } catch (error: Exception) {
-            part.delete()
+            // Keep the part file for resume; an oversized/mismatched
+            // body can never become valid, so drop those.
+            if (error is DownloadTooLargeException ||
+                error is DownloadSizeMismatchException ||
+                (part.isFile && part.length() == 0L)
+            ) {
+                part.delete()
+            }
             null
         } finally {
             connection?.disconnect()

@@ -414,6 +414,41 @@
     <string name="update_later">Later</string>
     <string name="update_up_to_date">You are on the latest version.</string>
     <string name="update_check_failed">Could not check for updates. Check your connection and try again.</string>
+    <string name="update_dialog_title">Seriee update available</string>
+    <string name="update_version_arrow">v%1$s → v%2$s</string>
+    <string name="update_size_wifi">%1$s · Wi-Fi recommended</string>
+    <string name="update_size_only">%1$s</string>
+    <string name="update_notes_new">New</string>
+    <string name="update_notes_fixes">Fixes</string>
+    <string name="update_notes_other">Also</string>
+    <string name="update_download_install">Download &amp; install</string>
+    <string name="update_skip_version">Skip this version</string>
+    <string name="update_downloading_title">Downloading update</string>
+    <string name="update_in_progress">In progress</string>
+    <string name="update_eta_seconds">about %1$d sec left</string>
+    <string name="update_eta_minutes">about %1$d min left</string>
+    <string name="update_leave_note">You can leave this screen — progress shows in a notification, and an interrupted download resumes.</string>
+    <string name="update_verifying">Verifying file and signature…</string>
+    <string name="update_backing_up">Backing up before update…</string>
+    <string name="update_ready_title">Ready to install</string>
+    <string name="update_ready_verified">File verified — checksum and signature match.</string>
+    <string name="update_ready_signature_only">File verified — signature matches this app.</string>
+    <string name="update_backup_done">Automatic backup saved before update.</string>
+    <string name="update_backup_failed">The pre-update backup could not be saved. Your library is untouched; install anyway or cancel and back up manually first.</string>
+    <string name="update_install_now">Install now</string>
+    <string name="update_install_anyway">Install anyway</string>
+    <string name="update_install_permission">The first time, Android asks to allow “Install unknown apps” for Seriee. Turn it on once and the next updates install directly.</string>
+    <string name="update_install_permission_button">Allow install permission</string>
+    <string name="update_verification_failed">Verification failed — the downloaded file does not match the release. It was deleted; try downloading again.</string>
+    <string name="update_wifi_blocked">Wi-Fi-only downloads are on. Connect to Wi-Fi, or turn the option off in Settings → About.</string>
+    <string name="update_notification_channel">App updates</string>
+    <string name="update_notification_downloading">Downloading Seriee v%1$s</string>
+    <string name="update_notification_ready">Seriee v%1$s is ready to install</string>
+    <string name="update_notification_ready_body">Tap to review and install. Nothing installs without your tap.</string>
+    <string name="update_wifi_only_title">Update downloads on Wi-Fi only</string>
+    <string name="update_wifi_only_desc">Wait for an unmetered network before downloading an update</string>
+    <string name="update_auto_download_title">Download updates in background</string>
+    <string name="update_auto_download_desc">Fetch new versions automatically; install still asks first</string>
 
     <!-- New features: poster, fetch, seasons -->
     <string name="poster_source_storage">Upload from device</string>
@@ -2162,4 +2197,5 @@
     <string name="changelog_125">Progress tab rebuilt: a compact header with streak/goal rings (tap for detail), an icon-only toolbar (search, filter, smart order, lock, view, spin, marathon — long-press names each icon), and ten icon-only view styles — Hero, Focus, Card, Compact, Grid 2, Grid 3, Banner, Rail, Timeline and Episode queue — with a long-press preview picker that also reorders sections. Smart sections (Finale this week, Almost done, Not continued for a while) join Tonight, Watching, Not started and Finished &amp; paused; every section collapses, empty sections hide, and cards gain quick actions (+1, snooze, finish season, spin from a section) while swipe, snooze, the progress lock and the unaired-episode gate stay as they were</string>
     <string name="changelog_126">Theme consistency pass: every tab and dialog now follows the active theme — Neo-Brutalism gets its thick border, hard shadow and 8dp corners on header/toolbar icon buttons, chips, cards and banners (no more plain pills or rounded gradient cards), Metro and Cyber stay flat with solid banners, and Glass/Classic keep their translucent gradient look. Progress, Library, Insights, Calendar, Discover, Settings, Look &amp; Feel, detail, add/edit and share surfaces all route through the same themed surface token</string>
     <string name="changelog_127">Detail sheet rebuilt: a Continue-next-episode button in the hero, title and season ratings on one row, and a single episode grid — season chips, 1–50 ranges for long seasons, a legend, and a play badge on episodes that have an offline file. Tapping an episode opens its panel (play in VLC/MX/other player when a file is attached, note, mark watched or up to here, attach or replace the file, scan a folder) instead of the old separate offline-player section with its duplicated episode numbers. Ongoing &amp; reminders, Collection &amp; lists, Poster &amp; language and History now sit in collapsed accordions, and every new component follows the active theme</string>
+    <string name="changelog_128">In-app updates completed: Seriee checks once a day on first open (manual check stays in Settings), shows old → new version with the APK size and a summarized New/Fixes changelog, and offers Download &amp; install, Later until tomorrow, or Skip this version. The themed download screen shows percent, MB and time left, can be left with a progress notification, and resumes after an interruption. Before install the file is verified against the release SHA-256 sums and this app signing certificate, an automatic backup is saved, and the one-time Install unknown apps permission is explained — install still needs your tap. Wi-Fi-only and background auto-download options live in Settings, and every new component follows the active theme</string>
 </resources>

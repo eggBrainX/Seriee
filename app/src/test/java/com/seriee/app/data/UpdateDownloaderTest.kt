@@ -166,7 +166,7 @@ class UpdateDownloaderTest {
     fun `stale cleanup removes old leftovers but keeps recent and unrelated files`() {
         val dir = Files.createTempDirectory("seriee-updates").toFile()
         try {
-            val now = STALE_APK_AGE_MS * 2
+            val now = maxOf(STALE_APK_AGE_MS, STALE_DOWNLOAD_AGE_MS) * 2
             val oldPart = File(dir, "old.part").apply {
                 writeText("old")
                 setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
@@ -179,11 +179,11 @@ class UpdateDownloaderTest {
                 writeText("apk")
                 setLastModified(now - STALE_APK_AGE_MS - 1)
             }
-            // A completed APK from a recent update is kept long enough for the
-            // pending installer handoff, even past the part-file cutoff.
+            // A completed APK from a recent update is kept for the
+            // pending installer handoff inside its own window.
             val recentApk = File(dir, "recent.apk").apply {
                 writeText("apk")
-                setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
+                setLastModified(now - 1_000)
             }
             val other = File(dir, "notes.txt").apply {
                 writeText("keep")

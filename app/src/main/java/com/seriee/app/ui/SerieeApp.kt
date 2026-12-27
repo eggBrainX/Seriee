@@ -56,6 +56,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
@@ -160,8 +161,12 @@ import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
 import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
+import com.seriee.app.UpdateDownloadPhase
 import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateDownloader
+import com.seriee.app.data.UpdateNoteGroup
+import com.seriee.app.data.UpdateNotification
+import com.seriee.app.data.UpdatePolicy
 import com.seriee.app.data.downloadFraction
 import com.seriee.app.data.formatDownloadSize
 import java.text.DateFormat
@@ -2287,108 +2292,423 @@ private fun LibraryRecoveryDialog(
     )
 }
 
-/** Update offer: the GitHub release notes (changelog) with a download action. */
+/**
+ * In-app update flow (#598): offer with summarized changelog, themed
+ * download screen, verified ready-to-install state. Every component
+ * routes through the themed surface/hero tokens and PrimaryButton, so
+ * shape, border, shadow and glass/flat/neon follow the active theme
+ * family (standing design rule).
+ */
 @Composable
 private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     val info = vm.updateInfo ?: return
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val p = LocalPalette.current
     val download = vm.updateDownload
-    val downloadFailedMessage = stringResource(R.string.update_download_failed)
-    // The finished APK is handed to the system installer from the UI.
-    LaunchedEffect(vm.pendingUpdateInstall) {
-        val file = vm.pendingUpdateInstall ?: return@LaunchedEffect
+    val phase = download.phase
+    val busy = download.running
+    val ready = phase == UpdateDownloadPhase.Ready ||
+        phase == UpdateDownloadPhase.BackupFailed
+
+    fun installNow() {
+        val file = vm.pendingUpdateInstall ?: return
         val install = UpdateDownloader(context.applicationContext).installIntent(file)
-        val started = install != null && runCatching { context.startActivity(install) }.isSuccess
+        val started = install != null &&
+            runCatching { context.startActivity(install) }.isSuccess
         if (!started && UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
-            // No installer could handle the APK: fall back to the release page
-            // instead of silently closing the dialog. Only a pinned GitHub URL
-            // may be opened as the fallback target.
             runCatching { uriHandler.openUri(info.pageUrl) }
         }
         vm.consumePendingUpdateInstall()
+        UpdateNotification.cancel(context.applicationContext)
         vm.dismissUpdate()
     }
-    val p = LocalPalette.current
-    AlertDialog(
-        shape = themedMenuShape(p),
-        containerColor = p.popupContainerColor(),
-        tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
-        onDismissRequest = { if (!download.running) vm.dismissUpdate() },
-        title = { ProvideUiScaleDensity { Text(stringResource(R.string.update_available_title, info.version)) } },
-        text = {
-          ProvideUiScaleDensity {
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!busy) vm.dismissUpdate() }
+    ) {
+        ProvideUiScaleDensity {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState())
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .themedSurface(SerieeShape.sheet, p.popupContainerColor(), elevated = true)
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (download.running) {
-                    if (download.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { downloadFraction(download.done, download.total) },
-                            modifier = Modifier.fillMaxWidth()
+                // Logo badge: hero surface so Neo/Metro/Cyber stay flat
+                // with their border/shadow/chamfer, Glass/Classic keep
+                // the gradient.
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .then(
+                            if (ready) {
+                                Modifier.themedSurface(
+                                    SerieeShape.pill, p.success, elevated = true
+                                )
+                            } else {
+                                Modifier.themedHeroSurface(SerieeShape.pill)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (ready) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = p.onPrimary,
+                            modifier = Modifier.size(40.dp)
                         )
                     } else {
-                        // No Content-Length: show an indeterminate bar rather
-                        // than a permanently empty 0% one.
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            "S",
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.onPrimaryAccent
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(
-                            R.string.update_download_progress,
-                            formatDownloadSize(download.done),
-                            if (download.total > 0) formatDownloadSize(download.total) else "…"
-                        ),
-                        fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                } else if (download.failed) {
-                    Text(downloadFailedMessage, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
                 }
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    if (info.notes.isBlank()) stringResource(R.string.update_notes_empty) else info.notes,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            }
-          }
-        },
-        confirmButton = {
-          ProvideUiScaleDensity {
-            if (download.running) {
-                TextButton(onClick = vm::cancelUpdateDownload) {
-                    Text(stringResource(R.string.cancel))
-                }
-            } else {
-                TextButton(onClick = {
-                    if (info.apkUrl == null) {
-                        // No APK asset: fall back to the release page.
-                        if (UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
-                            runCatching { uriHandler.openUri(info.pageUrl) }
+                    stringResource(
+                        when {
+                            ready -> R.string.update_ready_title
+                            busy -> R.string.update_downloading_title
+                            else -> R.string.update_dialog_title
                         }
-                        vm.dismissUpdate()
-                    } else {
-                        vm.startUpdateDownload(context)
+                    ),
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(
+                        R.string.update_version_arrow,
+                        vm.currentVersionName,
+                        info.version
+                    ),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.accentForeground,
+                    textAlign = TextAlign.Center
+                )
+                if (!ready && !busy) {
+                    info.apkSizeBytes?.let { size ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(
+                                if (vm.updateWifiOnly) {
+                                    R.string.update_size_wifi
+                                } else {
+                                    R.string.update_size_only
+                                },
+                                formatDownloadSize(size)
+                            ),
+                            fontSize = 13.sp,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                }) {
-                    Text(stringResource(R.string.update_download))
+                }
+                Spacer(Modifier.height(16.dp))
+
+                when {
+                    busy -> {
+                        val fraction = downloadFraction(download.done, download.total)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (phase) {
+                                        UpdateDownloadPhase.Verifying ->
+                                            R.string.update_verifying
+                                        UpdateDownloadPhase.BackingUp ->
+                                            R.string.update_backing_up
+                                        else -> R.string.update_in_progress
+                                    }
+                                ),
+                                fontSize = 13.sp,
+                                color = p.muted
+                            )
+                            if (phase == UpdateDownloadPhase.Downloading &&
+                                download.total > 0
+                            ) {
+                                Text(
+                                    "${(fraction * 100).roundToInt()}%",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        // Themed progress track/fill instead of the stock
+                        // Material indicator, which ignores the theme.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .themedSurface(SerieeShape.pill, p.chip)
+                        ) {
+                            if (download.total > 0 &&
+                                phase == UpdateDownloadPhase.Downloading
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                                        .height(10.dp)
+                                        .themedSurface(SerieeShape.pill, p.primary)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val eta = UpdatePolicy.etaSeconds(
+                            download.done,
+                            download.total,
+                            System.currentTimeMillis() - download.startedAtMs
+                        )
+                        Text(
+                            buildString {
+                                append(
+                                    stringResource(
+                                        R.string.update_download_progress,
+                                        formatDownloadSize(download.done),
+                                        if (download.total > 0) {
+                                            formatDownloadSize(download.total)
+                                        } else {
+                                            "…"
+                                        }
+                                    )
+                                )
+                                if (eta != null) {
+                                    append(" · ")
+                                    append(
+                                        if (eta < 60) {
+                                            stringResource(
+                                                R.string.update_eta_seconds, eta.toInt()
+                                            )
+                                        } else {
+                                            stringResource(
+                                                R.string.update_eta_minutes,
+                                                (eta / 60).toInt().coerceAtLeast(1)
+                                            )
+                                        }
+                                    )
+                                }
+                            },
+                            fontSize = 13.sp,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.update_leave_note),
+                            fontSize = 12.sp,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        TextButton(onClick = {
+                            vm.cancelUpdateDownload()
+                            UpdateNotification.cancel(context.applicationContext)
+                        }) {
+                            Text(
+                                stringResource(R.string.cancel),
+                                color = p.accentForeground
+                            )
+                        }
+                    }
+                    ready -> {
+                        Text(
+                            stringResource(
+                                if (info.checksumUrl != null) {
+                                    R.string.update_ready_verified
+                                } else {
+                                    R.string.update_ready_signature_only
+                                }
+                            ),
+                            fontSize = 14.sp,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (download.backupDone) {
+                            Text(
+                                stringResource(R.string.update_backup_done),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.successForeground,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Text(
+                                stringResource(R.string.update_backup_failed),
+                                fontSize = 13.sp,
+                                color = p.warningForeground,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        val canInstall = android.os.Build.VERSION.SDK_INT <
+                            android.os.Build.VERSION_CODES.O ||
+                            context.packageManager.canRequestPackageInstalls()
+                        if (!canInstall) {
+                            Text(
+                                stringResource(R.string.update_install_permission),
+                                fontSize = 13.sp,
+                                color = p.muted,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            PrimaryButton(
+                                text = stringResource(
+                                    R.string.update_install_permission_button
+                                ),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                android.provider.Settings
+                                                    .ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                android.net.Uri.parse(
+                                                    "package:${context.packageName}"
+                                                )
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        PrimaryButton(
+                            text = stringResource(
+                                if (download.backupDone) {
+                                    R.string.update_install_now
+                                } else {
+                                    R.string.update_install_anyway
+                                }
+                            ),
+                            onClick = { installNow() }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { vm.dismissUpdate() }) {
+                            Text(
+                                stringResource(R.string.update_later),
+                                color = p.accentForeground
+                            )
+                        }
+                    }
+                    else -> {
+                        if (download.wifiBlocked) {
+                            Text(
+                                stringResource(R.string.update_wifi_blocked),
+                                fontSize = 13.sp,
+                                color = p.warningForeground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        } else if (download.verificationFailed) {
+                            Text(
+                                stringResource(R.string.update_verification_failed),
+                                fontSize = 13.sp,
+                                color = p.dangerForeground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        } else if (download.failed) {
+                            Text(
+                                stringResource(R.string.update_download_failed),
+                                fontSize = 13.sp,
+                                color = p.dangerForeground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        val groups = remember(info.notes) {
+                            UpdatePolicy.summarizeNotes(info.notes)
+                        }
+                        if (groups.isEmpty()) {
+                            Text(
+                                stringResource(R.string.update_notes_empty),
+                                fontSize = 14.sp,
+                                color = p.muted,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                groups.forEach { group ->
+                                    Text(
+                                        stringResource(
+                                            when (group.kind) {
+                                                UpdateNoteGroup.Kind.New ->
+                                                    R.string.update_notes_new
+                                                UpdateNoteGroup.Kind.Fixes ->
+                                                    R.string.update_notes_fixes
+                                                UpdateNoteGroup.Kind.Other ->
+                                                    R.string.update_notes_other
+                                            }
+                                        ),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.accentForeground
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    group.items.forEach { item ->
+                                        Text(
+                                            "• $item",
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = p.text,
+                                            modifier = Modifier.padding(bottom = 4.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton(
+                            text = stringResource(R.string.update_download_install),
+                            onClick = {
+                                if (info.apkUrl == null) {
+                                    if (UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
+                                        runCatching { uriHandler.openUri(info.pageUrl) }
+                                    }
+                                    vm.dismissUpdate()
+                                } else {
+                                    vm.startUpdateDownload(context)
+                                }
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(onClick = { vm.laterUpdate() }) {
+                                Text(
+                                    stringResource(R.string.update_later),
+                                    color = p.accentForeground
+                                )
+                            }
+                            TextButton(onClick = { vm.skipUpdateVersion() }) {
+                                Text(
+                                    stringResource(R.string.update_skip_version),
+                                    color = p.muted
+                                )
+                            }
+                        }
+                    }
                 }
             }
-          }
-        },
-        dismissButton = {
-          if (!download.running) {
-            ProvideUiScaleDensity {
-                TextButton(onClick = { vm.dismissUpdate() }) {
-                    Text(stringResource(R.string.update_later))
-                }
-            }
-          }
         }
-    )
+    }
 }
 
 /**

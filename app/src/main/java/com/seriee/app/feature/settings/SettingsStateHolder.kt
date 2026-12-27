@@ -187,6 +187,12 @@ internal class SettingsStateHolder(
         mutableStateOf(repo.loadComingSoonPeriodicCheck())
     val comingSoonPeriodicCheck: Boolean get() = _comingSoonPeriodicCheck.value
 
+    private val _updateWifiOnly = mutableStateOf(repo.loadUpdateWifiOnly())
+    val updateWifiOnly: Boolean get() = _updateWifiOnly.value
+
+    private val _updateAutoDownload = mutableStateOf(repo.loadUpdateAutoDownload())
+    val updateAutoDownload: Boolean get() = _updateAutoDownload.value
+
     private val _chartGridColumns = mutableStateOf(repo.loadChartGridColumns())
     val chartGridColumns: Int get() = _chartGridColumns.value
 
@@ -282,6 +288,18 @@ internal class SettingsStateHolder(
         if (_comingSoonPeriodicCheck.value == value) return
         _comingSoonPeriodicCheck.value = value
         repo.saveComingSoonPeriodicCheck(value)
+    }
+
+    fun setUpdateWifiOnly(value: Boolean) {
+        if (_updateWifiOnly.value == value) return
+        _updateWifiOnly.value = value
+        repo.saveUpdateWifiOnly(value)
+    }
+
+    fun setUpdateAutoDownload(value: Boolean) {
+        if (_updateAutoDownload.value == value) return
+        _updateAutoDownload.value = value
+        repo.saveUpdateAutoDownload(value)
     }
 
     private val _language = mutableStateOf(repo.loadLanguage())
