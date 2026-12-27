@@ -386,6 +386,41 @@
     <string name="update_later">Nanti Saja</string>
     <string name="update_up_to_date">Anda sudah memakai versi terbaru.</string>
     <string name="update_check_failed">Gagal memeriksa pembaruan. Periksa koneksi Anda lalu coba lagi.</string>
+    <string name="update_dialog_title">Pembaruan Seriee tersedia</string>
+    <string name="update_version_arrow">v%1$s → v%2$s</string>
+    <string name="update_size_wifi">%1$s · Wi-Fi disarankan</string>
+    <string name="update_size_only">%1$s</string>
+    <string name="update_notes_new">Baru</string>
+    <string name="update_notes_fixes">Perbaikan</string>
+    <string name="update_notes_other">Lainnya</string>
+    <string name="update_download_install">Download &amp; install</string>
+    <string name="update_skip_version">Lewati versi ini</string>
+    <string name="update_downloading_title">Mengunduh pembaruan</string>
+    <string name="update_in_progress">Berlangsung</string>
+    <string name="update_eta_seconds">sekitar %1$d detik lagi</string>
+    <string name="update_eta_minutes">sekitar %1$d menit lagi</string>
+    <string name="update_leave_note">Bisa ditinggal — progres tampil di notifikasi, dan unduhan yang terputus dilanjutkan.</string>
+    <string name="update_verifying">Memverifikasi file dan tanda tangan…</string>
+    <string name="update_backing_up">Membuat backup sebelum pembaruan…</string>
+    <string name="update_ready_title">Siap diinstall</string>
+    <string name="update_ready_verified">File terverifikasi — checksum dan tanda tangan cocok.</string>
+    <string name="update_ready_signature_only">File terverifikasi — tanda tangan cocok dengan app ini.</string>
+    <string name="update_backup_done">Backup otomatis tersimpan sebelum pembaruan.</string>
+    <string name="update_backup_failed">Backup sebelum pembaruan gagal disimpan. Library Anda tidak berubah; install tetap atau batalkan dan backup manual dulu.</string>
+    <string name="update_install_now">Install sekarang</string>
+    <string name="update_install_anyway">Install tetap</string>
+    <string name="update_install_permission">Pertama kali Android minta izin “Install unknown apps” untuk Seriee. Aktifkan sekali, pembaruan berikutnya langsung terinstall.</string>
+    <string name="update_install_permission_button">Izinkan install</string>
+    <string name="update_verification_failed">Verifikasi gagal — file unduhan tidak cocok dengan rilis. File dihapus; coba unduh lagi.</string>
+    <string name="update_wifi_blocked">Unduhan hanya Wi-Fi aktif. Sambungkan ke Wi-Fi, atau matikan opsinya di Pengaturan → Tentang.</string>
+    <string name="update_notification_channel">Pembaruan app</string>
+    <string name="update_notification_downloading">Mengunduh Seriee v%1$s</string>
+    <string name="update_notification_ready">Seriee v%1$s siap diinstall</string>
+    <string name="update_notification_ready_body">Ketuk untuk meninjau dan install. Tidak ada yang terinstall tanpa ketukan Anda.</string>
+    <string name="update_wifi_only_title">Unduh pembaruan hanya Wi-Fi</string>
+    <string name="update_wifi_only_desc">Tunggu jaringan tanpa kuota sebelum mengunduh pembaruan</string>
+    <string name="update_auto_download_title">Unduh pembaruan di latar</string>
+    <string name="update_auto_download_desc">Ambil versi baru otomatis; install tetap minta izin dulu</string>
 
     <!-- Fitur baru: poster, fetch, season -->
     <string name="poster_source_storage">Upload dari perangkat</string>
@@ -2142,4 +2177,5 @@
     <string name="changelog_125">Tab Progress dirombak total: header ringkas dengan ring streak/target (ketuk untuk detail), toolbar ikon saja (cari, filter, urutan pintar, kunci, tampilan, spin, maraton — tekan lama menyebut nama ikon), dan sepuluh gaya tampilan ikon saja — Hero, Fokus, Kartu, Ringkas, Grid 2, Grid 3, Banner, Rail, Timeline, dan Antrean episode — dengan pemilih pratinjau tekan-lama yang juga mengatur urutan seksi. Seksi pintar (Finale minggu ini, Hampir selesai, Lama tidak dilanjut) bergabung dengan Malam ini, Sedang ditonton, Belum mulai, dan Selesai &amp; dijeda; semua seksi bisa dilipat, seksi kosong disembunyikan, dan kartu mendapat aksi cepat (+1, tunda, selesaikan musim, spin dari seksi) sementara geser, tunda, kunci progress, dan gerbang episode belum tayang tetap seperti semula</string>
     <string name="changelog_126">Penyelarasan tema: semua tab dan dialog kini mengikuti tema aktif — Neo-Brutalism mendapat border tebal, bayangan keras dan sudut 8dp di tombol ikon header/toolbar, chip, kartu dan banner (tidak ada lagi pill polos atau kartu gradient membulat), Metro dan Cyber tetap datar dengan banner solid, dan Glass/Klasik mempertahankan tampilan gradient tembus pandangnya. Permukaan Progress, Pustaka, Wawasan, Kalender, Jelajah, Pengaturan, Tampilan, detail, tambah/edit dan bagikan semua lewat token permukaan bertema yang sama</string>
     <string name="changelog_127">Halaman detail dibangun ulang: tombol Lanjut episode berikutnya di hero, rating judul dan season dalam satu baris, dan satu grid episode — chip season, rentang 1–50 untuk musim panjang, legenda, dan badge putar pada episode yang punya file offline. Ketuk episode membuka panelnya (putar di VLC/MX/player lain jika file terlampir, catatan, tandai ditonton atau sampai sini, lampirkan atau ganti file, scan folder), menggantikan bagian player offline lama dengan angka episode dobel. Ongoing &amp; pengingat, Koleksi &amp; daftar, Poster &amp; bahasa, dan Riwayat kini di accordion tertutup, dan semua komponen baru mengikuti tema aktif</string>
+    <string name="changelog_128">Pembaruan dalam app dilengkapi: Seriee memeriksa sekali sehari saat pertama dibuka (cek manual tetap di Pengaturan), menampilkan versi lama → baru dengan ukuran APK dan ringkasan changelog Baru/Perbaikan, serta pilihan Download &amp; install, Nanti sampai besok, atau Lewati versi ini. Layar unduh bertema menampilkan persen, MB dan sisa waktu, bisa ditinggal dengan notifikasi progres, dan dilanjutkan setelah terputus. Sebelum install file diverifikasi terhadap SHA-256 rilis dan sertifikat tanda tangan app ini, backup otomatis disimpan, dan izin Install unknown apps sekali dijelaskan — install tetap perlu ketukan Anda. Opsi hanya Wi-Fi dan unduh otomatis di latar ada di Pengaturan, dan semua komponen baru mengikuti tema aktif</string>
 </resources>

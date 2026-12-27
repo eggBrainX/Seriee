@@ -13,8 +13,14 @@ data class UpdateInfo(
     val notes: String,
     /** Web page of the release, used when there is no APK asset. */
     val pageUrl: String,
-    /** Direct download of the first .apk asset, when the release carries one. */
-    val apkUrl: String?
+    /** Direct download of the APK asset for this device, when present. */
+    val apkUrl: String?,
+    /** Asset file name of [apkUrl] (for the SHA256SUMS lookup). */
+    val apkName: String? = null,
+    /** Asset size in bytes from the release payload, when reported. */
+    val apkSizeBytes: Long? = null,
+    /** Direct download of the release SHA256SUMS asset, when present. */
+    val checksumUrl: String? = null,
 )
 
 @Serializable
@@ -30,6 +36,7 @@ private data class GithubReleaseDto(
 private data class GithubAssetDto(
     val name: String? = null,
     val browser_download_url: String? = null,
+    val size: Long? = null,
 )
 
 /**
@@ -200,11 +207,22 @@ object UpdateChecker {
             deviceAbis,
             version
         )
+        val apkAsset = root.assets.firstOrNull {
+            it.browser_download_url?.trim() == apk && apk != null
+        }
+        val checksumAsset = root.assets.firstOrNull {
+            it.name.equals("SHA256SUMS.txt", ignoreCase = true) ||
+                it.name.equals("SHA256SUMS", ignoreCase = true)
+        }
         return UpdateInfo(
             version = version,
             notes = cleanNotesForDisplay(root.body.orEmpty()),
             pageUrl = root.html_url?.takeIf { isTrustedUpdateUrl(it) } ?: RELEASES_PAGE_URL,
-            apkUrl = apk
+            apkUrl = apk,
+            apkName = apkAsset?.name,
+            apkSizeBytes = apkAsset?.size?.takeIf { it > 0 },
+            checksumUrl = checksumAsset?.browser_download_url?.trim()
+                ?.takeIf { it.isNotEmpty() && isTrustedUpdateUrl(it) },
         )
     }
 

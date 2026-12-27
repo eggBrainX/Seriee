@@ -107,6 +107,10 @@ import com.seriee.app.ui.NeoTone
 import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateDownloader
 import com.seriee.app.data.UpdateInfo
+import com.seriee.app.data.UpdateNotification
+import com.seriee.app.data.UpdatePolicy
+import com.seriee.app.data.UpdateVerification
+import com.seriee.app.data.UpdateVerifier
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.WatchStatus
@@ -282,17 +286,42 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val updateDownloadLock = Any()
 
-    fun startUpdateDownload(context: Context) {
+    fun startUpdateDownload(context: Context, automatic: Boolean = false) {
         val info = _updateInfo.value ?: return
         val url = info.apkUrl ?: return
         if (!UpdateChecker.isTrustedUpdateUrl(url)) return
+        // Wi-Fi-only / Data Saver gate (#598): an automatic download
+        // waits for an unmetered network; a manual tap explains itself
+        // in the dialog instead of silently doing nothing.
+        if (!UpdatePolicy.downloadAllowed(
+                wifiOnly = settings.updateWifiOnly,
+                dataSaver = settings.dataSaver,
+                unmetered = UnmeteredNetwork.unmetered.value,
+                automatic = automatic,
+            )
+        ) {
+            if (!automatic) {
+                synchronized(updateDownloadLock) {
+                    if (!updateDownload.running) {
+                        updateDownload = updateDownload.copy(wifiBlocked = true)
+                    }
+                }
+            }
+            return
+        }
         val generation = synchronized(updateDownloadLock) {
             if (updateDownload.running) return
             updateDownloadJob?.cancel()
-            updateDownload = UpdateDownloadState(running = true)
+            updateDownload = UpdateDownloadState(
+                running = true,
+                phase = UpdateDownloadPhase.Downloading,
+                total = info.apkSizeBytes ?: 0L,
+                startedAtMs = System.currentTimeMillis(),
+            )
             ++updateDownloadGeneration
         }
         val appContext = context.applicationContext
+        var lastNotifiedPercent = -1
         val job = viewModelScope.launch {
             val file = UpdateDownloader(appContext).download(
                 url,
@@ -306,24 +335,120 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             updateDownload.copy(done = done, total = total)
                     }
                 }
+                val percent = if (total > 0) ((done * 100) / total).toInt() else -1
+                if (percent != lastNotifiedPercent) {
+                    lastNotifiedPercent = percent
+                    UpdateNotification.showProgress(
+                        appContext, info.version, done, total
+                    )
+                }
             }
-            // Cancel bumps the generation: a cancelled transfer's late
-            // completion must not overwrite the reset state or launch the
-            // installer. The check-and-assign is atomic against Cancel.
+            if (file == null) {
+                synchronized(updateDownloadLock) {
+                    if (updateDownloadGeneration == generation) {
+                        updateDownload = updateDownload.copy(
+                            running = false,
+                            failed = true,
+                            phase = UpdateDownloadPhase.Failed,
+                        )
+                    }
+                }
+                UpdateNotification.cancel(appContext)
+                return@launch
+            }
+            // Verify before anything is offered for install: SHA-256
+            // from the release sums (when published) plus the signing
+            // certificate/package match against the installed build.
             synchronized(updateDownloadLock) {
                 if (updateDownloadGeneration == generation) {
                     updateDownload = updateDownload.copy(
-                        running = false, failed = file == null
+                        phase = UpdateDownloadPhase.Verifying
                     )
-                    if (file != null) pendingUpdateInstall = file
                 }
             }
+            val verification = withContext(Dispatchers.IO) {
+                UpdateVerifier.verify(appContext, file, info)
+            }
+            if (verification == UpdateVerification.Failed) {
+                withContext(Dispatchers.IO) { runCatching { file.delete() } }
+                synchronized(updateDownloadLock) {
+                    if (updateDownloadGeneration == generation) {
+                        updateDownload = updateDownload.copy(
+                            running = false,
+                            failed = true,
+                            phase = UpdateDownloadPhase.Failed,
+                            verificationFailed = true,
+                        )
+                    }
+                }
+                UpdateNotification.cancel(appContext)
+                return@launch
+            }
+            // Automatic backup before update: a full backup in the
+            // app's updates dir (restorable from Backup & Restore),
+            // plus the user's auto-backup folder when configured.
+            synchronized(updateDownloadLock) {
+                if (updateDownloadGeneration == generation) {
+                    updateDownload = updateDownload.copy(
+                        phase = UpdateDownloadPhase.BackingUp,
+                        verified = true,
+                    )
+                }
+            }
+            val backupOk = runCatching {
+                val dir = java.io.File(appContext.filesDir, "updates").apply { mkdirs() }
+                val backupFile = java.io.File(
+                    dir, "pre-update-backup-${info.version}.zip"
+                )
+                backupHolder.exportFullBackup(
+                    appContext, Uri.fromFile(backupFile), null
+                ).isSuccess
+            }.getOrDefault(false)
+            backupHolder.maybeAutoBackup(appContext, force = true)
+            synchronized(updateDownloadLock) {
+                if (updateDownloadGeneration == generation) {
+                    updateDownload = updateDownload.copy(
+                        running = false,
+                        phase = if (backupOk) {
+                            UpdateDownloadPhase.Ready
+                        } else {
+                            UpdateDownloadPhase.BackupFailed
+                        },
+                        backupDone = backupOk,
+                    )
+                    pendingUpdateInstall = file
+                }
+            }
+            UpdateNotification.showReady(appContext, info.version)
         }
         synchronized(updateDownloadLock) {
             if (updateDownloadGeneration == generation) {
                 updateDownloadJob = job
             } else {
                 job.cancel()
+            }
+        }
+    }
+
+    /** "Later": snooze the automatic offer until tomorrow. */
+    fun laterUpdate() {
+        repo.saveUpdateLaterUntil(UpdatePolicy.laterUntilMs(System.currentTimeMillis()))
+        dismissUpdate()
+    }
+
+    /** "Skip this version": never auto-offer it again (manual still can). */
+    fun skipUpdateVersion() {
+        _updateInfo.value?.let { repo.saveSkippedUpdateVersion(it.version) }
+        dismissUpdate()
+    }
+
+    /** Proceed to the ready state after a failed pre-update backup. */
+    fun continueUpdateWithoutBackup() {
+        synchronized(updateDownloadLock) {
+            if (updateDownload.phase == UpdateDownloadPhase.BackupFailed) {
+                updateDownload = updateDownload.copy(
+                    phase = UpdateDownloadPhase.Ready
+                )
             }
         }
     }
@@ -718,6 +843,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         settings.setSettingsTilesEnabled(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val comingSoonPeriodicCheck: Boolean get() = settings.comingSoonPeriodicCheck
+    val updateWifiOnly: Boolean get() = settings.updateWifiOnly
+    fun setUpdateWifiOnly(value: Boolean) = settings.setUpdateWifiOnly(value)
+    val updateAutoDownload: Boolean get() = settings.updateAutoDownload
+    fun setUpdateAutoDownload(value: Boolean) = settings.setUpdateAutoDownload(value)
     fun setComingSoonPeriodicCheck(value: Boolean) {
         settings.setComingSoonPeriodicCheck(value)
         if (value) maybePeriodicScheduleCheck()
@@ -2732,16 +2861,21 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     ) = backupHolder.startPreviewBackupTitleCount(context, uri, password, onFailure)
 
     /**
-     * Asks GitHub Releases whether a newer Seriee version exists. Automatic
-     * checks run on every app open, stay silent on failure, and re-offer
-     * a version dismissed with "Later" on a previous open; manual checks always
-     * run and report their outcome with a Toast.
+     * Asks GitHub Releases whether a newer Seriee version exists.
+     * Automatic checks run at most once per local day on first open
+     * (#598), stay silent on failure, and honour the Later snooze and
+     * Skip-this-version choices; manual checks always run, bypass every
+     * gate, and report their outcome with a Toast.
      */
     fun checkForUpdates(context: Context, manual: Boolean) {
         if (_updateCheckRunning.value) {
             if (manual) updateCheckManualPending = true
             return
         }
+        if (!manual && !UpdatePolicy.autoCheckDue(
+                repo.loadLastUpdateCheckAt(), System.currentTimeMillis()
+            )
+        ) return
         // Data saver (#18): the automatic check waits for Wi-Fi; a
         // manual check is an explicit user action and always runs.
         if (!manual && !DataSaverPolicy.backgroundRefreshAllowed(
@@ -2756,8 +2890,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             _updateCheckRunning.value = false
             val reportManual = updateCheckManualPending
             updateCheckManualPending = false
-            // Stamp successful checks (informational only — automatic
-            // checks are deliberately not throttled anymore).
+            // Stamp successful checks: the once-per-day automatic gate
+            // reads this. A failed check does not stamp, so the next
+            // open retries instead of waiting a day.
             if (latest != null) repo.saveLastUpdateCheckAt(System.currentTimeMillis())
             if (latest == null) {
                 if (reportManual) {
@@ -2766,17 +2901,31 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val newer = UpdateChecker.compareVersions(latest.version, currentVersionName) > 0
-            if (newer) {
+            val offerAllowed = reportManual || UpdatePolicy.autoOfferAllowed(
+                version = latest.version,
+                skippedVersion = repo.loadSkippedUpdateVersion(),
+                laterUntilMs = repo.loadUpdateLaterUntil(),
+                nowMs = System.currentTimeMillis(),
+            )
+            if (newer && offerAllowed) {
                 _updateInfo.value = latest
+                // Background auto-download (opt-in): fetch now, install
+                // still waits for the user's consent in the dialog.
+                if (!reportManual && settings.updateAutoDownload &&
+                    latest.apkUrl != null
+                ) {
+                    startUpdateDownload(context, automatic = true)
+                }
             } else if (reportManual) {
                 Toast.makeText(context, context.getString(R.string.update_up_to_date), Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    /** Closes the update dialog for this session; the next app open checks again and re-offers. */
+    /** Closes the update dialog for this session without snoozing or skipping. */
     fun dismissUpdate() {
         _updateInfo.value = null
+        if (!updateDownload.running) pendingUpdateInstall = null
         // A stale failure must not greet the next manual check in the
         // same session before any new download runs (hunt7 B).
         synchronized(updateDownloadLock) {
@@ -2805,12 +2954,23 @@ private const val AUTOMATION_SNAPSHOT_ATTEMPTS = 4
 private const val AUTOMATION_ACTED_RETRY_ATTEMPTS = 120
 private const val AUTOMATION_ACTED_RETRY_DELAY_MS = 5_000L
 
-/** In-app update download progress: bytes so far, total when known, failure flag. */
+/** Phase of the in-app update flow (#598). */
+enum class UpdateDownloadPhase {
+    Idle, Downloading, Verifying, BackingUp, Ready, BackupFailed, Failed
+}
+
+/** In-app update download progress: bytes so far, total when known, phase. */
 data class UpdateDownloadState(
     val running: Boolean = false,
     val done: Long = 0,
     val total: Long = 0,
     val failed: Boolean = false,
+    val phase: UpdateDownloadPhase = UpdateDownloadPhase.Idle,
+    val startedAtMs: Long = 0,
+    val verified: Boolean = false,
+    val verificationFailed: Boolean = false,
+    val backupDone: Boolean = false,
+    val wifiBlocked: Boolean = false,
 )
 
 data class BackupImportResult(

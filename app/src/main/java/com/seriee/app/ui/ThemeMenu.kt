@@ -53,6 +53,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BugReport
@@ -838,6 +839,15 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.about_title),
                         stringResource(R.string.settings_group_about), "about tentang version versi"
                     )
+                    val updateOptionsMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.update_wifi_only_title),
+                        stringResource(R.string.settings_group_about),
+                        "update pembaruan wifi wi-fi download unduh background latar otomatis"
+                    ) || settingsRowMatches(
+                        settingsQuery, stringResource(R.string.update_auto_download_title),
+                        stringResource(R.string.settings_group_about),
+                        "update pembaruan wifi wi-fi download unduh background latar otomatis"
+                    )
                     // Look & Feel settings live in the palette menu,
                     // outside Settings (#516): index them here so a
                     // search for "theme/tab/data saver/ukuran" finds a
@@ -867,7 +877,7 @@ fun SerieeOverflowMenu(
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
                     val showGroupAutomation = automationMatches || experimentalMatches || comingSoonPeriodicMatches
-                    val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
+                    val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches || updateOptionsMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
                     val onAppLockToggle: (Boolean) -> Unit = { enable ->
@@ -1146,6 +1156,24 @@ fun SerieeOverflowMenu(
                                             loading = vm.updateCheckRunning
                                         ) { onCheckUpdates() }
                                     )
+                                    if (updateOptionsMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Wifi,
+                                            stringResource(R.string.update_wifi_only_title),
+                                            onOff(vm.updateWifiOnly),
+                                            checked = vm.updateWifiOnly,
+                                            onToggle = vm::setUpdateWifiOnly
+                                        )
+                                    )
+                                    if (updateOptionsMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.SystemUpdate,
+                                            stringResource(R.string.update_auto_download_title),
+                                            onOff(vm.updateAutoDownload),
+                                            checked = vm.updateAutoDownload,
+                                            onToggle = vm::setUpdateAutoDownload
+                                        )
+                                    )
                                     if (changelogMatches) add(
                                         SettingsTileEntry(
                                             Icons.Filled.Campaign,
@@ -1393,6 +1421,28 @@ fun SerieeOverflowMenu(
                             ) {
                                 onCheckUpdates()
                             }
+                        }
+                        if (updateOptionsMatches) {
+                            SwitchRow(
+                                title = stringResource(
+                                    R.string.update_wifi_only_title
+                                ),
+                                subtitle = stringResource(
+                                    R.string.update_wifi_only_desc
+                                ),
+                                checked = vm.updateWifiOnly,
+                                onCheckedChange = vm::setUpdateWifiOnly
+                            )
+                            SwitchRow(
+                                title = stringResource(
+                                    R.string.update_auto_download_title
+                                ),
+                                subtitle = stringResource(
+                                    R.string.update_auto_download_desc
+                                ),
+                                checked = vm.updateAutoDownload,
+                                onCheckedChange = vm::setUpdateAutoDownload
+                            )
                         }
                         if (changelogMatches) {
                             Row(

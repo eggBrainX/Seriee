@@ -2632,6 +2632,19 @@ class SerieeRepository(context: Context) {
     fun loadSkippedUpdateVersion(): String = prefs.safeGetString(KEY_SKIPPED_UPDATE, "") ?: ""
     fun saveSkippedUpdateVersion(v: String) =
         prefs.edit().putString(KEY_SKIPPED_UPDATE, v).apply()
+    // In-app update flow (#598): "Later" snooze plus the download options.
+    fun loadUpdateLaterUntil(): Long = prefs.safeGetLong(KEY_UPDATE_LATER_UNTIL, 0L)
+    fun saveUpdateLaterUntil(ms: Long) =
+        prefs.edit().putLong(KEY_UPDATE_LATER_UNTIL, ms).apply()
+    fun loadUpdateWifiOnly(): Boolean = prefs.safeGetBoolean(KEY_UPDATE_WIFI_ONLY, true)
+    fun saveUpdateWifiOnly(value: Boolean) {
+        prefs.edit().putBoolean(KEY_UPDATE_WIFI_ONLY, value).apply()
+    }
+    fun loadUpdateAutoDownload(): Boolean =
+        prefs.safeGetBoolean(KEY_UPDATE_AUTO_DOWNLOAD, false)
+    fun saveUpdateAutoDownload(value: Boolean) {
+        prefs.edit().putBoolean(KEY_UPDATE_AUTO_DOWNLOAD, value).apply()
+    }
     // Airing refresh backoff: when the last refresh pass was attempted, so
     // reopening the app repeatedly does not hammer AniList/TVmaze.
     fun loadLastAiringRefreshAt(): Long = prefs.safeGetLong(KEY_LAST_AIRING_REFRESH, 0L)
@@ -3563,6 +3576,9 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         const val KEY_LAST_AIRING_REFRESH = "last_airing_refresh_at"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
+        const val KEY_UPDATE_LATER_UNTIL = "update_later_until"
+        const val KEY_UPDATE_WIFI_ONLY = "update_wifi_only"
+        const val KEY_UPDATE_AUTO_DOWNLOAD = "update_auto_download"
         const val KEY_PENDING_BACKUP_PROMPT = "pending_backup_prompt"
         const val KEY_BACKUP_PROMPTED_AT_COUNT = "backup_prompted_at_count"
         const val KEY_WEEKLY_GOAL = "weekly_goal_episodes"
