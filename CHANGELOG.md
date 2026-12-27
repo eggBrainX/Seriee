@@ -6,6 +6,21 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Detail sheet redesign**: a Continue-next-episode button in the hero
+  (plays the offline file when one is attached), title and season
+  ratings on one row, and a single episode grid — season chips, 1–50
+  range pages for long seasons, a status legend, and a play badge on
+  episodes with an offline file. Tapping an episode opens its action
+  panel (VLC/MX/other player only when a file exists, note, mark
+  watched or up to here, attach/replace file, scan folder), replacing
+  the separate offline-player section and its duplicated episode
+  numbers. Ongoing & reminders, Collection & lists, Poster & language
+  and History move into collapsed accordions. Every new component
+  routes through the themed surface token, so shape, border, shadow
+  and glass/flat/neon treatment follow the active theme family.
+
 ### Fixed
 
 - **Theme consistency across every tab and dialog**: Neo-Brutalism now

@@ -1455,6 +1455,27 @@
     <string name="detail_new_list_title">Daftar Baru</string>
     <string name="detail_list_name_label">Nama daftar</string>
     <string name="detail_create">Buat</string>
+    <string name="detail_continue_episode">Lanjut Ep %1$d</string>
+    <string name="detail_episode_legend">Ditonton · berikutnya berbingkai · redup = belum tayang · badge putar = file offline</string>
+    <string name="detail_episode_has_file_desc">file offline tersedia</string>
+    <string name="detail_episode_next_desc">episode berikutnya</string>
+    <string name="detail_episode_watched_state">Sudah ditonton</string>
+    <string name="detail_episode_unwatched_state">Belum ditonton</string>
+    <string name="detail_episode_unaired_state">Belum tayang</string>
+    <string name="detail_mark_up_to_here">Tandai sampai sini</string>
+    <string name="detail_mark_unwatched">Tandai belum ditonton</string>
+    <string name="detail_attach_file">Lampirkan file</string>
+    <string name="detail_replace_file">Ganti file</string>
+    <string name="detail_scan_folder">Scan folder</string>
+    <string name="detail_no_file">Belum ada file offline untuk episode ini</string>
+    <string name="detail_accordion_ongoing">Ongoing &amp; pengingat</string>
+    <string name="detail_accordion_collection">Koleksi &amp; daftar</string>
+    <string name="detail_accordion_poster">Poster &amp; bahasa</string>
+    <string name="detail_accordion_history">Riwayat</string>
+    <string name="detail_history_empty">Belum ada riwayat tonton untuk judul ini</string>
+    <string name="detail_history_event">S%1$dE%2$d · %3$s</string>
+    <string name="detail_rating_row">Rating</string>
+    <string name="detail_season_specials">Spesial</string>
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
     <string name="auto_backup_title">Backup Otomatis</string>
@@ -2120,4 +2141,5 @@
     <string name="progress_empty_spin">Spin untuk menonton</string>
     <string name="changelog_125">Tab Progress dirombak total: header ringkas dengan ring streak/target (ketuk untuk detail), toolbar ikon saja (cari, filter, urutan pintar, kunci, tampilan, spin, maraton — tekan lama menyebut nama ikon), dan sepuluh gaya tampilan ikon saja — Hero, Fokus, Kartu, Ringkas, Grid 2, Grid 3, Banner, Rail, Timeline, dan Antrean episode — dengan pemilih pratinjau tekan-lama yang juga mengatur urutan seksi. Seksi pintar (Finale minggu ini, Hampir selesai, Lama tidak dilanjut) bergabung dengan Malam ini, Sedang ditonton, Belum mulai, dan Selesai &amp; dijeda; semua seksi bisa dilipat, seksi kosong disembunyikan, dan kartu mendapat aksi cepat (+1, tunda, selesaikan musim, spin dari seksi) sementara geser, tunda, kunci progress, dan gerbang episode belum tayang tetap seperti semula</string>
     <string name="changelog_126">Penyelarasan tema: semua tab dan dialog kini mengikuti tema aktif — Neo-Brutalism mendapat border tebal, bayangan keras dan sudut 8dp di tombol ikon header/toolbar, chip, kartu dan banner (tidak ada lagi pill polos atau kartu gradient membulat), Metro dan Cyber tetap datar dengan banner solid, dan Glass/Klasik mempertahankan tampilan gradient tembus pandangnya. Permukaan Progress, Pustaka, Wawasan, Kalender, Jelajah, Pengaturan, Tampilan, detail, tambah/edit dan bagikan semua lewat token permukaan bertema yang sama</string>
+    <string name="changelog_127">Halaman detail dibangun ulang: tombol Lanjut episode berikutnya di hero, rating judul dan season dalam satu baris, dan satu grid episode — chip season, rentang 1–50 untuk musim panjang, legenda, dan badge putar pada episode yang punya file offline. Ketuk episode membuka panelnya (putar di VLC/MX/player lain jika file terlampir, catatan, tandai ditonton atau sampai sini, lampirkan atau ganti file, scan folder), menggantikan bagian player offline lama dengan angka episode dobel. Ongoing &amp; pengingat, Koleksi &amp; daftar, Poster &amp; bahasa, dan Riwayat kini di accordion tertutup, dan semua komponen baru mengikuti tema aktif</string>
 </resources>

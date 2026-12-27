@@ -1472,6 +1472,27 @@
     <string name="detail_new_list_title">New List</string>
     <string name="detail_list_name_label">List name</string>
     <string name="detail_create">Create</string>
+    <string name="detail_continue_episode">Continue Ep %1$d</string>
+    <string name="detail_episode_legend">Watched · next is outlined · dim = not aired yet · play badge = offline file</string>
+    <string name="detail_episode_has_file_desc">offline file available</string>
+    <string name="detail_episode_next_desc">next episode</string>
+    <string name="detail_episode_watched_state">Watched</string>
+    <string name="detail_episode_unwatched_state">Not watched yet</string>
+    <string name="detail_episode_unaired_state">Not aired yet</string>
+    <string name="detail_mark_up_to_here">Mark up to here</string>
+    <string name="detail_mark_unwatched">Mark not watched</string>
+    <string name="detail_attach_file">Attach file</string>
+    <string name="detail_replace_file">Replace file</string>
+    <string name="detail_scan_folder">Scan folder</string>
+    <string name="detail_no_file">No offline file for this episode yet</string>
+    <string name="detail_accordion_ongoing">Ongoing &amp; reminders</string>
+    <string name="detail_accordion_collection">Collection &amp; lists</string>
+    <string name="detail_accordion_poster">Poster &amp; language</string>
+    <string name="detail_accordion_history">History</string>
+    <string name="detail_history_empty">No watch events for this title yet</string>
+    <string name="detail_history_event">S%1$dE%2$d · %3$s</string>
+    <string name="detail_rating_row">Rating</string>
+    <string name="detail_season_specials">Specials</string>
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
@@ -2140,4 +2161,5 @@
     <string name="progress_empty_spin">Spin to watch</string>
     <string name="changelog_125">Progress tab rebuilt: a compact header with streak/goal rings (tap for detail), an icon-only toolbar (search, filter, smart order, lock, view, spin, marathon — long-press names each icon), and ten icon-only view styles — Hero, Focus, Card, Compact, Grid 2, Grid 3, Banner, Rail, Timeline and Episode queue — with a long-press preview picker that also reorders sections. Smart sections (Finale this week, Almost done, Not continued for a while) join Tonight, Watching, Not started and Finished &amp; paused; every section collapses, empty sections hide, and cards gain quick actions (+1, snooze, finish season, spin from a section) while swipe, snooze, the progress lock and the unaired-episode gate stay as they were</string>
     <string name="changelog_126">Theme consistency pass: every tab and dialog now follows the active theme — Neo-Brutalism gets its thick border, hard shadow and 8dp corners on header/toolbar icon buttons, chips, cards and banners (no more plain pills or rounded gradient cards), Metro and Cyber stay flat with solid banners, and Glass/Classic keep their translucent gradient look. Progress, Library, Insights, Calendar, Discover, Settings, Look &amp; Feel, detail, add/edit and share surfaces all route through the same themed surface token</string>
+    <string name="changelog_127">Detail sheet rebuilt: a Continue-next-episode button in the hero, title and season ratings on one row, and a single episode grid — season chips, 1–50 ranges for long seasons, a legend, and a play badge on episodes that have an offline file. Tapping an episode opens its panel (play in VLC/MX/other player when a file is attached, note, mark watched or up to here, attach or replace the file, scan a folder) instead of the old separate offline-player section with its duplicated episode numbers. Ongoing &amp; reminders, Collection &amp; lists, Poster &amp; language and History now sit in collapsed accordions, and every new component follows the active theme</string>
 </resources>
