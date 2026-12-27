@@ -236,7 +236,8 @@ class UpdateDownloader(private val context: Context) {
             // Keep the part file for resume; an oversized/mismatched
             // body can never become valid, so drop those.
             if (error is DownloadTooLargeException ||
-                error is DownloadSizeMismatchException
+                error is DownloadSizeMismatchException ||
+                (part.isFile && part.length() == 0L)
             ) {
                 part.delete()
             }

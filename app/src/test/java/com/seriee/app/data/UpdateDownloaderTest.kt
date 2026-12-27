@@ -166,7 +166,7 @@ class UpdateDownloaderTest {
     fun `stale cleanup removes old leftovers but keeps recent and unrelated files`() {
         val dir = Files.createTempDirectory("seriee-updates").toFile()
         try {
-            val now = STALE_APK_AGE_MS * 2
+            val now = maxOf(STALE_APK_AGE_MS, STALE_DOWNLOAD_AGE_MS) * 2
             val oldPart = File(dir, "old.part").apply {
                 writeText("old")
                 setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
