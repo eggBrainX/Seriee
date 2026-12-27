@@ -85,8 +85,12 @@ object UpdateNotification {
             .setOnlyAlertOnce(true)
             .setContentIntent(tapIntent(context))
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the post.
         }
     }
 
@@ -100,8 +104,12 @@ object UpdateNotification {
             .setAutoCancel(true)
             .setContentIntent(tapIntent(context))
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the post.
         }
     }
 
