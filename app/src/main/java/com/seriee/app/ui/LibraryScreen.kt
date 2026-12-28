@@ -714,6 +714,7 @@ fun LibraryScreen(
             ) { value, _ -> filterCollapsePx = value }
         }
     }
+    val focusManager = LocalFocusManager.current
     // Back closes the expanded filter block first (issue #349);
     // the next Back is the shell's return-to-Progress step. Filter
     // selections are kept — the pill badge still shows them.
