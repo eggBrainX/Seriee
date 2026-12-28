@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
+import com.seriee.app.data.WatchStatus
 import java.util.Calendar
 
 internal enum class LibrarySort(@StringRes val labelRes: Int) {
@@ -12,7 +13,81 @@ internal enum class LibrarySort(@StringRes val labelRes: Int) {
     RATING(R.string.sort_rating),
     PROGRESS(R.string.sort_progress),
     MANUAL(R.string.sort_manual),
+    YEAR(R.string.sort_year),
+    EPISODES(R.string.sort_episodes),
 }
+
+/**
+ * Type-chip values shared by the collection header chips and the Type
+ * dropdown: 0 All, 1 Series, 2 Movie, 3 Anime. MediaType itself only
+ * knows Series/Movie, so Anime is derived: a title linked to AniList or
+ * MyAnimeList, or tagged "anime" by hand. The chips partition the
+ * library — an anime movie counts as Anime, not Movie — so the four
+ * counts always add up to the header total.
+ */
+internal fun isAnimeTitle(item: MediaItem): Boolean =
+    item.source.trim().equals("AniList", ignoreCase = true) ||
+        item.source.trim().equals("MyAnimeList", ignoreCase = true) ||
+        item.tags.any { it.trim().equals("anime", ignoreCase = true) }
+
+internal fun libraryTypeMatches(typeFilter: Int, item: MediaItem): Boolean =
+    when (typeFilter) {
+        1 -> item.type == MediaType.Series && !isAnimeTitle(item)
+        2 -> item.type == MediaType.Movie && !isAnimeTitle(item)
+        3 -> isAnimeTitle(item)
+        else -> true
+    }
+
+/** Header counts: every title, plus how many are airing right now. */
+internal fun libraryHeaderCounts(list: List<MediaItem>): Pair<Int, Int> =
+    list.size to list.count { it.airing && it.airingStarted }
+
+/**
+ * Canonical source-badge label for a card. Known metadata sources keep
+ * their brand spelling whatever case was stored; an unknown non-blank
+ * source (Trakt, Simkl, an imported name) shows as stored, trimmed and
+ * capped so a crafted backup cannot stretch the badge; blank means the
+ * title was added by hand.
+ */
+internal fun sourceBadgeLabel(source: String): String {
+    val trimmed = source.trim()
+    if (trimmed.isEmpty()) return "Manual"
+    val known = listOf(
+        "AniList", "TMDB", "TVMaze", "OMDb", "MyDramaList",
+        "MyAnimeList", "Trakt", "Simkl", "IMDb", "Letterboxd"
+    )
+    return known.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+        ?: trimmed.take(16)
+}
+
+/**
+ * How many filter groups are narrowing the library, for the header
+ * Filters button and the collapsed pill badge. One per group (a
+ * multi-select status/genre set counts once), so the number matches
+ * what Clear all would reset.
+ */
+internal fun libraryActiveFilterCount(
+    query: String,
+    typeFilter: Int,
+    statusFilter: LibraryFilter,
+    statusSet: Set<WatchStatus>,
+    tagFilter: String?,
+    genreSet: Set<String>,
+    listFilter: String?,
+    ratingMin: Float,
+    ratingMax: Float,
+    yearMin: Float,
+    yearMax: Float,
+    epMin: Float,
+    epMax: Float
+): Int = (if (query.isNotBlank()) 1 else 0) +
+    (if (typeFilter != 0) 1 else 0) +
+    (if (statusFilter != LibraryFilter.All || statusSet.isNotEmpty()) 1 else 0) +
+    (if (tagFilter != null || genreSet.isNotEmpty()) 1 else 0) +
+    (if (listFilter != null) 1 else 0) +
+    (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
+    (if (yearMin != 0f || yearMax != 0f) 1 else 0) +
+    (if (epMin > 0f || epMax > 0f) 1 else 0)
 
 /**
  * Collapse distance to restore once the filter block is first measured
@@ -47,8 +122,11 @@ internal fun releaseYearOf(ts: Long): Int {
  * the screen can run it debounced on a background dispatcher instead of
  * re-filtering on the main thread for every keystroke and slider tick.
  *
- * Semantics: title search (trimmed, case-insensitive), type, status,
- * tag, custom list, rating range, release-year range, pinned first, then
+ * Semantics: title search (trimmed, case-insensitive), type chip,
+ * status (single filter and/or the filter sheet's multi-select set),
+ * tag, genre multi-select (any selected genre, from the same tags the
+ * metadata sources fill), custom list, rating range, release-year
+ * range, episode-count range (0f = unbounded per side), pinned first, then
  * the selected sort. A narrowed rating range (min > 0 or max < 5, the
  * slider's full span) excludes unrated titles: "0-4 stars" means rated
  * titles up to 4, not "everything except 5-star" (#364). Likewise an
@@ -72,7 +150,11 @@ internal fun filterLibraryItems(
     ratingMin: Float,
     ratingMax: Float,
     yearMin: Float,
-    yearMax: Float
+    yearMax: Float,
+    statusSet: Set<WatchStatus> = emptySet(),
+    genreSet: Set<String> = emptySet(),
+    epMin: Float = 0f,
+    epMax: Float = 0f
 ): List<MediaItem> {
     val needle = query.trim().lowercase()
     // Tag/list chips are built from trimmed values (hunt8 D4), so the
@@ -80,6 +162,8 @@ internal fun filterLibraryItems(
     // " Action " tag has to match the Action chip it produced, instead
     // of the chip selecting a value that matches nothing.
     val tagNeedle = tagFilter?.trim()
+    val genreNeedles = genreSet.map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }.toSet()
     val listNeedle = listFilter?.trim()
     val yearFilterActive = yearMin != 0f || yearMax != 0f
     // Normalise a corrupt/restored range (hunt8 D15) and clamp the
@@ -98,12 +182,18 @@ internal fun filterLibraryItems(
             lowerTitles?.put(item.id, lower)
             if (needle !in lower) continue
         }
-        when (typeFilter) {
-            1 -> if (item.type != MediaType.Series) continue
-            2 -> if (item.type != MediaType.Movie) continue
-        }
+        if (!libraryTypeMatches(typeFilter, item)) continue
         if (!statusFilter.matches(item)) continue
+        if (statusSet.isNotEmpty() && item.status !in statusSet) continue
         if (tagNeedle != null && item.tags.none { it.trim().equals(tagNeedle, ignoreCase = true) }) continue
+        if (genreNeedles.isNotEmpty() &&
+            item.tags.none { it.trim().lowercase() in genreNeedles }
+        ) continue
+        if (epMin > 0f || epMax > 0f) {
+            val eps = item.totalEpisodes.toFloat()
+            if (epMin > 0f && eps < epMin) continue
+            if (epMax > 0f && eps > epMax) continue
+        }
         if (listNeedle != null && item.lists.none { it.trim().equals(listNeedle, ignoreCase = true) }) continue
         if (ratingNarrowed && item.rating == 0) continue
         if (item.rating.coerceIn(0, 5).toFloat() !in ratingLo..ratingHi) continue
@@ -129,6 +219,14 @@ internal fun filterLibraryItems(
             compareByDescending<MediaItem> { it.rating }.thenByDescending { it.updatedAt }
         LibrarySort.PROGRESS ->
             compareByDescending<MediaItem> { it.fraction }.thenByDescending { it.updatedAt }
+        // Newest year first; undated titles sink below every dated one
+        // instead of pretending to be year 0 releases among real ones.
+        LibrarySort.YEAR -> compareByDescending<MediaItem> {
+            com.seriee.app.data.ReleaseSchedules.releaseYear(it) ?: Int.MIN_VALUE
+        }.thenByDescending { it.updatedAt }
+        LibrarySort.EPISODES ->
+            compareByDescending<MediaItem> { it.totalEpisodes }
+                .thenByDescending { it.updatedAt }
         // Manual order is the stored list order itself; the comparator
         // is never consulted for MANUAL (see below).
         LibrarySort.MANUAL -> compareBy { 0 }
@@ -155,11 +253,15 @@ internal fun libraryStatusCounts(
     ratingMin: Float,
     ratingMax: Float,
     yearMin: Float,
-    yearMax: Float
+    yearMax: Float,
+    genreSet: Set<String> = emptySet(),
+    epMin: Float = 0f,
+    epMax: Float = 0f
 ): Map<LibraryFilter, Int> {
     val base = filterLibraryItems(
         list, query, typeFilter, LibraryFilter.All, tagFilter, listFilter,
-        LibrarySort.RECENT, ratingMin, ratingMax, yearMin, yearMax
+        LibrarySort.RECENT, ratingMin, ratingMax, yearMin, yearMax,
+        genreSet = genreSet, epMin = epMin, epMax = epMax
     )
     return libraryFilters.associateWith { base.countMatching(it) }
 }
