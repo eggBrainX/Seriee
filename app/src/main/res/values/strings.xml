@@ -48,6 +48,22 @@
     <string name="discover_data_saver_hint">Nothing is cached yet, and Data Saver is holding this load on metered data. Load it now, or come back on Wi-Fi.</string>
     <string name="discover_load_now">Load now</string>
     <string name="discover_seasonal_chart">Seasonal Chart</string>
+    <string name="watch_recommended_title">Watch Recommended</string>
+    <string name="watch_recommended_similar">Similar to %1$s — your rating %2$d</string>
+    <string name="watch_recommended_skip">Skip</string>
+    <string name="watch_recommended_swipe_hint">Swipe right to add, left to skip</string>
+    <string name="watch_recommended_added">Added %1$s to your library</string>
+    <string name="watch_recommended_skipped">Skipped %1$s — similar titles will rank lower</string>
+    <string name="watch_recommended_empty_ratings_title">Rate a few titles first</string>
+    <string name="watch_recommended_empty_ratings_hint">Recommendations learn from titles you rated 4–5 stars. Rate some favourites and this card will suggest similar titles from Discover.</string>
+    <string name="watch_recommended_empty_candidates_title">No more recommendations</string>
+    <string name="watch_recommended_empty_candidates_hint">Everything here is already in your library, skipped, or unlike your high-rated titles. Pull to refresh Discover for a new lineup.</string>
+    <string name="unfinished_title">Not continued in over 3 weeks</string>
+    <string name="unfinished_body">%1$s stopped at episode %2$d of %3$d — last watched %4$d days ago. Continue tonight?</string>
+    <string name="unfinished_continue">Continue watching</string>
+    <string name="unfinished_later">Later</string>
+    <string name="unfinished_dismiss">Dismiss</string>
+    <string name="unfinished_more">+%1$d more paused title(s)</string>
     <string name="season_winter">Winter</string>
     <string name="season_spring">Spring</string>
     <string name="season_summer">Summer</string>
@@ -2198,4 +2214,5 @@
     <string name="changelog_126">Theme consistency pass: every tab and dialog now follows the active theme — Neo-Brutalism gets its thick border, hard shadow and 8dp corners on header/toolbar icon buttons, chips, cards and banners (no more plain pills or rounded gradient cards), Metro and Cyber stay flat with solid banners, and Glass/Classic keep their translucent gradient look. Progress, Library, Insights, Calendar, Discover, Settings, Look &amp; Feel, detail, add/edit and share surfaces all route through the same themed surface token</string>
     <string name="changelog_127">Detail sheet rebuilt: a Continue-next-episode button in the hero, title and season ratings on one row, and a single episode grid — season chips, 1–50 ranges for long seasons, a legend, and a play badge on episodes that have an offline file. Tapping an episode opens its panel (play in VLC/MX/other player when a file is attached, note, mark watched or up to here, attach or replace the file, scan a folder) instead of the old separate offline-player section with its duplicated episode numbers. Ongoing &amp; reminders, Collection &amp; lists, Poster &amp; language and History now sit in collapsed accordions, and every new component follows the active theme</string>
     <string name="changelog_128">In-app updates completed: Seriee checks once a day on first open (manual check stays in Settings), shows old → new version with the APK size and a summarized New/Fixes changelog, and offers Download &amp; install, Later until tomorrow, or Skip this version. The themed download screen shows percent, MB and time left, can be left with a progress notification, and resumes after an interruption. Before install the file is verified against the release SHA-256 sums and this app signing certificate, an automatic backup is saved, and the one-time Install unknown apps permission is explained — install still needs your tap. Wi-Fi-only and background auto-download options live in Settings, and every new component follows the active theme</string>
+    <string name="changelog_130">Watch Recommended on Discover: a swipe card suggests titles from the current Discover lineup that match your 4–5 star favourites by genre, tag and type, each explained as Similar to a title you rated. Swipe or use Add / Skip / Undo — skips are remembered and demote similar genres and types, adds boost them, and the card says honestly when you have not rated enough titles yet. Progress gains an unfinished reminder for Watching titles not continued in over 3 weeks, with Continue, Later (snooze a week) and Dismiss, reusing the existing continue-watching reminder toggle and notification — no new permission, and every new component follows the active theme</string>
 </resources>

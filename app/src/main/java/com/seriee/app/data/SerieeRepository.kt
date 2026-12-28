@@ -2069,6 +2069,120 @@ class SerieeRepository(context: Context) {
             .commit()
     }
 
+    /**
+     * Watch Recommended swipe feedback (issue #600): skipped candidate
+     * keys plus the tag/type counts the scoring learns from. Device-
+     * local like the stale-reminder sent markers: taste learned from
+     * swipes on this phone must not travel through backup/transfer and
+     * silently hide suggestions on another device. A corrupt value
+     * degrades to "no feedback yet" instead of crashing Discover.
+     */
+    fun loadRecommendationFeedback(): RecommendationFeedback {
+        val raw = deviceLocalPrefs.safeGetString(KEY_RECOMMENDATION_FEEDBACK, null)
+            ?: return RecommendationFeedback()
+        return runCatching {
+            val json = JSONObject(raw)
+            fun counts(name: String): Map<String, Int> {
+                val obj = json.optJSONObject(name) ?: return emptyMap()
+                return buildMap {
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = obj.optInt(key, 0)
+                        if (key.isNotBlank() && value > 0) put(key, value)
+                    }
+                }
+            }
+            val skipped = json.optJSONArray("skipped")
+            RecommendationFeedback(
+                skippedKeys = buildSet {
+                    if (skipped != null) {
+                        for (i in 0 until skipped.length()) {
+                            skipped.optString(i).takeIf { it.isNotBlank() }
+                                ?.let { add(it) }
+                        }
+                    }
+                },
+                skippedTagCounts = counts("skippedTags"),
+                skippedTypeCounts = counts("skippedTypes"),
+                addedTagCounts = counts("addedTags"),
+                addedTypeCounts = counts("addedTypes"),
+            )
+        }.getOrDefault(RecommendationFeedback())
+    }
+
+    fun saveRecommendationFeedback(feedback: RecommendationFeedback) {
+        fun countsJson(counts: Map<String, Int>): JSONObject {
+            val obj = JSONObject()
+            // Cap the learned maps so years of swipes cannot grow the
+            // prefs file without bound; the strongest signals survive.
+            counts.entries
+                .filter { it.key.isNotBlank() && it.value > 0 }
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenBy { it.key })
+                .take(MAX_FEEDBACK_SIGNALS)
+                .forEach { obj.put(it.key, it.value) }
+            return obj
+        }
+        val json = JSONObject()
+            .put(
+                "skipped",
+                org.json.JSONArray(
+                    feedback.skippedKeys.filter { it.isNotBlank() }
+                        .sorted().takeLast(MAX_SKIPPED_KEYS)
+                )
+            )
+            .put("skippedTags", countsJson(feedback.skippedTagCounts))
+            .put("skippedTypes", countsJson(feedback.skippedTypeCounts))
+            .put("addedTags", countsJson(feedback.addedTagCounts))
+            .put("addedTypes", countsJson(feedback.addedTypeCounts))
+        deviceLocalPrefs.edit()
+            .putString(KEY_RECOMMENDATION_FEEDBACK, json.toString())
+            .apply()
+    }
+
+    /**
+     * Unfinished-card snooze/dismiss per title (issue #600), device-
+     * local for the same reason as the stale-reminder sent markers.
+     * Values are "snoozedUntil|dismissedForActivityAt".
+     */
+    fun loadUnfinishedDismissals(): Map<String, UnfinishedDismissal> {
+        val raw = deviceLocalPrefs.safeGetString(KEY_UNFINISHED_DISMISSALS, null)
+            ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val parts = json.optString(id).split('|')
+                    val snoozed = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+                    val dismissed = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                    if (id.isNotBlank() && (snoozed > 0L || dismissed > 0L)) {
+                        put(id, UnfinishedDismissal(snoozed, dismissed))
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveUnfinishedDismissals(dismissals: Map<String, UnfinishedDismissal>) {
+        val json = JSONObject()
+        dismissals.forEach { (id, dismissal) ->
+            if (id.isNotBlank() &&
+                (dismissal.snoozedUntil > 0L || dismissal.dismissedForActivityAt > 0L)
+            ) {
+                json.put(
+                    id,
+                    "${dismissal.snoozedUntil}|${dismissal.dismissedForActivityAt}"
+                )
+            }
+        }
+        deviceLocalPrefs.edit()
+            .putString(KEY_UNFINISHED_DISMISSALS, json.toString())
+            .apply()
+    }
+
     /** Full immersive: also hide the system navigation bar (off by default). */
     fun loadHideNavigationBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_NAV_BAR, false)
 
@@ -3541,6 +3655,10 @@ class SerieeRepository(context: Context) {
         const val KEY_STALE_REMINDER_ENABLED = "seriee_stale_reminder_enabled"
         const val KEY_STALE_REMINDER_DAYS = "seriee_stale_reminder_days"
         const val KEY_STALE_REMINDER_SENT = "seriee_stale_reminder_sent"
+        const val KEY_RECOMMENDATION_FEEDBACK = "seriee_recommendation_feedback"
+        const val KEY_UNFINISHED_DISMISSALS = "seriee_unfinished_dismissals"
+        const val MAX_SKIPPED_KEYS = 500
+        const val MAX_FEEDBACK_SIGNALS = 200
         const val KEY_GRID = "seriee_grid"
         const val KEY_LIBRARY_VIEW_MODE = "seriee_library_view_mode"
         const val KEY_COLLECTION_VIEW = "seriee_collection_view"

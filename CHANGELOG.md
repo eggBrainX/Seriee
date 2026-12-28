@@ -8,6 +8,23 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Watch Recommended + unfinished reminder**: Discover (Trending /
+  This Season) gains a swipe card suggesting titles from the current
+  Discover lineup that are not in the library, scored deterministically
+  by genre/tag/type overlap with the user's 4–5 star titles weighted by
+  rating, each explained as "Similar to X — your rating N". Swipe or
+  Add / Skip / Undo buttons; skips persist (device-local) and demote
+  their genres/types, adds boost theirs, undo reverses the last
+  skip/add where safe, and the empty state says honestly when there
+  are not enough high ratings or no candidates left. Progress gains an
+  in-app card for Watching titles started but not continued for over
+  3 weeks (21 days since last watch activity), with Continue, Later
+  (snooze 7 days) and Dismiss for that stale period, persisted per
+  title. It reuses the existing continue-watching reminder toggle and
+  stale-watching notification scheduler — no duplicate notifications,
+  no new permissions. Every new component routes through the themed
+  surface token, so it follows the active theme family.
+
 - **Complete in-app update flow**: the automatic update check now runs
   at most once per day on first open (manual check stays in Settings),
   and the offer dialog shows old → new version, the APK size, and a
