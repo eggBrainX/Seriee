@@ -2379,11 +2379,17 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_FAB_STYLE, style.name).apply()
     }
 
-    /** Last tab the user actually visited; the StartTab.LastUsed target. */
-    fun loadLastTab(): Int = prefs.safeGetInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
+    /**
+     * Last tab the user actually visited; the StartTab.LastUsed target.
+     * Stored under a v2 key since issue #601 (four pager pages): the old
+     * key's indices (3 = Calendar, 4 = Discover) would be misread under
+     * the new mapping, so LastUsed simply starts from Progress once
+     * after upgrading instead of landing on the wrong tab.
+     */
+    fun loadLastTab(): Int = prefs.safeGetInt(KEY_LAST_TAB_V2, 0).coerceIn(0, 3)
 
     fun saveLastTab(index: Int) {
-        prefs.edit().putInt(KEY_LAST_TAB, index.coerceIn(0, 4)).apply()
+        prefs.edit().putInt(KEY_LAST_TAB_V2, index.coerceIn(0, 3)).apply()
     }
 
     fun loadHapticsEnabled(): Boolean = prefs.safeGetBoolean(KEY_HAPTICS_ENABLED, true)
@@ -3669,7 +3675,7 @@ class SerieeRepository(context: Context) {
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_START_TAB = "seriee_start_tab"
         const val KEY_FAB_STYLE = "seriee_fab_style"
-        const val KEY_LAST_TAB = "seriee_last_tab"
+        const val KEY_LAST_TAB_V2 = "seriee_last_tab_v2"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
         const val KEY_POSTER_ACCENT = "seriee_poster_accent"

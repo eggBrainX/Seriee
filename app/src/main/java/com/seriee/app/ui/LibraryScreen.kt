@@ -69,7 +69,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -79,7 +78,6 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -114,9 +112,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -130,7 +125,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -159,7 +153,6 @@ import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -328,10 +321,6 @@ fun LibraryScreen(
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false,
-    // One-shot widget Search request: expand the filter block and focus
-    // the search field, then consume via onSearchHandled (issue #349).
-    searchTick: Int = 0,
-    onSearchHandled: () -> Unit = {},
     // Franchise/collection grouping (issue #430); off = plain cards.
     collectionView: Boolean = false,
     onSetCollectionView: (Boolean) -> Unit = {},
@@ -360,7 +349,6 @@ fun LibraryScreen(
     // One clock for the whole library; per-item tickers kept a coroutine and
     // lifecycle observer alive for every visible card.
     val now = rememberNow()
-    var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableIntStateOf(0) }
     var statusFilter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var tagFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -481,22 +469,9 @@ fun LibraryScreen(
         }
     }
 
-    // Search input is debounced and the filter+sort pass runs on a
-    // background dispatcher: previously every keystroke and slider tick
-    // re-ran seven filter passes plus the sort on the main thread during
-    // composition. Clearing the query applies immediately so the clear
-    // button and Clear-filters CTA feel instant; the first result is
-    // computed synchronously once so restored filters never flash the
-    // unfiltered library.
-    var debouncedQuery by remember { mutableStateOf(query) }
-    LaunchedEffect(query) {
-        if (query.isBlank()) {
-            debouncedQuery = query
-        } else {
-            delay(200)
-            debouncedQuery = query
-        }
-    }
+    // No search field here since issue #601: unified search (magnifier
+    // FAB) replaced it, so the filter/count passes below always run
+    // with an empty query. The engine keeps its query parameter.
     // Status counts honour every other active filter/search (but not the
     // status selection itself) so the menu numbers match what selecting
     // each status would show (#364). Keyed on the debounced query, like
@@ -511,13 +486,13 @@ fun LibraryScreen(
     // result of each is still computed synchronously once so restored
     // filters never flash the unfiltered library.
     val countsInputs = LibraryCountsInputs(
-        list, debouncedQuery, typeFilter, tagFilter, listFilter,
+        list, "", typeFilter, tagFilter, listFilter,
         ratingMin, ratingMax, yearMin, yearMax, genreSet, epMin, epMax
     )
     var countsResult by remember {
         mutableStateOf(
             countsInputs to libraryStatusCounts(
-                list, debouncedQuery, typeFilter, tagFilter, listFilter,
+                list, "", typeFilter, tagFilter, listFilter,
                 ratingMin, ratingMax, yearMin, yearMax,
                 genreSet = genreSet, epMin = epMin, epMax = epMax
             )
@@ -542,14 +517,14 @@ fun LibraryScreen(
     val countsPending = countsResult.first != countsInputs
 
     val filterInputs = LibraryFilterInputs(
-        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+        list, "", typeFilter, statusFilter, tagFilter, listFilter,
         sortBy, ratingMin, ratingMax, yearMin, yearMax,
         statusSet, genreSet, epMin, epMax
     )
     var filteredResult by remember {
         mutableStateOf(
             filterInputs to filterLibraryItems(
-                list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                list, "", typeFilter, statusFilter, tagFilter, listFilter,
                 sortBy, ratingMin, ratingMax, yearMin, yearMax,
                 statusSet = statusSet, genreSet = genreSet,
                 epMin = epMin, epMax = epMax
@@ -582,8 +557,8 @@ fun LibraryScreen(
     // not landed, or while typed text is still inside its debounce
     // window (the list then answers the previous query, so e.g. the
     // empty state must not name the new one).
-    val filterPending = query != debouncedQuery ||
-        (sortBy != LibrarySort.MANUAL && filteredResult.first != filterInputs)
+    val filterPending =
+        sortBy != LibrarySort.MANUAL && filteredResult.first != filterInputs
     val filtered by remember(filterInputs) {
         derivedStateOf {
             if (filterInputs.sortBy == LibrarySort.MANUAL) {
@@ -739,40 +714,21 @@ fun LibraryScreen(
             ) { value, _ -> filterCollapsePx = value }
         }
     }
-    var searchFocused by remember { mutableStateOf(false) }
-    val searchFocusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    // Widget Search (issue #349): switching to this tab alone leaves the
-    // field hidden behind the collapsed-filter pill. Expand the block,
-    // wait for the expand animation so the field is composed/attached,
-    // then focus it and show the keyboard. The tick is consumed only
-    // after handling, so a not-yet-composed Library (far tab) still
-    // honours the request on first composition.
-    LaunchedEffect(searchTick) {
-        if (searchTick > 0) {
-            animateFilterCollapseTo(0f)
-            delay(320)
-            runCatching { searchFocusRequester.requestFocus() }
-            keyboardController?.show()
-            onSearchHandled()
-        }
-    }
-    // Back closes the expanded search/filter block first (issue #349);
-    // the next Back is the shell's return-to-Progress step. Query and
-    // filter selections are kept — the pill badge still shows them.
+    // Back closes the expanded filter block first (issue #349);
+    // the next Back is the shell's return-to-Progress step. Filter
+    // selections are kept — the pill badge still shows them.
     BackHandler(enabled = isCurrentTab && !filtersCollapsed) {
         animateFilterCollapseTo(filterHeightPx.toFloat())
         focusManager.clearFocus()
     }
     val activeFilterCount = libraryActiveFilterCount(
-        query, typeFilter, statusFilter, statusSet, tagFilter, genreSet,
+        "", typeFilter, statusFilter, statusSet, tagFilter, genreSet,
         listFilter, ratingMin, ratingMax, yearMin, yearMax, epMin, epMax
     )
     // One reset for the header, the sheet and the empty state, so no
     // surface can forget a group and leave titles hidden.
     fun clearAllFilters() {
-        query = ""
         typeFilter = 0
         statusFilter = LibraryFilter.All
         statusMultiNames = emptyList()
@@ -797,7 +753,7 @@ fun LibraryScreen(
             ): Offset {
                 // Scrolling inside the (height-capped) filter block must not
                 // collapse it out from under the user's finger (#341).
-                if (filterScrollState.isScrollInProgress || searchFocused) return Offset.Zero
+                if (filterScrollState.isScrollInProgress) return Offset.Zero
                 val heightPx = filterHeightPx.toFloat()
                 if (heightPx <= 0f) return Offset.Zero
                 return when {
@@ -903,37 +859,6 @@ fun LibraryScreen(
                         .padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-            SField(
-                value = query,
-                onChange = { query = it },
-                placeholder = stringResource(R.string.search_library_placeholder),
-                filled = true,
-                // SField applies `modifier` to a wrapper Box, not the inner
-                // TextField, so observe hasFocus (this node or a child) —
-                // isFocused would stay false and the block could collapse
-                // while the user is typing.
-                modifier = Modifier
-                    .onFocusChanged { searchFocused = it.hasFocus }
-                    .focusRequester(searchFocusRequester),
-                leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                trailing = if (query.isNotBlank()) {
-                    {
-                        Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clickable(role = Role.Button) { query = "" },
-                                                                                    contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Close,
-                                            contentDescription = stringResource(R.string.clear),
-                                            modifier = Modifier.size(18.dp),
-                                            tint = if (p.isNeoBrutalist) p.text else p.muted
-                                        )
-                                    }
-                    }
-                } else null
-            )
             // Two rows (0.8.0 screenshot bug): sharing one row with the
             // view toggle, Spin dice, and Share squeezed each dropdown to
             // ~45dp on phone widths, ellipsizing its label to nothing.
@@ -1343,11 +1268,7 @@ fun LibraryScreen(
                     } else {
                         EmptyState(
                             icon = Icons.Filled.SearchOff,
-                            title = if (query.isNotBlank()) {
-                                stringResource(R.string.no_library_results, query)
-                            } else {
-                                stringResource(R.string.no_library_items)
-                            },
+                            title = stringResource(R.string.no_library_items),
                             notFound = true,
                             hint = if (list.isEmpty()) {
                                 stringResource(R.string.empty_library_hint)
@@ -1614,7 +1535,7 @@ fun LibraryScreen(
         }
 
         // Floating pill: the collapsed state of the filter block. Tap to
-        // bring the search field and filters back.
+        // bring the filters back.
         AnimatedVisibility(
             visible = filtersCollapsed,
             modifier = Modifier
@@ -1637,12 +1558,6 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = p.text,
-                    modifier = Modifier.size(19.dp)
-                )
                 Icon(
                     Icons.Filled.FilterList,
                     contentDescription = stringResource(R.string.library_show_filters),

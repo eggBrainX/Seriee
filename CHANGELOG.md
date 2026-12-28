@@ -60,6 +60,25 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Navigation redesign + unified search** (#601): the bottom bar is now
+  Progress, Library, Add in the center (the chosen add-button style,
+  opening the existing add form), Insights, Discover — over a four-page
+  pager, with the Add slot as an action, not a page. Calendar leaves
+  the tab bar for a top-bar icon left of Look & Feel, opening
+  full-screen (reusing `CalendarScreen`, Back closes). The old + FAB
+  position becomes a search magnifier opening unified search: library
+  results on top (tap to open), external metadata results below with a
+  + add button (existing `MetadataRepository.search` /
+  add-from-metadata flow), All / Anime / Movie / Series chips (Anime =
+  AniList-sourced). The old Library search field and collapsed-pill
+  search icon are removed; Discover had no search field; Progress
+  search stays. Deep links remap: search opens unified search,
+  calendar/tonight open the Calendar overlay, stats stays Insights.
+  The start-tab setting drops Calendar (stored value falls back to
+  Last used) and the last-used tab moves to a v2 storage key so old
+  indices are never misread. Every new component routes through the
+  themed surface tokens.
+
 - **Detail sheet redesign**: a Continue-next-episode button in the hero
   (plays the offline file when one is attached), title and season
   ratings on one row, and a single episode grid — season chips, 1–50

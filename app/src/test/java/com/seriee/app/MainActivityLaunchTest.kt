@@ -200,7 +200,7 @@ class MainActivityLaunchTest {
         composeRule.waitForIdle()
 
         // Open Add Media bottom sheet
-        composeRule.onNodeWithTag("fab_add_button").performClick()
+        composeRule.onNodeWithTag("nav_tab_add").performClick()
         composeRule.waitForIdle()
     }
 
@@ -318,7 +318,7 @@ class MainActivityLaunchTest {
 
         assertTrue(MetroState.active)
         listOf(
-            "nav_tab_library", "nav_tab_insights", "nav_tab_calendar",
+            "nav_tab_library", "nav_tab_insights",
             "nav_tab_discover", "nav_tab_progress"
         ).forEach { tag ->
             composeRule.onNodeWithTag(tag).performClick()
@@ -487,7 +487,8 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithText(context.getString(R.string.locked_message)).assertExists()
         composeRule.onAllNodesWithText("Locked Secret Show").assertCountEquals(0)
         composeRule.onNodeWithTag("nav_tab_library").assertDoesNotExist()
-        composeRule.onNodeWithTag("fab_add_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_add").assertDoesNotExist()
+        composeRule.onNodeWithTag("fab_search_button").assertDoesNotExist()
 
         // Unlocking composes the main UI again.
         composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(true) }

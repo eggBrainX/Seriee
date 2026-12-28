@@ -47,6 +47,11 @@ internal class SerieeShellCoordinator(
     var showDebugOverlay by mutableStateOf(false)
     var showAutomation by mutableStateOf(false)
     var showSpinWheel by mutableStateOf(false)
+    // Calendar overlay + unified search (issue #601): full-screen
+    // surfaces over the shell, saveable like the other dialog flags so
+    // rotation keeps them open.
+    var showCalendar by mutableStateOf(false)
+    var showUnifiedSearch by mutableStateOf(false)
     // Migration owns live sockets; never restored after process death.
     var showQrMigration by mutableStateOf(false)
 
@@ -54,10 +59,6 @@ internal class SerieeShellCoordinator(
     var topBarVisible by mutableStateOf(true)
     var chromeScrolling by mutableStateOf(false)
     val scrollPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    // One-shot widget Search request for the Library screen (issue #349):
-    // bumped by the shell, consumed (reset to 0) by LibraryScreen once it
-    // has expanded its filter block and focused the search field.
-    var librarySearchTick by mutableIntStateOf(0)
     var tapTargetPage by mutableStateOf<Int?>(null)
     val lastTickPage = mutableIntStateOf(initialTab)
     var bannerHeightPx by mutableIntStateOf(0)
@@ -123,6 +124,8 @@ internal class SerieeShellCoordinator(
                     shell.showSpinWheel,
                     shell.showWatchTogether,
                     shell.showSharedList,
+                    shell.showCalendar,
+                    shell.showUnifiedSearch,
                 )
             },
             restore = { saved ->
@@ -133,8 +136,10 @@ internal class SerieeShellCoordinator(
                     saved.getOrNull(index) as? Boolean ?: false
                 fun stringAt(index: Int): String? =
                     (saved.getOrNull(index) as? String)?.ifEmpty { null }
+                // Four pager pages since issue #601; a tab saved by an
+                // older build (4 = Discover) clamps onto Discover.
                 val restoredTab =
-                    (saved.getOrNull(0) as? Int)?.coerceIn(0, 4) ?: 0
+                    (saved.getOrNull(0) as? Int)?.coerceIn(0, NavMapping.PAGE_COUNT - 1) ?: 0
                 SerieeShellCoordinator(
                     pagerState, scope, exceptionHandler, restoredTab
                 ).apply {
@@ -157,6 +162,9 @@ internal class SerieeShellCoordinator(
                     // Hunt5: was missing from the saver, so rotation /
                     // process death closed the SharedList sheet.
                     showSharedList = saved.getOrNull(15) as? Boolean ?: false
+                    // Issue #601, appended like the flags above.
+                    showCalendar = saved.getOrNull(16) as? Boolean ?: false
+                    showUnifiedSearch = saved.getOrNull(17) as? Boolean ?: false
                 }
             },
         )

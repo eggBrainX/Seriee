@@ -62,8 +62,9 @@ enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
     Progress(R.string.nav_progress, 0),
     Library(R.string.nav_library, 1),
     Insights(R.string.nav_insights, 2),
-    Calendar(R.string.nav_calendar, 3),
-    Discover(R.string.nav_discover, 4);
+    // No Calendar entry since issue #601: Calendar is a top-bar overlay,
+    // not a tab. A stored "Calendar" falls back to LastUsed in fromName.
+    Discover(R.string.nav_discover, 3);
 
     companion object {
         fun fromName(name: String?): StartTab =

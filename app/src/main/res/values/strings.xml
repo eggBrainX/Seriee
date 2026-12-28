@@ -28,6 +28,18 @@
     <string name="simkl_token_cleared">Simkl token cleared</string>
     <string name="nav_discover">Discover</string>
     <string name="add">Add</string>
+    <string name="unified_search_title">Search</string>
+    <string name="unified_search_placeholder">Search your library and beyond…</string>
+    <string name="unified_search_in_library">In your library</string>
+    <string name="unified_search_external">External results</string>
+    <string name="unified_search_type_all">All</string>
+    <string name="unified_search_type_anime">Anime</string>
+    <string name="unified_search_hint">Type to search your library. External sources (AniList, TVMaze, TMDB, OMDb as available) are searched from 2 characters.</string>
+    <string name="unified_search_loading">Searching external sources…</string>
+    <string name="unified_search_failed">External search failed. Check your connection and try again.</string>
+    <string name="unified_search_no_results">No results for "%1$s"</string>
+    <string name="unified_search_add">Add %1$s to library</string>
+    <string name="unified_search_added">Added</string>
 
     <!-- Discover -->
     <string name="discover_trending">Trending</string>
@@ -159,7 +171,6 @@
     <string name="reminder">Reminder</string>
 
     <!-- Library -->
-    <string name="search_library_placeholder">Search series or movies...</string>
     <string name="library_show_filters">Show filters</string>
     <string name="clear">Clear</string>
     <string name="list">List</string>
@@ -187,7 +198,6 @@
     <string name="library_share">Share</string>
     <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">All Types</string>
-    <string name="no_library_results">No results for "%1$s"</string>
     <string name="no_library_items">No media in your collection.</string>
     <string name="episode_assign_file">Assign file to episode %1$d</string>
     <string name="episode_replace_file">Replace file for episode %1$d</string>
@@ -2232,4 +2242,5 @@
     <string name="changelog_128">In-app updates completed: Seriee checks once a day on first open (manual check stays in Settings), shows old → new version with the APK size and a summarized New/Fixes changelog, and offers Download &amp; install, Later until tomorrow, or Skip this version. The themed download screen shows percent, MB and time left, can be left with a progress notification, and resumes after an interruption. Before install the file is verified against the release SHA-256 sums and this app signing certificate, an automatic backup is saved, and the one-time Install unknown apps permission is explained — install still needs your tap. Wi-Fi-only and background auto-download options live in Settings, and every new component follows the active theme</string>
     <string name="changelog_130">Watch Recommended on Discover: a swipe card suggests titles from the current Discover lineup that match your 4–5 star favourites by genre, tag and type, each explained as Similar to a title you rated. Swipe or use Add / Skip / Undo — skips are remembered and demote similar genres and types, adds boost them, and the card says honestly when you have not rated enough titles yet. Progress gains an unfinished reminder for Watching titles not continued in over 3 weeks, with Continue, Later (snooze a week) and Dismiss, reusing the existing continue-watching reminder toggle and notification — no new permission, and every new component follows the active theme</string>
     <string name="changelog_131">Library gets a collection header (total titles and how many are airing now) with All / Anime / Movie / Series chips, a full filter sheet — multi-select status and genre, year, rating and episode-count ranges, and sort by name, year, rating, episodes or recently updated, with an active-filter count, Reset, Clear all and Apply — and a small source badge on every card (AniList, TMDB, TVMaze, OMDb, MyDramaList or Manual) in grid, list, compact, banner and shelf views. Every new component follows the active theme</string>
+    <string name="changelog_129">Navigation redesigned: the bottom bar is now Progress, Library, Add in the center (your chosen add-button style, opening the usual add form), Insights and Discover. Calendar moved to an icon in the top bar, left of Look &amp; Feel, opening full-screen with Back to close. The old + button position is now a search magnifier opening unified search — your library results on top, external results below with a + to add, and All / Anime / Movie / Series chips — replacing the old Library search field. Shortcuts and widgets follow: Search opens unified search, Calendar/Tonight open Calendar. Every new component follows the active theme</string>
 </resources>

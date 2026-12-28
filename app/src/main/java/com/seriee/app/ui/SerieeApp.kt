@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.displayCutout
@@ -63,7 +64,9 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.WarningAmber
@@ -311,7 +314,7 @@ fun SerieeApp(
     val nextTabLabel = stringResource(R.string.nav_next_tab)
     val previousTabLabel = stringResource(R.string.nav_previous_tab)
 
-    val pagerState = rememberPagerState(initialPage = vm.initialTabIndex()) { 5 }
+    val pagerState = rememberPagerState(initialPage = vm.initialTabIndex()) { NavMapping.PAGE_COUNT }
     val scope = rememberCoroutineScope()
     // Delete is the one destructive optimistic action that had no way
     // back; it now confirms with an Undo snackbar like progress +/−.
@@ -431,6 +434,8 @@ fun SerieeApp(
             shell.showLibraryHealth = false
             shell.showSharedList = false
             shell.showDebugOverlay = false
+            shell.showCalendar = false
+            shell.showUnifiedSearch = false
             showFolderScan = false
             showCountdownWidget = false
             showContinueReminder = false
@@ -577,8 +582,9 @@ fun SerieeApp(
 
     val goToTab: (Int) -> Unit = { index -> shell.goToTab(index, reduceMotion) }
 
-    // Quick Actions widget destinations: search lands on the Library shell.tab
-    // (which hosts the library search field), stats is the Insights shell.tab.
+    // Quick Actions widget destinations: search opens unified search
+    // (issue #601), stats is the Insights page, calendar/tonight open
+    // the Calendar overlay.
     LaunchedEffect(widgetDest, appLocked, vm.isLoaded) {
         // Defer Quick Actions destinations until after unlock (issue #172):
         // consuming "add" while locked would arm the form behind the gate.
@@ -588,22 +594,16 @@ fun SerieeApp(
         // for the load instead of consuming against an empty list (#420).
         if (dest == "random" && !vm.isLoaded) return@LaunchedEffect
         when (dest) {
-            "search" -> {
-                goToTab(1)
-                // Also expand + focus the Library search field: switching
-                // tabs alone leaves it hidden behind the collapsed-filter
-                // pill (issue #349).
-                shell.librarySearchTick++
-            }
+            "search" -> shell.showUnifiedSearch = true
             "add" -> {
                 shell.editingId = null
                 shell.showForm = true
             }
-            "stats" -> goToTab(2)
-            "calendar" -> goToTab(3)
-            // Tonight shortcut (#420): the Calendar tab is the airing
-            // surface; it opens on today.
-            "tonight" -> goToTab(3)
+            "stats" -> goToTab(NavMapping.PAGE_INSIGHTS)
+            "calendar" -> shell.showCalendar = true
+            // Tonight shortcut (#420): Calendar is the airing surface;
+            // it opens on today.
+            "tonight" -> shell.showCalendar = true
             // Random shortcut (#420): open a random title that still has
             // something to watch; an empty pick just lands on Progress.
             "random" -> {
@@ -964,6 +964,7 @@ fun SerieeApp(
         shell.showAutomation || shell.showSharedList || showFolderScan || showCountdownWidget ||
         showContinueReminder ||
         vm.showChangelog || vm.updateInfo != null || shell.showDebugOverlay ||
+        shell.showCalendar || shell.showUnifiedSearch ||
         pendingCrash != null
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
@@ -1020,11 +1021,11 @@ fun SerieeApp(
                         .semantics {
                             customActions = listOf(
                                 CustomAccessibilityAction(nextTabLabel) {
-                                    goToTab((pagerState.currentPage + 1).coerceAtMost(4))
+                                    goToTab(NavMapping.nextPage(pagerState.currentPage))
                                     true
                                 },
                                 CustomAccessibilityAction(previousTabLabel) {
-                                    goToTab((pagerState.currentPage - 1).coerceAtLeast(0))
+                                    goToTab(NavMapping.previousPage(pagerState.currentPage))
                                     true
                                 }
                             )
@@ -1093,8 +1094,6 @@ fun SerieeApp(
                                 isCurrentTab = shell.tab == 1,
                                 collectionView = vm.collectionView,
                                 onSetCollectionView = vm::setCollectionView,
-                                searchTick = shell.librarySearchTick,
-                                onSearchHandled = { shell.librarySearchTick = 0 },
                                 onAdd = {
                                     shell.editingId = null
                                     shell.showForm = true
@@ -1136,28 +1135,6 @@ fun SerieeApp(
                                 },
                                 onClearHistory = vm::clearHistory,
                                 isCurrentTab = shell.tab == 2
-                            )
-                            3 -> CalendarScreen(
-                                list = vm.items,
-                                padding = contentInsets,
-                                onOpen = { shell.detailId = it.id },
-                                onAdd = {
-                                    shell.editingId = null
-                                    shell.showForm = true
-                                },
-                                onDiscover = { goToTab(4) },
-                                scheduleRefetchState = vm.scheduleRefetchState,
-                                comingSoonPeriodicCheck = vm.comingSoonPeriodicCheck,
-                                onToggleComingSoonPeriodic =
-                                    vm::setComingSoonPeriodicCheck,
-                                onRefetchComingSoon = vm::refetchComingSoonSchedules,
-                                onCancelScheduleRefetch = vm::cancelScheduleRefetch,
-                                onConfirmScheduleProposal =
-                                    vm::confirmScheduleProposal,
-                                onDismissScheduleProposal =
-                                    vm::dismissScheduleProposal,
-                                onClearScheduleRefetchResults =
-                                    vm::clearScheduleRefetchResults
                             )
                             else -> DiscoverScreen(
                                 list = vm.items,
@@ -1245,6 +1222,7 @@ fun SerieeApp(
             )
             SerieeTopBar(
                 vm = vm,
+                onOpenCalendar = { shell.showCalendar = true },
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
                 onOpenQrMigration = { shell.showQrMigration = true },
@@ -1429,9 +1407,9 @@ fun SerieeApp(
 
         // Reserve the FAB slot only while the FAB is actually on screen:
         // scroll-hiding it used to leave a dead 72dp gap beside the bar
-        // (#386). Insights (tab 2) never shows the FAB.
+        // (#386). The search FAB (issue #601) shows on every page.
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (shell.tab != 2 && shell.fabVisible) 72.dp else 0.dp,
+            targetValue = if (shell.fabVisible) 72.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -1479,12 +1457,21 @@ fun SerieeApp(
             ) {
                 SerieeNavBar(
                     pagerPositionProvider = {
-                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        NavMapping.slotPosition(
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        )
                     },
                     onSelect = goToTab,
                     onTabPressed = { page ->
                         shell.tapTargetPage = page
                         tickForPage(page)
+                    },
+                    fabStyle = vm.fabStyle,
+                    onAdd = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        quickAddPrefill = null
+                        shell.editingId = null
+                        shell.showForm = true
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1493,7 +1480,7 @@ fun SerieeApp(
             }
 
             AnimatedVisibility(
-                visible = shell.fabVisible && shell.tab != 2,
+                visible = shell.fabVisible,
                 modifier = Modifier.align(Alignment.CenterEnd),
                 enter = scaleIn(
                     initialScale = 0.78f,
@@ -1510,23 +1497,33 @@ fun SerieeApp(
                     animationSpec = motionSpec(MotionTokens.standard())
                 ) + fadeOut(motionSpec(MotionTokens.standard()))
             ) {
-                val addLabel = stringResource(R.string.add)
-                SerieeAddButton(
-                    style = vm.fabStyle,
+                // Search magnifier at the old + position (issue #601):
+                // Add moved into the center nav slot, this FAB opens
+                // unified search. Themed surface, so Neo gets its thick
+                // border/shadow, Metro/Cyber stay flat, glass stays glass.
+                val searchLabel = stringResource(R.string.unified_search_title)
+                Box(
                     modifier = Modifier
-                        .testTag("fab_add_button")
+                        .testTag("fab_search_button")
                         .size(64.dp)
+                        .themedSurface(CircleShape, p.primary, elevated = true)
                         .semantics {
-                            contentDescription = addLabel
+                            contentDescription = searchLabel
                             role = Role.Button
+                        }
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            shell.showUnifiedSearch = true
                         },
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        quickAddPrefill = null
-                        shell.editingId = null
-                        shell.showForm = true
-                    }
-                )
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = p.onPrimary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
 
@@ -1568,6 +1565,94 @@ fun SerieeApp(
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
       }
+    }
+
+    // Calendar overlay (issue #601): Calendar left the tab bar; the
+    // top-bar icon (and the calendar/tonight deep links) open it
+    // full-screen over the shell, reusing CalendarScreen as-is. Back
+    // (dialog dismiss) or the back button closes it; opening a title
+    // or Discover closes it first so the destination is not buried.
+    if (shell.showCalendar && !appLocked) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { shell.showCalendar = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            ProvideUiScaleDensity {
+                LiquidSheetHost(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                start = 8.dp + cutoutStart,
+                                end = 8.dp + cutoutEnd,
+                                top = 4.dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconPillButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back),
+                                onClick = { shell.showCalendar = false }
+                            )
+                        }
+                        CalendarScreen(
+                            list = vm.items,
+                            padding = PaddingValues(
+                                bottom = 24.dp,
+                                start = cutoutStart,
+                                end = cutoutEnd
+                            ),
+                            onOpen = { item ->
+                                shell.showCalendar = false
+                                shell.detailId = item.id
+                            },
+                            onAdd = {
+                                shell.editingId = null
+                                shell.showForm = true
+                            },
+                            onDiscover = {
+                                shell.showCalendar = false
+                                goToTab(NavMapping.PAGE_DISCOVER)
+                            },
+                            scheduleRefetchState = vm.scheduleRefetchState,
+                            comingSoonPeriodicCheck = vm.comingSoonPeriodicCheck,
+                            onToggleComingSoonPeriodic =
+                                vm::setComingSoonPeriodicCheck,
+                            onRefetchComingSoon = vm::refetchComingSoonSchedules,
+                            onCancelScheduleRefetch = vm::cancelScheduleRefetch,
+                            onConfirmScheduleProposal =
+                                vm::confirmScheduleProposal,
+                            onDismissScheduleProposal =
+                                vm::dismissScheduleProposal,
+                            onClearScheduleRefetchResults =
+                                vm::clearScheduleRefetchResults
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Unified search (issue #601), opened by the magnifier FAB and the
+    // search shortcut/widget. Library rows open the title; external +
+    // adds through the same add-from-metadata flow as Discover.
+    if (shell.showUnifiedSearch && !appLocked) {
+        UnifiedSearchDialog(
+            libraryItems = vm.items,
+            onSearchExternal = { query -> vm.searchMetadata(query) },
+            onOpenLibraryItem = { item ->
+                shell.showUnifiedSearch = false
+                shell.detailId = item.id
+            },
+            onAddExternal = { result -> vm.addFromMetadata(result) },
+            onDismiss = { shell.showUnifiedSearch = false }
+        )
     }
 
     if (shell.showForm && !appLocked) {
@@ -2747,6 +2832,7 @@ internal fun bannerReserveHeight(visible: Boolean, measuredHeight: Dp): Dp =
 @Composable
 private fun SerieeTopBar(
     vm: SerieeViewModel,
+    onOpenCalendar: () -> Unit = {},
     onOpenNotifications: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onOpenQrMigration: () -> Unit,
@@ -2901,6 +2987,13 @@ private fun SerieeTopBar(
                 contentDescription = stringResource(R.string.notification_centre_title),
                 onClick = onOpenNotifications
             )
+            // Calendar (issue #601): left of Look & Feel, since Calendar
+            // is no longer a bottom tab.
+            IconPillButton(
+                icon = Icons.Filled.CalendarMonth,
+                contentDescription = stringResource(R.string.nav_calendar),
+                onClick = onOpenCalendar
+            )
             Box {
                 IconPillButton(
                     icon = Icons.Filled.Palette,
@@ -2983,11 +3076,21 @@ private fun Modifier.tallerBy(extraPx: Float): Modifier = layout { measurable, c
 /** Slot weight per tab: 1 at rest, 2 on the page the pager is sitting on. */
 private fun navSlotWeights(position: Float, count: Int): FloatArray =
     // Active expansion is capped at 0.55 (was 1.0) so inactive slots get
-    // closer to the 48dp touch target (#186): at 360dp they grow from
-    // ~40.7dp to ~44dp. A full 48dp for all five plus the FAB reserve
-    // cannot fit a 360dp (or 125%-scaled) width, so this is the closest
-    // the layout allows without dropping the label reveal.
-    FloatArray(count) { i -> 1f + 0.55f * (1f - abs(position - i)).coerceIn(0f, 1f) }
+    // closer to the 48dp touch target (#186). The center Add slot
+    // (issue #601) is not a page: it keeps a fixed wider weight for the
+    // add button + label and never expands. Library <-> Insights
+    // crosses it, so those two slots trade expansion at half slope
+    // across the crossing — the total weight (and thus every slot
+    // width) stays constant instead of breathing mid-swipe.
+    FloatArray(count) { i ->
+        if (i == NavMapping.SLOT_ADD) {
+            1.45f
+        } else {
+            val crossing = (i == 1 || i == 3) && position in 1f..3f
+            val distance = abs(position - i) / if (crossing) 2f else 1f
+            1f + 0.55f * (1f - distance).coerceIn(0f, 1f)
+        }
+    }
 
 /** How far a single tab label is revealed, 0..1. */
 private fun navLabelReveal(position: Float, index: Int): Float =
@@ -3039,17 +3142,24 @@ private fun NavSlots(
 
 @Composable
 private fun SerieeNavBar(
+    // Position in nav-slot space (NavMapping.slotPosition), not pager
+    // pages: the Add slot sits between Library and Insights.
     pagerPositionProvider: () -> Float,
     onSelect: (Int) -> Unit,
     onTabPressed: (Int) -> Unit,
+    fabStyle: com.seriee.app.data.FabStyle,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
+    // Slot order (issue #601): Progress, Library, Add, Insights,
+    // Discover. The Add entry's icon/label are only placeholders for
+    // the slot list — it renders the chosen add-button style instead.
     val items = listOf(
         Icons.Filled.Timeline to stringResource(R.string.nav_progress),
         Icons.Filled.VideoLibrary to stringResource(R.string.nav_library),
+        Icons.Filled.Add to stringResource(R.string.add),
         Icons.Filled.Insights to stringResource(R.string.nav_insights),
-        Icons.Filled.CalendarMonth to stringResource(R.string.nav_calendar),
         Icons.Filled.Explore to stringResource(R.string.nav_discover)
     )
     val maxPosition = (items.size - 1).toFloat()
@@ -3060,7 +3170,14 @@ private fun SerieeNavBar(
     val navLabelScale = cappedLabelScale(navFontScale)
     val activeIndex by remember(items.size) {
         derivedStateOf {
-            pagerPositionProvider().roundToInt().coerceIn(0, items.lastIndex)
+            val rounded = pagerPositionProvider().roundToInt()
+                .coerceIn(0, items.lastIndex)
+            // The Add slot is never the active tab: mid-crossing the
+            // rounded position can land on it, so fall to the nearer
+            // page slot instead of tinting Add as selected.
+            if (rounded == NavMapping.SLOT_ADD) {
+                if (pagerPositionProvider() < NavMapping.SLOT_ADD) 1 else 3
+            } else rounded
         }
     }
 
@@ -3203,9 +3320,40 @@ private fun SerieeNavBar(
                     val tag = when (index) {
                         0 -> "nav_tab_progress"
                         1 -> "nav_tab_library"
-                        2 -> "nav_tab_insights"
-                        3 -> "nav_tab_calendar"
+                        NavMapping.SLOT_ADD -> "nav_tab_add"
+                        3 -> "nav_tab_insights"
                         else -> "nav_tab_discover"
+                    }
+                    if (index == NavMapping.SLOT_ADD) {
+                        // Center Add (issue #601): an action, not a tab —
+                        // Role.Button via the add button itself, no
+                        // selected state, opens the existing add form.
+                        // The user's chosen add-button style (cat etc.)
+                        // moves here from the old FAB.
+                        Column(
+                            modifier = Modifier.fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            SerieeAddButton(
+                                style = fabStyle,
+                                modifier = Modifier.testTag(tag).size(36.dp),
+                                onClick = onAdd
+                            )
+                            Text(
+                                if (p.isMetro) label.lowercase() else label,
+                                maxLines = 1,
+                                softWrap = false,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) {
+                                    FontFamily.Monospace
+                                } else FontFamily.Default,
+                                fontSize = ((if (p.isNeoBrutalist || p.isCyber) 10f else 11f) *
+                                    navLabelScale).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text.copy(alpha = 0.78f)
+                            )
+                        }
+                        return@forEachIndexed
                     }
                     val itemTint = when {
                         p.isNeoBrutalist && selected -> NeoBrutalistColors.Black
@@ -3242,8 +3390,12 @@ private fun SerieeNavBar(
                                 indication = null,
                                 role = Role.Tab
                             ) {
-                                onTabPressed(index)
-                                onSelect(index)
+                                // Slot -> pager page (Add never reaches
+                                // here; it rendered as a button above).
+                                NavMapping.pageForSlot(index)?.let { page ->
+                                    onTabPressed(page)
+                                    onSelect(page)
+                                }
                             },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically

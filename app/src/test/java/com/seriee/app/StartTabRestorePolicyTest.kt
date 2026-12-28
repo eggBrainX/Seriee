@@ -10,19 +10,19 @@ class StartTabRestorePolicyTest {
 
     @Test
     fun fixedStartTabWinsOverADifferentRestoredPage() {
-        assertEquals(1, StartTabRestorePolicy.coldStartPage(StartTab.Library, restoredPage = 4))
+        assertEquals(1, StartTabRestorePolicy.coldStartPage(StartTab.Library, restoredPage = 3))
         assertEquals(0, StartTabRestorePolicy.coldStartPage(StartTab.Progress, restoredPage = 3))
-        assertEquals(4, StartTabRestorePolicy.coldStartPage(StartTab.Discover, restoredPage = 0))
+        assertEquals(3, StartTabRestorePolicy.coldStartPage(StartTab.Discover, restoredPage = 0))
     }
 
     @Test
     fun lastUsedKeepsTheRestoredPage() {
         assertNull(StartTabRestorePolicy.coldStartPage(StartTab.LastUsed, restoredPage = 0))
-        assertNull(StartTabRestorePolicy.coldStartPage(StartTab.LastUsed, restoredPage = 4))
+        assertNull(StartTabRestorePolicy.coldStartPage(StartTab.LastUsed, restoredPage = 3))
     }
 
     @Test
     fun noJumpWhenTheRestoreAlreadyLandedOnTheFixedTab() {
-        assertNull(StartTabRestorePolicy.coldStartPage(StartTab.Calendar, restoredPage = 3))
+        assertNull(StartTabRestorePolicy.coldStartPage(StartTab.Discover, restoredPage = 3))
     }
 }
