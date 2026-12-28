@@ -50,7 +50,13 @@ internal object NavMapping {
      */
     fun slotPosition(pagePosition: Float): Float {
         val pos = pagePosition.coerceIn(0f, (PAGE_COUNT - 1).toFloat())
-        return if (pos <= PAGE_LIBRARY.toFloat()) pos else pos + 1f
+        return when {
+            pos <= PAGE_LIBRARY.toFloat() -> pos
+            // Library -> Insights crosses the Add slot: slope 2 so the
+            // pill passes over Add's center halfway through the swipe.
+            pos <= PAGE_INSIGHTS.toFloat() -> 1f + (pos - 1f) * 2f
+            else -> pos + 1f
+        }
     }
 
     /** TalkBack "next tab" target page, clamped at Discover. */
