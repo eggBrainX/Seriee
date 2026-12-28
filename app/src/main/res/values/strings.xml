@@ -779,6 +779,21 @@
     <string name="sort_rating">Top Rated</string>
     <string name="sort_progress">Progress</string>
     <string name="sort_manual">Manual</string>
+    <string name="sort_year">Release year</string>
+    <string name="sort_episodes">Episode count</string>
+    <string name="type_anime">Anime</string>
+    <string name="library_header_title">Library</string>
+    <string name="library_header_counts">%1$d titles · %2$d airing now</string>
+    <string name="library_filters">Filters</string>
+    <string name="library_filters_active">Filters (%1$d)</string>
+    <string name="library_filter_sheet_title">Filter library</string>
+    <string name="library_filter_genre">Genre</string>
+    <string name="library_filter_no_genres">No genres yet — genres arrive with metadata or tags.</string>
+    <string name="library_filter_episodes">Episode count</string>
+    <string name="library_filter_reset">Reset</string>
+    <string name="library_filter_apply">Apply filters</string>
+    <string name="library_filter_apply_count">Apply (%1$d)</string>
+    <string name="library_source_badge_desc">Data source: %1$s</string>
     <string name="manual_sort_hint">Long-press and drag cards to reorder. In grid view, use the Move up / Move down actions.</string>
     <string name="reorder_move_up">Move up</string>
     <string name="reorder_move_down">Move down</string>
@@ -883,6 +898,7 @@
         <item>@string/changelog_121</item>
         <item>@string/changelog_124</item>
         <item>@string/changelog_125</item>
+        <item>@string/changelog_131</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2215,4 +2231,5 @@
     <string name="changelog_127">Detail sheet rebuilt: a Continue-next-episode button in the hero, title and season ratings on one row, and a single episode grid — season chips, 1–50 ranges for long seasons, a legend, and a play badge on episodes that have an offline file. Tapping an episode opens its panel (play in VLC/MX/other player when a file is attached, note, mark watched or up to here, attach or replace the file, scan a folder) instead of the old separate offline-player section with its duplicated episode numbers. Ongoing &amp; reminders, Collection &amp; lists, Poster &amp; language and History now sit in collapsed accordions, and every new component follows the active theme</string>
     <string name="changelog_128">In-app updates completed: Seriee checks once a day on first open (manual check stays in Settings), shows old → new version with the APK size and a summarized New/Fixes changelog, and offers Download &amp; install, Later until tomorrow, or Skip this version. The themed download screen shows percent, MB and time left, can be left with a progress notification, and resumes after an interruption. Before install the file is verified against the release SHA-256 sums and this app signing certificate, an automatic backup is saved, and the one-time Install unknown apps permission is explained — install still needs your tap. Wi-Fi-only and background auto-download options live in Settings, and every new component follows the active theme</string>
     <string name="changelog_130">Watch Recommended on Discover: a swipe card suggests titles from the current Discover lineup that match your 4–5 star favourites by genre, tag and type, each explained as Similar to a title you rated. Swipe or use Add / Skip / Undo — skips are remembered and demote similar genres and types, adds boost them, and the card says honestly when you have not rated enough titles yet. Progress gains an unfinished reminder for Watching titles not continued in over 3 weeks, with Continue, Later (snooze a week) and Dismiss, reusing the existing continue-watching reminder toggle and notification — no new permission, and every new component follows the active theme</string>
+    <string name="changelog_131">Library gets a collection header (total titles and how many are airing now) with All / Anime / Movie / Series chips, a full filter sheet — multi-select status and genre, year, rating and episode-count ranges, and sort by name, year, rating, episodes or recently updated, with an active-filter count, Reset, Clear all and Apply — and a small source badge on every card (AniList, TMDB, TVMaze, OMDb, MyDramaList or Manual) in grid, list, compact, banner and shelf views. Every new component follows the active theme</string>
 </resources>

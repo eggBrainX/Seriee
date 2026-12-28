@@ -38,6 +38,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -85,7 +88,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -281,7 +288,11 @@ private data class LibraryFilterInputs(
     val ratingMin: Float,
     val ratingMax: Float,
     val yearMin: Float,
-    val yearMax: Float
+    val yearMax: Float,
+    val statusSet: Set<WatchStatus>,
+    val genreSet: Set<String>,
+    val epMin: Float,
+    val epMax: Float
 )
 
 /** Same idea for the status counts, which ignore status and sort. */
@@ -294,7 +305,10 @@ private data class LibraryCountsInputs(
     val ratingMin: Float,
     val ratingMax: Float,
     val yearMin: Float,
-    val yearMax: Float
+    val yearMax: Float,
+    val genreSet: Set<String>,
+    val epMin: Float,
+    val epMax: Float
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -357,6 +371,25 @@ fun LibraryScreen(
     var ratingMax by rememberSaveable { mutableFloatStateOf(5f) }
     var yearMin by rememberSaveable { mutableFloatStateOf(0f) }
     var yearMax by rememberSaveable { mutableFloatStateOf(0f) }
+    // Full filter sheet: multi-select status/genre sets and an
+    // episode-count range (0f = unbounded per side). Stored as plain
+    // name lists so rememberSaveable survives process death; the sets
+    // the engine reads are derived below.
+    var statusMultiNames by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var genreMulti by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var epMin by rememberSaveable { mutableFloatStateOf(0f) }
+    var epMax by rememberSaveable { mutableFloatStateOf(0f) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
+    val statusSet = remember(statusMultiNames) {
+        statusMultiNames.mapNotNull { name ->
+            WatchStatus.entries.firstOrNull { it.name == name }
+        }.toSet()
+    }
+    val genreSet = remember(genreMulti) { genreMulti.toSet() }
     // Vetro P3c: title whose rating is being edited in place from its card.
     // Saveable by id (not the captured item) so rotation keeps the dialog
     // and saving always applies to the current copy of the title (#365).
@@ -391,6 +424,10 @@ fun LibraryScreen(
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
 
+    val episodeMaxBound = remember(list) {
+        list.maxOfOrNull { it.totalEpisodes } ?: 1
+    }
+
     val yearDataBounds = remember(list) {
         val years = list.mapNotNull {
             com.seriee.app.data.ReleaseSchedules.releaseYear(it)
@@ -398,10 +435,13 @@ fun LibraryScreen(
         if (years.isEmpty()) null else (years.min() to years.max())
     }
 
+    // 0 All, 1 Series, 2 Movie, 3 Anime — the header chips and the
+    // Type dropdown write the same state, so they can never disagree.
     val typeLabels = listOf(
         stringResource(R.string.all_types),
         stringResource(R.string.type_series),
-        stringResource(R.string.type_movie)
+        stringResource(R.string.type_movie),
+        stringResource(R.string.type_anime)
     )
 
     val statusOptions = libraryFilters.map { it to stringResource(it.labelRes) }
@@ -433,6 +473,11 @@ fun LibraryScreen(
         if (list.isNotEmpty()) {
             tagFilter = prunedNameFilter(tagFilter, availableTags)
             listFilter = prunedNameFilter(listFilter, availableLists)
+            // Same stale-selection guard for the sheet's genre set:
+            // keep only genres some title still carries.
+            genreMulti = genreMulti.filter { genre ->
+                prunedNameFilter(genre, availableTags) != null
+            }
         }
     }
 
@@ -467,13 +512,14 @@ fun LibraryScreen(
     // filters never flash the unfiltered library.
     val countsInputs = LibraryCountsInputs(
         list, debouncedQuery, typeFilter, tagFilter, listFilter,
-        ratingMin, ratingMax, yearMin, yearMax
+        ratingMin, ratingMax, yearMin, yearMax, genreSet, epMin, epMax
     )
     var countsResult by remember {
         mutableStateOf(
             countsInputs to libraryStatusCounts(
                 list, debouncedQuery, typeFilter, tagFilter, listFilter,
-                ratingMin, ratingMax, yearMin, yearMax
+                ratingMin, ratingMax, yearMin, yearMax,
+                genreSet = genreSet, epMin = epMin, epMax = epMax
             )
         )
     }
@@ -484,7 +530,9 @@ fun LibraryScreen(
                     countsInputs.list, countsInputs.query, countsInputs.typeFilter,
                     countsInputs.tagFilter, countsInputs.listFilter,
                     countsInputs.ratingMin, countsInputs.ratingMax,
-                    countsInputs.yearMin, countsInputs.yearMax
+                    countsInputs.yearMin, countsInputs.yearMax,
+                    genreSet = countsInputs.genreSet,
+                    epMin = countsInputs.epMin, epMax = countsInputs.epMax
                 )
             }
             countsResult = countsInputs to counts
@@ -495,13 +543,16 @@ fun LibraryScreen(
 
     val filterInputs = LibraryFilterInputs(
         list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-        sortBy, ratingMin, ratingMax, yearMin, yearMax
+        sortBy, ratingMin, ratingMax, yearMin, yearMax,
+        statusSet, genreSet, epMin, epMax
     )
     var filteredResult by remember {
         mutableStateOf(
             filterInputs to filterLibraryItems(
                 list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-                sortBy, ratingMin, ratingMax, yearMin, yearMax
+                sortBy, ratingMin, ratingMax, yearMin, yearMax,
+                statusSet = statusSet, genreSet = genreSet,
+                epMin = epMin, epMax = epMax
             )
         )
     }
@@ -518,7 +569,10 @@ fun LibraryScreen(
                     filterInputs.statusFilter, filterInputs.tagFilter,
                     filterInputs.listFilter, filterInputs.sortBy,
                     filterInputs.ratingMin, filterInputs.ratingMax,
-                    filterInputs.yearMin, filterInputs.yearMax
+                    filterInputs.yearMin, filterInputs.yearMax,
+                    statusSet = filterInputs.statusSet,
+                    genreSet = filterInputs.genreSet,
+                    epMin = filterInputs.epMin, epMax = filterInputs.epMax
                 )
             }
             filteredResult = filterInputs to items
@@ -538,7 +592,10 @@ fun LibraryScreen(
                     filterInputs.statusFilter, filterInputs.tagFilter,
                     filterInputs.listFilter, filterInputs.sortBy,
                     filterInputs.ratingMin, filterInputs.ratingMax,
-                    filterInputs.yearMin, filterInputs.yearMax
+                    filterInputs.yearMin, filterInputs.yearMax,
+                    statusSet = filterInputs.statusSet,
+                    genreSet = filterInputs.genreSet,
+                    epMin = filterInputs.epMin, epMax = filterInputs.epMax
                 )
             } else {
                 filteredResult.second
@@ -708,13 +765,27 @@ fun LibraryScreen(
         animateFilterCollapseTo(filterHeightPx.toFloat())
         focusManager.clearFocus()
     }
-    val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
-        (if (typeFilter != 0) 1 else 0) +
-        (if (statusFilter != LibraryFilter.All) 1 else 0) +
-        (if (tagFilter != null) 1 else 0) +
-        (if (listFilter != null) 1 else 0) +
-        (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
-        (if (yearMin != 0f || yearMax != 0f) 1 else 0)
+    val activeFilterCount = libraryActiveFilterCount(
+        query, typeFilter, statusFilter, statusSet, tagFilter, genreSet,
+        listFilter, ratingMin, ratingMax, yearMin, yearMax, epMin, epMax
+    )
+    // One reset for the header, the sheet and the empty state, so no
+    // surface can forget a group and leave titles hidden.
+    fun clearAllFilters() {
+        query = ""
+        typeFilter = 0
+        statusFilter = LibraryFilter.All
+        statusMultiNames = emptyList()
+        tagFilter = null
+        genreMulti = emptyList()
+        listFilter = null
+        ratingMin = 0f
+        ratingMax = 5f
+        yearMin = 0f
+        yearMax = 0f
+        epMin = 0f
+        epMax = 0f
+    }
     val density = LocalDensity.current
     val currentGridView by rememberUpdatedState(viewMode.isGrid)
     val filterScrollState = rememberScrollState()
@@ -914,6 +985,100 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Collection header: library size at a glance, the type
+            // chips (All / Anime / Movie / Series) and the full filter
+            // sheet entry with its active-group count. Counts describe
+            // the whole library, not the filtered view, so they stay
+            // put while filtering.
+            run {
+                val (totalTitles, airingNow) = remember(list) {
+                    libraryHeaderCounts(list)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.library_header_title),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.library_header_counts,
+                                    totalTitles, airingNow
+                                ),
+                                fontSize = 12.sp,
+                                color = p.muted
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .themedSurface(
+                                    RoundedCornerShape(50),
+                                    if (activeFilterCount > 0) p.primary else p.chip
+                                )
+                                .clickable(role = Role.Button) {
+                                    showFilterSheet = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.FilterList,
+                                    contentDescription = null,
+                                    tint = if (activeFilterCount > 0) {
+                                        p.onPrimary
+                                    } else p.text,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    if (activeFilterCount > 0) {
+                                        stringResource(
+                                            R.string.library_filters_active,
+                                            activeFilterCount
+                                        )
+                                    } else {
+                                        stringResource(R.string.library_filters)
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (activeFilterCount > 0) {
+                                        p.onPrimary
+                                    } else p.text
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectableGroup()
+                    ) {
+                        // Chip order follows the mockup; values are the
+                        // shared typeFilter codes (Anime = 3).
+                        listOf(
+                            0 to stringResource(R.string.filter_all),
+                            3 to stringResource(R.string.type_anime),
+                            2 to stringResource(R.string.type_movie),
+                            1 to stringResource(R.string.type_series)
+                        ).forEach { (value, label) ->
+                            FilterChip(
+                                label = label,
+                                selected = typeFilter == value,
+                                onClick = { typeFilter = value }
+                            )
+                        }
+                    }
+                }
+            }
+
             if (manualSort) {
                 Text(
                     stringResource(R.string.manual_sort_hint),
@@ -1047,6 +1212,7 @@ fun LibraryScreen(
                         )
                     }
                     RangeSlider(
+                        colors = librarySliderColors(),
                         value = clampedRatingRange(ratingMin, ratingMax),
                         onValueChange = { range ->
                             ratingMin = range.start
@@ -1077,6 +1243,7 @@ fun LibraryScreen(
                             )
                         }
                         RangeSlider(
+                            colors = librarySliderColors(),
                             value = yearRange,
                             onValueChange = { range ->
                                 yearMin = range.start
@@ -1190,17 +1357,7 @@ fun LibraryScreen(
                                 stringResource(R.string.empty_library_filters_hint)
                             },
                             ctaLabel = stringResource(R.string.clear_filters),
-                            onCta = {
-                                query = ""
-                                typeFilter = 0
-                                statusFilter = LibraryFilter.All
-                                tagFilter = null
-                                listFilter = null
-                                ratingMin = 0f
-                                ratingMax = 5f
-                                yearMin = 0f
-                                yearMax = 0f
-                            }
+                            onCta = { clearAllFilters() }
                         )
                     }
                 }
@@ -1513,6 +1670,45 @@ fun LibraryScreen(
 
     if (showListExport) {
         ListPosterExportDialog(items = list, onDismiss = { showListExport = false })
+    }
+
+    if (showFilterSheet) {
+        LibraryFilterSheet(
+            initialStatusNames = statusMultiNames,
+            initialGenres = genreMulti,
+            initialRatingMin = ratingMin,
+            initialRatingMax = ratingMax,
+            initialYearMin = yearMin,
+            initialYearMax = yearMax,
+            initialEpMin = epMin,
+            initialEpMax = epMax,
+            initialSort = sortBy,
+            availableGenres = availableTags,
+            yearBounds = yearDataBounds,
+            episodeMaxBound = episodeMaxBound,
+            activeFilterCount = activeFilterCount,
+            onDismiss = { showFilterSheet = false },
+            onClearAll = {
+                clearAllFilters()
+                showFilterSheet = false
+            },
+            onApply = { statuses, genres, rMin, rMax, yMin, yMax, eMin, eMax, sort ->
+                statusMultiNames = statuses
+                // The sheet set replaces the single-select dropdowns,
+                // never intersects with them into an empty trap.
+                if (statuses.isNotEmpty()) statusFilter = LibraryFilter.All
+                genreMulti = genres
+                if (genres.isNotEmpty()) tagFilter = null
+                ratingMin = rMin
+                ratingMax = rMax
+                yearMin = yMin
+                yearMax = yMax
+                epMin = eMin
+                epMax = eMax
+                sortBy = sort
+                showFilterSheet = false
+            }
+        )
     }
 
     // Vetro P3c: in-place rating dialog opened from a card's score badge.
@@ -2174,6 +2370,8 @@ private fun CompactItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            SourceBadge(item)
             if (item.rating > 0) {
                 Spacer(Modifier.width(8.dp))
                 StarRatingBadge(rating = item.rating)
@@ -2288,12 +2486,11 @@ private fun BannerItem(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (item.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item.tags.take(3).forEach { tag ->
-                            GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
-                        }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SourceBadge(item)
+                    item.tags.take(2).forEach { tag ->
+                        GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
             }
@@ -2676,18 +2873,17 @@ private fun GridItem(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
                 )
-                if (item.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-                    ) {
-                        item.tags.take(2).forEach { tag ->
-                            GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
-                        }
-                        if (item.tags.size > 2) {
-                            GenreTagBadge("+${item.tags.size - 2}", color = NeoBrutalistColors.Yellow)
-                        }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                ) {
+                    SourceBadge(item)
+                    item.tags.take(1).forEach { tag ->
+                        GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
+                    }
+                    if (item.tags.size > 1) {
+                        GenreTagBadge("+${item.tags.size - 1}", color = NeoBrutalistColors.Yellow)
                     }
                 }
             }
@@ -2734,18 +2930,17 @@ private fun GridItem(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
         )
-        if (item.tags.isNotEmpty()) {
-            Spacer(Modifier.height(2.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-            ) {
-                item.tags.take(2).forEach { tag ->
-                    GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
-                }
-                if (item.tags.size > 2) {
-                    GenreTagBadge("+${item.tags.size - 2}")
-                }
+        Spacer(Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        ) {
+            SourceBadge(item)
+            item.tags.take(1).forEach { tag ->
+                GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
+            }
+            if (item.tags.size > 1) {
+                GenreTagBadge("+${item.tags.size - 1}")
             }
         }
     }
@@ -2874,15 +3069,14 @@ private fun ListItem(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (item.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item.tags.take(3).forEach { tag ->
-                            GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
-                        }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SourceBadge(item)
+                    item.tags.take(2).forEach { tag ->
+                        GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
             }
@@ -3234,5 +3428,402 @@ private fun CollectionProgressBar(fraction: Float) {
                 .height(5.dp)
                 .themedSurface(RoundedCornerShape(50.dp), p.primary)
         )
+    }
+}
+
+/** Themed slider colours: accent thumb/track on the chip track. */
+@Composable
+private fun librarySliderColors() = SliderDefaults.colors(
+    thumbColor = LocalPalette.current.accent,
+    activeTrackColor = LocalPalette.current.accent,
+    inactiveTrackColor = LocalPalette.current.chip
+)
+
+/**
+ * Small source badge for Library cards (AniList, TMDB, TVMaze, OMDb,
+ * MyDramaList, Manual, …). Themed surface + palette text so it follows
+ * every theme family; the TalkBack label names it as the data source
+ * instead of leaving a bare brand word floating on the card.
+ */
+@Composable
+private fun SourceBadge(item: MediaItem, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val label = sourceBadgeLabel(item.source)
+    val description = stringResource(R.string.library_source_badge_desc, label)
+    Box(
+        modifier = modifier
+            .themedSurface(RoundedCornerShape(50), p.chip)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            label,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Section heading inside the full filter sheet. */
+@Composable
+private fun FilterSheetSection(title: String, valueLabel: String? = null) {
+    val p = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            modifier = Modifier.weight(1f)
+        )
+        if (valueLabel != null) {
+            Text(valueLabel, fontSize = 12.sp, color = p.muted)
+        }
+    }
+}
+
+/**
+ * Full Library filter sheet: multi-select status and genre, year /
+ * rating / episode-count ranges, and sort. Edits a draft; nothing
+ * changes until Apply, Reset returns the draft to no filters, and
+ * Clear all wipes the applied filters immediately. Applying a status
+ * or genre set clears the matching single-select dropdown in the
+ * caller, so the two controls can never intersect into an empty trap.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryFilterSheet(
+    initialStatusNames: List<String>,
+    initialGenres: List<String>,
+    initialRatingMin: Float,
+    initialRatingMax: Float,
+    initialYearMin: Float,
+    initialYearMax: Float,
+    initialEpMin: Float,
+    initialEpMax: Float,
+    initialSort: LibrarySort,
+    availableGenres: List<String>,
+    yearBounds: Pair<Int, Int>?,
+    episodeMaxBound: Int,
+    activeFilterCount: Int,
+    onDismiss: () -> Unit,
+    onClearAll: () -> Unit,
+    onApply: (
+        statusNames: List<String>,
+        genres: List<String>,
+        ratingMin: Float,
+        ratingMax: Float,
+        yearMin: Float,
+        yearMax: Float,
+        epMin: Float,
+        epMax: Float,
+        sort: LibrarySort
+    ) -> Unit
+) {
+    val p = LocalPalette.current
+    var draftStatus by rememberSaveable(initialStatusNames) {
+        mutableStateOf(initialStatusNames)
+    }
+    var draftGenres by rememberSaveable(initialGenres) {
+        mutableStateOf(initialGenres)
+    }
+    var draftRatingMin by rememberSaveable(initialRatingMin) {
+        mutableFloatStateOf(initialRatingMin)
+    }
+    var draftRatingMax by rememberSaveable(initialRatingMax) {
+        mutableFloatStateOf(initialRatingMax)
+    }
+    var draftYearMin by rememberSaveable(initialYearMin) {
+        mutableFloatStateOf(initialYearMin)
+    }
+    var draftYearMax by rememberSaveable(initialYearMax) {
+        mutableFloatStateOf(initialYearMax)
+    }
+    var draftEpMin by rememberSaveable(initialEpMin) {
+        mutableFloatStateOf(initialEpMin)
+    }
+    var draftEpMax by rememberSaveable(initialEpMax) {
+        mutableFloatStateOf(initialEpMax)
+    }
+    var draftSortName by rememberSaveable(initialSort) {
+        mutableStateOf(initialSort.name)
+    }
+    val draftSort = LibrarySort.entries.firstOrNull { it.name == draftSortName }
+        ?: LibrarySort.RECENT
+    val draftActiveCount = libraryActiveFilterCount(
+        query = "",
+        typeFilter = 0,
+        statusFilter = LibraryFilter.All,
+        statusSet = draftStatus.mapNotNull { name ->
+            WatchStatus.entries.firstOrNull { it.name == name }
+        }.toSet(),
+        tagFilter = null,
+        genreSet = draftGenres.toSet(),
+        listFilter = null,
+        ratingMin = draftRatingMin,
+        ratingMax = draftRatingMax,
+        yearMin = draftYearMin,
+        yearMax = draftYearMax,
+        epMin = draftEpMin,
+        epMax = draftEpMax
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(
+            topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
+            topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
+        ),
+        containerColor = if (p.isGlass) {
+            p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f)
+        } else p.surface,
+        tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
+        scrimColor = Color.Black.copy(alpha = 0.55f),
+        dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
+    ) {
+        ProvideUiScaleDensity {
+            LiquidSheetHost {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.FilterList,
+                            contentDescription = null,
+                            tint = p.primaryForeground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.library_filter_sheet_title),
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (activeFilterCount > 0) {
+                            Text(
+                                stringResource(
+                                    R.string.library_filters_active,
+                                    activeFilterCount
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.muted
+                            )
+                        }
+                    }
+
+                    FilterSheetSection(stringResource(R.string.filter_status_label))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WatchStatus.entries.forEach { status ->
+                            FilterChip(
+                                label = stringResource(status.labelRes),
+                                selected = status.name in draftStatus,
+                                onClick = {
+                                    draftStatus = if (status.name in draftStatus) {
+                                        draftStatus - status.name
+                                    } else draftStatus + status.name
+                                }
+                            )
+                        }
+                    }
+
+                    FilterSheetSection(stringResource(R.string.library_filter_genre))
+                    if (availableGenres.isEmpty()) {
+                        Text(
+                            stringResource(R.string.library_filter_no_genres),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            availableGenres.forEach { genre ->
+                                FilterChip(
+                                    label = genre,
+                                    selected = draftGenres.any {
+                                        it.equals(genre, ignoreCase = true)
+                                    },
+                                    onClick = {
+                                        draftGenres = if (draftGenres.any {
+                                                it.equals(genre, ignoreCase = true)
+                                            }
+                                        ) {
+                                            draftGenres.filterNot {
+                                                it.equals(genre, ignoreCase = true)
+                                            }
+                                        } else draftGenres + genre
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    val bounds = yearBounds
+                    if (bounds != null && bounds.first < bounds.second) {
+                        val yearRange = clampedYearRange(
+                            draftYearMin, draftYearMax, bounds
+                        )
+                        FilterSheetSection(
+                            stringResource(R.string.filter_year_range),
+                            "${yearRange.start.toInt()} – ${yearRange.endInclusive.toInt()}"
+                        )
+                        RangeSlider(
+                            colors = librarySliderColors(),
+                            value = yearRange,
+                            onValueChange = { range ->
+                                draftYearMin = range.start
+                                draftYearMax = range.endInclusive
+                            },
+                            valueRange = bounds.first.toFloat()..bounds.second.toFloat(),
+                            steps = (bounds.second - bounds.first - 1).coerceAtLeast(0),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (yearFilterLabel(draftYearMin, draftYearMax) != null) {
+                        FilterSheetSection(
+                            stringResource(R.string.filter_year_range),
+                            yearFilterLabel(draftYearMin, draftYearMax)
+                        )
+                    }
+
+                    val ratingRange = clampedRatingRange(draftRatingMin, draftRatingMax)
+                    FilterSheetSection(
+                        stringResource(R.string.filter_rating_range),
+                        "${ratingRange.start.toInt()} – ${ratingRange.endInclusive.toInt()} ★"
+                    )
+                    RangeSlider(
+                        colors = librarySliderColors(),
+                        value = ratingRange,
+                        onValueChange = { range ->
+                            draftRatingMin = range.start
+                            draftRatingMax = range.endInclusive
+                        },
+                        valueRange = 0f..5f,
+                        steps = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (episodeMaxBound > 1) {
+                        val epLo = (if (draftEpMin == 0f) 1f else draftEpMin)
+                            .coerceIn(1f, episodeMaxBound.toFloat())
+                        val epHi = (if (draftEpMax == 0f) {
+                            episodeMaxBound.toFloat()
+                        } else draftEpMax).coerceIn(epLo, episodeMaxBound.toFloat())
+                        FilterSheetSection(
+                            stringResource(R.string.library_filter_episodes),
+                            "${epLo.toInt()} – ${epHi.toInt()}"
+                        )
+                        RangeSlider(
+                            colors = librarySliderColors(),
+                            value = epLo..epHi,
+                            onValueChange = { range ->
+                                draftEpMin = range.start
+                                draftEpMax = range.endInclusive
+                            },
+                            valueRange = 1f..episodeMaxBound.toFloat(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    FilterSheetSection(stringResource(R.string.sort_label))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.selectableGroup()
+                    ) {
+                        LibrarySort.entries.forEach { sort ->
+                            FilterChip(
+                                label = stringResource(sort.labelRes),
+                                selected = draftSort == sort,
+                                onClick = { draftSortName = sort.name }
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TextButton(onClick = onClearAll) {
+                            Text(
+                                stringResource(R.string.clear_filters),
+                                color = p.primaryForeground,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            draftStatus = emptyList()
+                            draftGenres = emptyList()
+                            draftRatingMin = 0f
+                            draftRatingMax = 5f
+                            draftYearMin = 0f
+                            draftYearMax = 0f
+                            draftEpMin = 0f
+                            draftEpMax = 0f
+                            draftSortName = LibrarySort.RECENT.name
+                        }) {
+                            Text(
+                                stringResource(R.string.library_filter_reset),
+                                color = p.primaryForeground,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(onClick = {
+                            // A full-span slider means "no range":
+                            // store the unbounded sentinel so undated
+                            // or long titles are not excluded by a
+                            // range the user never narrowed.
+                            val yearFull = bounds != null &&
+                                draftYearMin != 0f &&
+                                draftYearMin <= bounds.first.toFloat() &&
+                                draftYearMax >= bounds.second.toFloat()
+                            val epFull = draftEpMin <= 1f &&
+                                (draftEpMax == 0f ||
+                                    draftEpMax >= episodeMaxBound.toFloat())
+                            onApply(
+                                draftStatus,
+                                draftGenres,
+                                draftRatingMin,
+                                draftRatingMax,
+                                if (yearFull) 0f else draftYearMin,
+                                if (yearFull) 0f else draftYearMax,
+                                if (epFull) 0f else draftEpMin.coerceAtLeast(1f),
+                                if (epFull) 0f else draftEpMax,
+                                draftSort
+                            )
+                        }) {
+                            Text(
+                                if (draftActiveCount > 0) {
+                                    stringResource(
+                                        R.string.library_filter_apply_count,
+                                        draftActiveCount
+                                    )
+                                } else {
+                                    stringResource(R.string.library_filter_apply)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

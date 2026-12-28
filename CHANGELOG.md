@@ -24,6 +24,22 @@ dialog is generated from the `changelog_*` strings in
   stale-watching notification scheduler — no duplicate notifications,
   no new permissions. Every new component routes through the themed
   surface token, so it follows the active theme family.
+- **Library collection header, full filter sheet and source badges**:
+  the Library tab now opens its filter block with a header showing the
+  total title count and how many are airing now, plus All / Anime /
+  Movie / Series chips (Anime = AniList/MyAnimeList-linked or
+  anime-tagged; the chips partition the library and share state with
+  the Type dropdown). A Filters button with the active-filter count
+  opens a full filter sheet — multi-select status and genre, release
+  year, rating and episode-count range sliders, and sort by name,
+  year, rating, episode count or recently updated (the existing
+  Progress/Manual sorts stay available) — edited as a draft with
+  Reset, Clear all and Apply; applying a status/genre set replaces the
+  matching single-select dropdown instead of intersecting with it.
+  Every Library card (grid, list, compact, banner, shelf) gains a
+  small themed source badge (AniList, TMDB, TVMaze, OMDb, MyDramaList
+  or Manual) with a TalkBack data-source label. All new components
+  route through the themed surface token and themed slider colours.
 
 - **Complete in-app update flow**: the automatic update check now runs
   at most once per day on first open (manual check stays in Settings),

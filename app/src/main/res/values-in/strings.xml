@@ -772,6 +772,21 @@
     <string name="sort_rating">Rating Tertinggi</string>
     <string name="sort_progress">Progres</string>
     <string name="sort_manual">Manual</string>
+    <string name="sort_year">Tahun rilis</string>
+    <string name="sort_episodes">Jumlah episode</string>
+    <string name="type_anime">Anime</string>
+    <string name="library_header_title">Library</string>
+    <string name="library_header_counts">%1$d judul · %2$d sedang tayang</string>
+    <string name="library_filters">Filter</string>
+    <string name="library_filters_active">Filter (%1$d)</string>
+    <string name="library_filter_sheet_title">Filter Library</string>
+    <string name="library_filter_genre">Genre</string>
+    <string name="library_filter_no_genres">Belum ada genre — genre datang dari metadata atau tag.</string>
+    <string name="library_filter_episodes">Jumlah episode</string>
+    <string name="library_filter_reset">Atur ulang</string>
+    <string name="library_filter_apply">Terapkan filter</string>
+    <string name="library_filter_apply_count">Terapkan (%1$d)</string>
+    <string name="library_source_badge_desc">Sumber data: %1$s</string>
     <string name="manual_sort_hint">Tekan lama lalu seret kartu untuk mengurutkan. Di tampilan grid, gunakan aksi Pindah ke atas / Pindah ke bawah.</string>
     <string name="reorder_move_up">Pindah ke atas</string>
     <string name="reorder_move_down">Pindah ke bawah</string>
@@ -873,6 +888,7 @@
         <item>@string/changelog_121</item>
         <item>@string/changelog_124</item>
         <item>@string/changelog_125</item>
+        <item>@string/changelog_131</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2195,4 +2211,5 @@
     <string name="changelog_127">Halaman detail dibangun ulang: tombol Lanjut episode berikutnya di hero, rating judul dan season dalam satu baris, dan satu grid episode — chip season, rentang 1–50 untuk musim panjang, legenda, dan badge putar pada episode yang punya file offline. Ketuk episode membuka panelnya (putar di VLC/MX/player lain jika file terlampir, catatan, tandai ditonton atau sampai sini, lampirkan atau ganti file, scan folder), menggantikan bagian player offline lama dengan angka episode dobel. Ongoing &amp; pengingat, Koleksi &amp; daftar, Poster &amp; bahasa, dan Riwayat kini di accordion tertutup, dan semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_128">Pembaruan dalam app dilengkapi: Seriee memeriksa sekali sehari saat pertama dibuka (cek manual tetap di Pengaturan), menampilkan versi lama → baru dengan ukuran APK dan ringkasan changelog Baru/Perbaikan, serta pilihan Download &amp; install, Nanti sampai besok, atau Lewati versi ini. Layar unduh bertema menampilkan persen, MB dan sisa waktu, bisa ditinggal dengan notifikasi progres, dan dilanjutkan setelah terputus. Sebelum install file diverifikasi terhadap SHA-256 rilis dan sertifikat tanda tangan app ini, backup otomatis disimpan, dan izin Install unknown apps sekali dijelaskan — install tetap perlu ketukan Anda. Opsi hanya Wi-Fi dan unduh otomatis di latar ada di Pengaturan, dan semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_130">Rekomendasi Tontonan di Jelajah: kartu geser menyarankan judul dari daftar Jelajah saat ini yang cocok dengan favorit rating 4–5 bintangmu berdasarkan genre, tag dan tipe, masing-masing dijelaskan sebagai Mirip judul yang kamu beri rating. Geser atau pakai Tambah / Lewati / Undo — lewatan diingat dan menurunkan genre dan tipe serupa, tambahan menaikkannya, dan kartunya jujur bilang kalau ratingmu belum cukup. Progres mendapat pengingat belum selesai untuk judul Ditonton yang belum dilanjut lebih dari 3 minggu, dengan Lanjut, Nanti (tunda seminggu) dan Tutup, memakai toggle dan notifikasi pengingat lanjut nonton yang sudah ada — tanpa izin baru, dan semua komponen baru mengikuti tema aktif</string>
+    <string name="changelog_131">Library mendapat header koleksi (total judul dan berapa yang sedang tayang) dengan chip Semua / Anime / Movie / Series, filter lengkap — status dan genre multi-pilih, rentang tahun, rating dan jumlah episode, serta urutan nama, tahun, rating, episode atau terakhir diperbarui, lengkap dengan hitungan filter aktif, Atur ulang, Hapus semua dan Terapkan — dan badge sumber kecil di setiap kartu (AniList, TMDB, TVMaze, OMDb, MyDramaList atau Manual) di tampilan grid, list, ringkas, banner dan shelf. Semua komponen baru mengikuti tema aktif</string>
 </resources>
