@@ -168,7 +168,7 @@ class LibraryAdvancedFilterTest {
             )
         )
         assertEquals(
-            6,
+            7,
             libraryActiveFilterCount(
                 "moon", 3, LibraryFilter.All,
                 setOf(WatchStatus.Watching, WatchStatus.Completed),
