@@ -78,6 +78,12 @@ dialog is generated from the `changelog_*` strings in
   Last used) and the last-used tab moves to a v2 storage key so old
   indices are never misread. Every new component routes through the
   themed surface tokens.
+- **Detail top card tidied**: title and season ratings move inside the
+  card on two rows (no more single scrolling row that sank/clipped),
+  chips are compact and aligned, an episode progress bar shows watched
+  progress, and Share Card sits aligned beside the ratings, wrapping
+  below on narrow screens. All parts route through the themed surface
+  token, so they follow the active theme family.
 
 - **Detail sheet redesign**: a Continue-next-episode button in the hero
   (plays the offline file when one is attached), title and season

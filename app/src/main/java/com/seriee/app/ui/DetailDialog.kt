@@ -19,6 +19,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -437,6 +438,12 @@ fun DetailDialog(
                 }
 
                 Box(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .themedSurface(RoundedCornerShape(20.dp), p.card)
+                        .padding(12.dp)
+                ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -453,7 +460,7 @@ fun DetailDialog(
                                 cornerRadius = if (p.isMetro) CornerRadius.Zero else CornerRadius(20.dp.toPx())
                             )
                         }
-                        .padding(10.dp)
+                        .padding(2.dp)
                 ) {
                     // Poster column: tapping the poster opens a large
                     // preview, and the title's rating lives underneath it
@@ -758,6 +765,30 @@ fun DetailDialog(
                                     )
                                 }
                             }
+                            if (item.type == MediaType.Series && item.totalEpisodes > 0) {
+                                Spacer(Modifier.height(6.dp))
+                                val progressFraction = detailEpisodeProgressFraction(
+                                    item.watchedEpisodes, item.totalEpisodes
+                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(p.chip)
+                                        .semantics {
+                                            contentDescription = "${item.watchedEpisodes} / ${item.totalEpisodes}"
+                                        }
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(progressFraction)
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(p.primary)
+                                    )
+                                }
+                            }
                             // Release schedule & reminder entry point: the
                             // Alarm reminder button sits in the empty right
                             // side of the title card and opens the reminder
@@ -846,23 +877,71 @@ fun DetailDialog(
                                 }
                             }
                         }
-                        // Share Card entry point: a compact pill stacked
-                        // snugly under the Alarm reminder pill, sharing its
-                        // width and right edge. The thought bubble and the
-                        // style picker live in the share popup it opens.
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                // Ratings live inside the card on two rows (title, then
+                // season) so they never sink or clip in a scrolling row;
+                // Share Card sits aligned beside them, wrapping below on
+                // narrow screens / large fonts.
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val ratingColumn: @Composable () -> Unit = {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    stringResource(R.string.detail_title_rating),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.muted,
+                                    modifier = Modifier.width(84.dp)
+                                )
+                                StarRatingBar(
+                                    rating = item.rating,
+                                    onRatingChange = onUpdateRating,
+                                    starSize = 20.dp,
+                                    showLabel = false,
+                                    touchSize = 36.dp
+                                )
+                            }
+                            val ratingSeason = seasons.getOrNull(safeSeasonIdx)
+                                ?: seasons.firstOrNull()
+                            if (item.type == MediaType.Series && onSeasonRating != null &&
+                                ratingSeason != null
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.season_rating_label),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.muted,
+                                        modifier = Modifier.width(84.dp)
+                                    )
+                                    StarRatingBar(
+                                        rating = item.seasonRatings[
+                                            seasonKey(ratingSeason.number)
+                                        ] ?: 0,
+                                        onRatingChange = { rating ->
+                                            onSeasonRating(ratingSeason.number, rating)
+                                        },
+                                        starSize = 20.dp,
+                                        showLabel = false,
+                                        touchSize = 36.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val shareButton: @Composable () -> Unit = {
                         if (onUpdateShareComment != null) {
-                            Spacer(Modifier.height(8.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
-                                    .align(Alignment.End)
-                                    .widthIn(max = 180.dp)
-                                    .fillMaxWidth()
+                                    .widthIn(min = 132.dp)
                                     .themedSurface(RoundedCornerShape(50), p.primary)
                                     .heightIn(min = 48.dp)
                                     .clickable(role = Role.Button) { sharePopupOpen = true }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.Share,
@@ -882,6 +961,23 @@ fun DetailDialog(
                             }
                         }
                     }
+                    if (maxWidth >= 400.dp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ratingColumn()
+                            shareButton()
+                        }
+                    } else {
+                        Column {
+                            ratingColumn()
+                            Spacer(Modifier.height(8.dp))
+                            Box(Modifier.align(Alignment.End)) { shareButton() }
+                        }
+                    }
+                }
                 }
 
                 // Per-title notification mute lives in the header now: a
@@ -977,50 +1073,6 @@ fun DetailDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        stringResource(R.string.detail_rating_row),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted
-                    )
-                    StarRatingBar(
-                        rating = item.rating,
-                        onRatingChange = onUpdateRating,
-                        starSize = 18.dp,
-                        showLabel = false
-                    )
-                    val ratingSeason = seasons.getOrNull(safeSeasonIdx)
-                        ?: seasons.firstOrNull()
-                    if (item.type == MediaType.Series && onSeasonRating != null &&
-                        ratingSeason != null
-                    ) {
-                        Text(
-                            stringResource(R.string.season_rating_label),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.muted
-                        )
-                        StarRatingBar(
-                            rating = item.seasonRatings[
-                                seasonKey(ratingSeason.number)
-                            ] ?: 0,
-                            onRatingChange = { rating ->
-                                onSeasonRating(ratingSeason.number, rating)
-                            },
-                            starSize = 18.dp,
-                            showLabel = false
-                        )
-                    }
-                }
-
                 // Vetro P2b: countdown block to the next episode.
                 if (AiringRules.isOngoing(item) && item.nextAirAt != null) {
                     val countdownNow = rememberNow()
@@ -3286,3 +3338,7 @@ private fun DetailHeaderChip(
       }
     }
 }
+
+/** Watched fraction for the detail card progress bar, clamped to 0..1. */
+internal fun detailEpisodeProgressFraction(watched: Int, total: Int): Float =
+    if (total <= 0) 0f else (watched.toFloat() / total.toFloat()).coerceIn(0f, 1f)

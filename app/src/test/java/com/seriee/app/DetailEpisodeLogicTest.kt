@@ -9,6 +9,7 @@ import com.seriee.app.data.attachEpisodeFile
 import com.seriee.app.data.episodePageIndexFor
 import com.seriee.app.data.episodeRangePages
 import com.seriee.app.data.nextUnwatchedEpisode
+import com.seriee.app.ui.detailEpisodeProgressFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -51,6 +52,14 @@ class DetailEpisodeLogicTest {
         assertEquals(2, episodePageIndexFor(120, 120))
         assertEquals(2, episodePageIndexFor(999, 120))
         assertEquals(0, episodePageIndexFor(1, 0))
+    }
+
+    @Test
+    fun detailProgressFractionClamps() {
+        assertEquals(0f, detailEpisodeProgressFraction(0, 220), 0.001f)
+        assertEquals(0.5f, detailEpisodeProgressFraction(110, 220), 0.001f)
+        assertEquals(1f, detailEpisodeProgressFraction(999, 220), 0.001f)
+        assertEquals(0f, detailEpisodeProgressFraction(5, 0), 0.001f)
     }
 
     @Test

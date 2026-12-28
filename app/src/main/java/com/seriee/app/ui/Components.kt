@@ -763,7 +763,8 @@ fun StarRatingBar(
     maxStars: Int = 5,
     starSize: Dp = 24.dp,
     showLabel: Boolean = true,
-    labelBelow: Boolean = false
+    labelBelow: Boolean = false,
+    touchSize: Dp = 48.dp
 ) {
     val p = LocalPalette.current
     val starColor = accessibleForeground(p.star, p.foregroundBackgrounds(), minRatio = 3f)
@@ -783,7 +784,7 @@ fun StarRatingBar(
     // instead of squeezing the fifth star under 48dp, the gaps close up,
     // and as a last resort the stars wrap — a touch box never shrinks.
     BoxWithConstraints(modifier = modifier) {
-        val starsWidth = (maxStars * 48 + (maxStars - 1) * 4).dp
+        val starsWidth = touchSize * maxStars + ((maxStars - 1) * 4).dp
         val labelInline = showLabel && !labelBelow &&
             maxWidth >= starsWidth + 90.dp
         val starSpacing = if (maxWidth >= starsWidth) 4.dp else 0.dp
@@ -815,7 +816,7 @@ fun StarRatingBar(
 
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(touchSize)
                         .then(
                             if (onRatingChange != null) {
                                 Modifier.selectable(
