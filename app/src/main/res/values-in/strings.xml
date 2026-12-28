@@ -28,6 +28,22 @@
     <string name="discover_data_saver_hint">Belum ada cache, dan Hemat Data menahan muatan ini di data seluler. Muat sekarang, atau kembali saat Wi-Fi.</string>
     <string name="discover_load_now">Muat sekarang</string>
     <string name="discover_seasonal_chart">Chart Musiman</string>
+    <string name="watch_recommended_title">Rekomendasi Tontonan</string>
+    <string name="watch_recommended_similar">Mirip %1$s — ratingmu %2$d</string>
+    <string name="watch_recommended_skip">Lewati</string>
+    <string name="watch_recommended_swipe_hint">Geser kanan untuk tambah, kiri untuk lewati</string>
+    <string name="watch_recommended_added">%1$s ditambahkan ke pustakamu</string>
+    <string name="watch_recommended_skipped">%1$s dilewati — judul serupa akan turun peringkatnya</string>
+    <string name="watch_recommended_empty_ratings_title">Beri rating beberapa judul dulu</string>
+    <string name="watch_recommended_empty_ratings_hint">Rekomendasi belajar dari judul yang kamu beri rating 4–5 bintang. Beri rating favoritmu dan kartu ini akan menyarankan judul serupa dari Jelajah.</string>
+    <string name="watch_recommended_empty_candidates_title">Tidak ada rekomendasi lagi</string>
+    <string name="watch_recommended_empty_candidates_hint">Semua di sini sudah ada di pustakamu, sudah dilewati, atau tidak mirip judul rating tinggimu. Tarik untuk menyegarkan Jelajah agar dapat daftar baru.</string>
+    <string name="unfinished_title">Belum dilanjut lebih dari 3 minggu</string>
+    <string name="unfinished_body">%1$s berhenti di episode %2$d dari %3$d — terakhir ditonton %4$d hari lalu. Lanjut malam ini?</string>
+    <string name="unfinished_continue">Lanjut nonton</string>
+    <string name="unfinished_later">Nanti</string>
+    <string name="unfinished_dismiss">Tutup</string>
+    <string name="unfinished_more">+%1$d judul lain yang berhenti</string>
     <string name="season_winter">Winter</string>
     <string name="season_spring">Spring</string>
     <string name="season_summer">Summer</string>
@@ -2178,4 +2194,5 @@
     <string name="changelog_126">Penyelarasan tema: semua tab dan dialog kini mengikuti tema aktif — Neo-Brutalism mendapat border tebal, bayangan keras dan sudut 8dp di tombol ikon header/toolbar, chip, kartu dan banner (tidak ada lagi pill polos atau kartu gradient membulat), Metro dan Cyber tetap datar dengan banner solid, dan Glass/Klasik mempertahankan tampilan gradient tembus pandangnya. Permukaan Progress, Pustaka, Wawasan, Kalender, Jelajah, Pengaturan, Tampilan, detail, tambah/edit dan bagikan semua lewat token permukaan bertema yang sama</string>
     <string name="changelog_127">Halaman detail dibangun ulang: tombol Lanjut episode berikutnya di hero, rating judul dan season dalam satu baris, dan satu grid episode — chip season, rentang 1–50 untuk musim panjang, legenda, dan badge putar pada episode yang punya file offline. Ketuk episode membuka panelnya (putar di VLC/MX/player lain jika file terlampir, catatan, tandai ditonton atau sampai sini, lampirkan atau ganti file, scan folder), menggantikan bagian player offline lama dengan angka episode dobel. Ongoing &amp; pengingat, Koleksi &amp; daftar, Poster &amp; bahasa, dan Riwayat kini di accordion tertutup, dan semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_128">Pembaruan dalam app dilengkapi: Seriee memeriksa sekali sehari saat pertama dibuka (cek manual tetap di Pengaturan), menampilkan versi lama → baru dengan ukuran APK dan ringkasan changelog Baru/Perbaikan, serta pilihan Download &amp; install, Nanti sampai besok, atau Lewati versi ini. Layar unduh bertema menampilkan persen, MB dan sisa waktu, bisa ditinggal dengan notifikasi progres, dan dilanjutkan setelah terputus. Sebelum install file diverifikasi terhadap SHA-256 rilis dan sertifikat tanda tangan app ini, backup otomatis disimpan, dan izin Install unknown apps sekali dijelaskan — install tetap perlu ketukan Anda. Opsi hanya Wi-Fi dan unduh otomatis di latar ada di Pengaturan, dan semua komponen baru mengikuti tema aktif</string>
+    <string name="changelog_130">Rekomendasi Tontonan di Jelajah: kartu geser menyarankan judul dari daftar Jelajah saat ini yang cocok dengan favorit rating 4–5 bintangmu berdasarkan genre, tag dan tipe, masing-masing dijelaskan sebagai Mirip judul yang kamu beri rating. Geser atau pakai Tambah / Lewati / Undo — lewatan diingat dan menurunkan genre dan tipe serupa, tambahan menaikkannya, dan kartunya jujur bilang kalau ratingmu belum cukup. Progres mendapat pengingat belum selesai untuk judul Ditonton yang belum dilanjut lebih dari 3 minggu, dengan Lanjut, Nanti (tunda seminggu) dan Tutup, memakai toggle dan notifikasi pengingat lanjut nonton yang sudah ada — tanpa izin baru, dan semua komponen baru mengikuti tema aktif</string>
 </resources>

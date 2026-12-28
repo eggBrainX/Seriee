@@ -628,6 +628,7 @@ fun ProgressScreen(
         // font and delayed the floating pill.
         item(key = "progress-header", contentType = "header") {
             val marathonShowing = (marathonOpen || marathonPlan != null) && !marathonHidden
+            Column {
             ProgressGreetingHeader(
                 now = now,
                 newToday = newToday,
@@ -653,6 +654,16 @@ fun ProgressScreen(
                 onLongPressView = { viewPickerOpen = true },
                 onShowLabel = showIconLabel
             )
+            // Unfinished reminder (issue #600): inside the header item so
+            // a hidden card leaves no empty Lazy item gap behind.
+            UnfinishedReminderCard(
+                list = list,
+                history = history,
+                now = now,
+                onOpen = onOpen,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            }
         }
         if (!headerCollapsed) {
             item(key = "progress-streak", contentType = "header") {

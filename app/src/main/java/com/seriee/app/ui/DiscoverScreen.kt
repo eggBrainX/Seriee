@@ -341,6 +341,18 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (results.isNotEmpty()) {
+                // Watch Recommended (issue #600): taste-based swipe card
+                // over the current lineup, above the plain results list.
+                item(key = "watch-recommended", contentType = "recommended") {
+                    WatchRecommendedCard(
+                        list = list,
+                        candidates = displayResults,
+                        onAddFromMetadata = onAddFromMetadata,
+                        onRemoveFromMetadata = onRemoveFromMetadata
+                    )
+                }
+            }
             if (loading && results.isEmpty()) {
                 item {
                     DiscoverLoadingSkeleton(stageText = stageText, grid = false)
