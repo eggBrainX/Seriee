@@ -125,7 +125,6 @@ class StartTabColdStartRestoreTest {
         0 -> "nav_tab_progress"
         1 -> "nav_tab_library"
         2 -> "nav_tab_insights"
-        3 -> "nav_tab_calendar"
         else -> "nav_tab_discover"
     }
 
@@ -146,7 +145,7 @@ class StartTabColdStartRestoreTest {
         seed()
         val fixedTabs = listOf(
             StartTab.Progress, StartTab.Library, StartTab.Insights,
-            StartTab.Calendar, StartTab.Discover
+            StartTab.Discover
         )
         for (fixed in fixedTabs) {
             repo.saveStartTab(fixed)
@@ -156,7 +155,7 @@ class StartTabColdStartRestoreTest {
             awaitSettledPage(fixed.page)
 
             // Use the app, ending on a page that is not the fixed tab.
-            val away = (fixed.page + 2) % 5
+            val away = (fixed.page + 2) % 4
             goToPage(away)
 
             // Process death: saved state revives `away`, the fixed tab wins.
@@ -191,13 +190,13 @@ class StartTabColdStartRestoreTest {
     @Test
     fun processDeath_restoredPageAlreadyOnTheFixedTab_staysPut() {
         seed()
-        repo.saveStartTab(StartTab.Calendar)
+        repo.saveStartTab(StartTab.Discover)
         simulateProcessDeath()
-        awaitSettledPage(StartTab.Calendar.page)
+        awaitSettledPage(StartTab.Discover.page)
 
-        // The restore revives Calendar, which already is the fixed tab: the
-        // override must be a no-op and the app stays on Calendar.
+        // The restore revives Discover, which already is the fixed tab: the
+        // override must be a no-op and the app stays on Discover.
         simulateProcessDeath()
-        awaitSettledPage(StartTab.Calendar.page)
+        awaitSettledPage(StartTab.Discover.page)
     }
 }

@@ -8,6 +8,18 @@
     <string name="nav_calendar">Kalender</string>
     <string name="nav_discover">Jelajah</string>
     <string name="add">Tambah</string>
+    <string name="unified_search_title">Pencarian</string>
+    <string name="unified_search_placeholder">Cari di pustaka dan lainnya…</string>
+    <string name="unified_search_in_library">Di pustaka kamu</string>
+    <string name="unified_search_external">Hasil eksternal</string>
+    <string name="unified_search_type_all">Semua</string>
+    <string name="unified_search_type_anime">Anime</string>
+    <string name="unified_search_hint">Ketik untuk mencari di pustaka. Sumber eksternal (AniList, TVMaze, TMDB, OMDb bila tersedia) dicari mulai 2 karakter.</string>
+    <string name="unified_search_loading">Mencari di sumber eksternal…</string>
+    <string name="unified_search_failed">Pencarian eksternal gagal. Periksa koneksi lalu coba lagi.</string>
+    <string name="unified_search_no_results">Tidak ada hasil untuk "%1$s"</string>
+    <string name="unified_search_add">Tambah %1$s ke pustaka</string>
+    <string name="unified_search_added">Ditambahkan</string>
 
     <!-- Jelajah -->
     <string name="discover_trending">Trending</string>
@@ -139,7 +151,6 @@
     <string name="reminder">Pengingat</string>
 
     <!-- Library -->
-    <string name="search_library_placeholder">Cari serial atau film...</string>
     <string name="library_show_filters">Tampilkan filter</string>
     <string name="clear">Hapus</string>
     <string name="list">Daftar</string>
@@ -167,7 +178,6 @@
     <string name="library_share">Bagikan</string>
     <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">Semua Tipe</string>
-    <string name="no_library_results">Tidak ada hasil untuk "%1$s"</string>
     <string name="no_library_items">Tidak ada koleksi media.</string>
     <string name="episode_assign_file">Tetapkan file untuk episode %1$d</string>
     <string name="episode_replace_file">Ganti file episode %1$d</string>
@@ -2212,4 +2222,5 @@
     <string name="changelog_128">Pembaruan dalam app dilengkapi: Seriee memeriksa sekali sehari saat pertama dibuka (cek manual tetap di Pengaturan), menampilkan versi lama → baru dengan ukuran APK dan ringkasan changelog Baru/Perbaikan, serta pilihan Download &amp; install, Nanti sampai besok, atau Lewati versi ini. Layar unduh bertema menampilkan persen, MB dan sisa waktu, bisa ditinggal dengan notifikasi progres, dan dilanjutkan setelah terputus. Sebelum install file diverifikasi terhadap SHA-256 rilis dan sertifikat tanda tangan app ini, backup otomatis disimpan, dan izin Install unknown apps sekali dijelaskan — install tetap perlu ketukan Anda. Opsi hanya Wi-Fi dan unduh otomatis di latar ada di Pengaturan, dan semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_130">Rekomendasi Tontonan di Jelajah: kartu geser menyarankan judul dari daftar Jelajah saat ini yang cocok dengan favorit rating 4–5 bintangmu berdasarkan genre, tag dan tipe, masing-masing dijelaskan sebagai Mirip judul yang kamu beri rating. Geser atau pakai Tambah / Lewati / Undo — lewatan diingat dan menurunkan genre dan tipe serupa, tambahan menaikkannya, dan kartunya jujur bilang kalau ratingmu belum cukup. Progres mendapat pengingat belum selesai untuk judul Ditonton yang belum dilanjut lebih dari 3 minggu, dengan Lanjut, Nanti (tunda seminggu) dan Tutup, memakai toggle dan notifikasi pengingat lanjut nonton yang sudah ada — tanpa izin baru, dan semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_131">Library mendapat header koleksi (total judul dan berapa yang sedang tayang) dengan chip Semua / Anime / Movie / Series, filter lengkap — status dan genre multi-pilih, rentang tahun, rating dan jumlah episode, serta urutan nama, tahun, rating, episode atau terakhir diperbarui, lengkap dengan hitungan filter aktif, Atur ulang, Hapus semua dan Terapkan — dan badge sumber kecil di setiap kartu (AniList, TMDB, TVMaze, OMDb, MyDramaList atau Manual) di tampilan grid, list, ringkas, banner dan shelf. Semua komponen baru mengikuti tema aktif</string>
+    <string name="changelog_129">Navigasi didesain ulang: bilah bawah kini Progres, Pustaka, Tambah di tengah (gaya tombol tambah pilihanmu, membuka form tambah seperti biasa), Wawasan, dan Jelajah. Kalender pindah ke ikon di bilah atas, di kiri Look &amp; Feel, membuka layar penuh dan ditutup dengan Back. Posisi tombol + lama kini kaca pembesar pencarian yang membuka pencarian satu pintu — hasil pustakamu di atas, hasil eksternal di bawah dengan + untuk menambah, serta chip Semua / Anime / Movie / Series — menggantikan kolom pencarian Pustaka lama. Shortcut dan widget mengikuti: Pencarian membuka pencarian satu pintu, Kalender/Tonight membuka Kalender. Semua komponen baru mengikuti tema aktif</string>
 </resources>
