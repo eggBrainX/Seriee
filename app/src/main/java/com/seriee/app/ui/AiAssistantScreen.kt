@@ -1,0 +1,586 @@
+package com.seriee.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.seriee.app.R
+import com.seriee.app.SerieeViewModel
+import com.seriee.app.data.AiAction
+import com.seriee.app.data.AiAuditEntry
+import com.seriee.app.data.AiClient
+import com.seriee.app.data.AiConfig
+import com.seriee.app.data.AiException
+import com.seriee.app.data.AiPlan
+import com.seriee.app.data.AiProvider
+import com.seriee.app.data.buildAiSystemPrompt
+import com.seriee.app.data.parseAiPlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * Full-screen AI assistant (issue #611), opened from the sparkle
+ * button right of the bell. Chat / Plan / History tabs per the
+ * approved mockup. The model only ever proposes a structured plan;
+ * applying it is a separate, explicit tap, destructive or mass plans
+ * need a second confirmation tap, and every applied plan can be
+ * undone from History. All surfaces route through the themed tokens.
+ */
+private data class AiChatMessage(val fromUser: Boolean, val text: String)
+
+private enum class AiTab { Chat, Plan, History }
+
+@Composable
+fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var config by remember { mutableStateOf(vm.loadAiConfig()) }
+    var hasKey by remember { mutableStateOf(vm.loadAiApiKey().isNotBlank()) }
+    var tab by rememberSaveable { mutableStateOf(AiTab.Chat.name) }
+    var showSetup by rememberSaveable { mutableStateOf(!config.enabled || !hasKey) }
+    val welcome = stringResource(R.string.ai_welcome)
+    val messages = remember { mutableStateListOf(AiChatMessage(false, welcome)) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var pendingPlan by remember { mutableStateOf<AiPlan?>(null) }
+    var confirmArmed by remember { mutableStateOf(false) }
+    var audit by remember { mutableStateOf(vm.loadAiAudit()) }
+    val setupNeeded = stringResource(R.string.ai_setup_needed)
+    val errorTemplate = stringResource(R.string.ai_error)
+    val appliedTemplate = stringResource(R.string.ai_plan_applied)
+    val skippedTemplate = stringResource(R.string.ai_plan_skipped)
+
+    fun saveConfig(updated: AiConfig) {
+        config = updated
+        vm.saveAiConfig(updated)
+    }
+
+    fun send() {
+        val text = draft.trim()
+        if (text.isEmpty() || busy) return
+        draft = ""
+        messages += AiChatMessage(true, text)
+        if (!config.enabled || !hasKey || !config.privacyAck) {
+            messages += AiChatMessage(false, setupNeeded)
+            showSetup = true
+            return
+        }
+        busy = true
+        val snapshotConfig = config
+        val snapshotItems = vm.items
+        scope.launch {
+            val reply = withContext(Dispatchers.IO) {
+                runCatching {
+                    AiClient.chat(
+                        config = snapshotConfig,
+                        apiKey = vm.loadAiApiKey(),
+                        systemPrompt = buildAiSystemPrompt(snapshotConfig, snapshotItems),
+                        userMessage = text
+                    )
+                }
+            }
+            busy = false
+            reply.onSuccess { raw ->
+                val plan = parseAiPlan(raw)
+                messages += AiChatMessage(false, plan.message)
+                if (plan.actions.isNotEmpty()) {
+                    pendingPlan = plan
+                    confirmArmed = false
+                    tab = AiTab.Plan.name
+                }
+            }.onFailure { error ->
+                val code = (error as? AiException)?.message ?: "network"
+                messages += AiChatMessage(false, errorTemplate.format(code))
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ProvideUiScaleDensity {
+            LiquidSheetHost(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconPillButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            onClick = onDismiss
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(
+                                stringResource(R.string.ai_assistant_title),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            Text(
+                                "${config.provider.label} · ${config.effectiveModel}",
+                                fontSize = 13.sp,
+                                color = p.muted
+                            )
+                        }
+                        IconPillButton(
+                            icon = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.ai_setup_title),
+                            onClick = { showSetup = !showSetup }
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            label = stringResource(R.string.ai_tab_chat),
+                            selected = tab == AiTab.Chat.name,
+                            onClick = { tab = AiTab.Chat.name }
+                        )
+                        FilterChip(
+                            label = stringResource(R.string.ai_tab_plan) +
+                                if (pendingPlan != null) " •" else "",
+                            selected = tab == AiTab.Plan.name,
+                            onClick = { tab = AiTab.Plan.name }
+                        )
+                        FilterChip(
+                            label = stringResource(R.string.ai_tab_history),
+                            selected = tab == AiTab.History.name,
+                            onClick = {
+                                audit = vm.loadAiAudit()
+                                tab = AiTab.History.name
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+
+                    if (showSetup) {
+                        AiSetupSection(
+                            config = config,
+                            hasKey = hasKey,
+                            onConfig = ::saveConfig,
+                            onSaveKey = { key ->
+                                vm.saveAiApiKey(key)
+                                hasKey = key.isNotBlank()
+                            }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        when (tab) {
+                            AiTab.Plan.name -> AiPlanSection(
+                                plan = pendingPlan,
+                                items = vm.items,
+                                confirmArmed = confirmArmed,
+                                onApprove = {
+                                    val plan = pendingPlan ?: return@AiPlanSection
+                                    if (plan.needsExtraConfirm && !confirmArmed) {
+                                        confirmArmed = true
+                                        return@AiPlanSection
+                                    }
+                                    val result = vm.applyAiPlan(plan, config)
+                                    pendingPlan = null
+                                    confirmArmed = false
+                                    audit = vm.loadAiAudit()
+                                    messages += AiChatMessage(
+                                        false,
+                                        appliedTemplate.format(
+                                            result.applied.joinToString("; ")
+                                        ) + if (result.skipped.isNotEmpty()) {
+                                            "\n" + skippedTemplate.format(
+                                                result.skipped.joinToString("; ")
+                                            )
+                                        } else ""
+                                    )
+                                    tab = AiTab.History.name
+                                },
+                                onReject = {
+                                    pendingPlan = null
+                                    confirmArmed = false
+                                    tab = AiTab.Chat.name
+                                }
+                            )
+                            AiTab.History.name -> AiHistorySection(
+                                audit = audit,
+                                onUndo = { entry ->
+                                    vm.undoAiAudit(entry)
+                                    audit = vm.loadAiAudit()
+                                }
+                            )
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(messages) { message ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = if (message.fromUser) {
+                                            Arrangement.End
+                                        } else Arrangement.Start
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.85f)
+                                                .themedSurface(
+                                                    SerieeShape.card,
+                                                    if (message.fromUser) p.primary else p.card
+                                                )
+                                                .padding(12.dp)
+                                        ) {
+                                            Text(
+                                                message.text,
+                                                fontSize = 15.sp,
+                                                color = if (message.fromUser) {
+                                                    p.onPrimary
+                                                } else p.text
+                                            )
+                                        }
+                                    }
+                                }
+                                if (busy) {
+                                    item {
+                                        Text(
+                                            stringResource(R.string.ai_thinking),
+                                            fontSize = 14.sp,
+                                            color = p.muted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (tab == AiTab.Chat.name) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SField(
+                                    value = draft,
+                                    onChange = { draft = it },
+                                    placeholder = stringResource(R.string.ai_chat_hint),
+                                    label = stringResource(R.string.ai_chat_hint)
+                                )
+                            }
+                            IconPillButton(
+                                icon = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = stringResource(R.string.ai_send),
+                                onClick = ::send,
+                                enabled = !busy && draft.isNotBlank()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiSetupSection(
+    config: AiConfig,
+    hasKey: Boolean,
+    onConfig: (AiConfig) -> Unit,
+    onSaveKey: (String) -> Unit
+) {
+    val p = LocalPalette.current
+    var keyDraft by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .themedSurface(SerieeShape.card, p.card)
+            .padding(14.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            stringResource(R.string.ai_setup_title),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_enabled),
+                selected = config.enabled,
+                onClick = { onConfig(config.copy(enabled = !config.enabled)) }
+            )
+        }
+        FieldLabel(stringResource(R.string.ai_provider))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AiProvider.entries.forEach { provider ->
+                FilterChip(
+                    label = provider.label,
+                    selected = config.provider == provider,
+                    onClick = { onConfig(config.copy(provider = provider)) }
+                )
+            }
+        }
+        FieldLabel(stringResource(R.string.ai_model))
+        SField(
+            value = config.model,
+            onChange = { onConfig(config.copy(model = it)) },
+            placeholder = config.provider.defaultModel,
+            label = stringResource(R.string.ai_model)
+        )
+        if (config.provider == AiProvider.Custom) {
+            FieldLabel(stringResource(R.string.ai_endpoint))
+            SField(
+                value = config.endpoint,
+                onChange = { onConfig(config.copy(endpoint = it)) },
+                placeholder = "https://…/v1",
+                label = stringResource(R.string.ai_endpoint),
+                keyboardType = KeyboardType.Uri
+            )
+        }
+        FieldLabel(stringResource(R.string.ai_api_key))
+        SField(
+            value = keyDraft,
+            onChange = { keyDraft = it },
+            placeholder = if (hasKey) "••••••••" else stringResource(R.string.ai_api_key),
+            label = stringResource(R.string.ai_api_key),
+            keyboardType = KeyboardType.Password,
+            visualTransformation = PasswordVisualTransformation()
+        )
+        Text(
+            stringResource(R.string.ai_api_key_hint),
+            fontSize = 12.sp,
+            color = p.muted
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_save_key),
+                selected = false,
+                enabled = keyDraft.isNotBlank(),
+                onClick = {
+                    onSaveKey(keyDraft.trim())
+                    keyDraft = ""
+                }
+            )
+            if (hasKey) {
+                FilterChip(
+                    label = stringResource(R.string.ai_clear_key),
+                    selected = false,
+                    onClick = { onSaveKey("") }
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_scope_share),
+                selected = config.shareLibrary,
+                onClick = { onConfig(config.copy(shareLibrary = !config.shareLibrary)) }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_scope_add),
+                selected = config.allowAdd,
+                onClick = { onConfig(config.copy(allowAdd = !config.allowAdd)) }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_scope_edit),
+                selected = config.allowEdit,
+                onClick = { onConfig(config.copy(allowEdit = !config.allowEdit)) }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_scope_delete),
+                selected = config.allowDelete,
+                onClick = { onConfig(config.copy(allowDelete = !config.allowDelete)) }
+            )
+        }
+        Text(
+            stringResource(R.string.ai_privacy_title),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text
+        )
+        Text(
+            stringResource(R.string.ai_privacy_body),
+            fontSize = 13.sp,
+            color = p.muted
+        )
+        FilterChip(
+            label = stringResource(R.string.ai_privacy_ack),
+            selected = config.privacyAck,
+            onClick = { onConfig(config.copy(privacyAck = !config.privacyAck)) }
+        )
+    }
+}
+
+@Composable
+private fun AiPlanSection(
+    plan: AiPlan?,
+    items: List<com.seriee.app.data.MediaItem>,
+    confirmArmed: Boolean,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
+) {
+    val p = LocalPalette.current
+    if (plan == null) {
+        Text(
+            stringResource(R.string.ai_plan_empty),
+            fontSize = 15.sp,
+            color = p.muted,
+            modifier = Modifier.padding(8.dp)
+        )
+        return
+    }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (plan.message.isNotBlank()) {
+            Text(plan.message, fontSize = 15.sp, color = p.text)
+        }
+        if (plan.needsExtraConfirm) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .themedSurface(SerieeShape.card, p.chip)
+                    .padding(12.dp)
+            ) {
+                Text(
+                    stringResource(R.string.ai_plan_destructive),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.danger
+                )
+            }
+        }
+        plan.actions.forEach { action ->
+            val verb = stringResource(
+                when (action) {
+                    is AiAction.Add -> R.string.ai_action_add
+                    is AiAction.Edit -> R.string.ai_action_edit
+                    is AiAction.Delete -> R.string.ai_action_delete
+                    is AiAction.Suggest -> R.string.ai_action_suggest
+                    is AiAction.ListTitles -> R.string.ai_action_list
+                }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .themedSurface(SerieeShape.card, p.card)
+                    .padding(12.dp)
+            ) {
+                Text(
+                    "$verb — ${action.describe(items)}",
+                    fontSize = 15.sp,
+                    color = if (action.isDestructive) p.danger else p.text
+                )
+            }
+        }
+        PrimaryButton(
+            text = stringResource(
+                if (plan.needsExtraConfirm && confirmArmed) {
+                    R.string.ai_plan_approve_confirm
+                } else R.string.ai_plan_approve
+            ),
+            onClick = onApprove
+        )
+        FilterChip(
+            label = stringResource(R.string.ai_plan_reject),
+            selected = false,
+            onClick = onReject
+        )
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AiHistorySection(
+    audit: List<AiAuditEntry>,
+    onUndo: (AiAuditEntry) -> Unit
+) {
+    val p = LocalPalette.current
+    if (audit.isEmpty()) {
+        Text(
+            stringResource(R.string.ai_history_empty),
+            fontSize = 15.sp,
+            color = p.muted,
+            modifier = Modifier.padding(8.dp)
+        )
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(audit, key = { it.id }) { entry ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .themedSurface(SerieeShape.card, p.card)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    DateFormat.getDateTimeInstance().format(Date(entry.atMillis)),
+                    fontSize = 12.sp,
+                    color = p.muted
+                )
+                Text(entry.summary, fontSize = 15.sp, color = p.text)
+                if (entry.undone) {
+                    Text(
+                        stringResource(R.string.ai_undone),
+                        fontSize = 13.sp,
+                        color = p.muted
+                    )
+                } else {
+                    FilterChip(
+                        label = stringResource(R.string.ai_undo),
+                        selected = false,
+                        onClick = { onUndo(entry) }
+                    )
+                }
+            }
+        }
+    }
+}

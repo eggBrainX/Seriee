@@ -185,7 +185,7 @@ class SerieeRepository(context: Context) {
             listOf(
                 KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
                 KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
-                KEY_AUTO_BACKUP_PASSWORD,
+                KEY_AUTO_BACKUP_PASSWORD, KEY_AI_API_KEY,
             )
         )
     }
@@ -296,7 +296,7 @@ class SerieeRepository(context: Context) {
         val pending = listOf(
             KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
             KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
-            KEY_AUTO_BACKUP_PASSWORD,
+            KEY_AUTO_BACKUP_PASSWORD, KEY_AI_API_KEY,
         ).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
@@ -2579,6 +2579,99 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
     }
 
+    // AI assistant (issue #611): the key is a secret like the others
+    // (SecretStore, excluded from backup/transfer, never logged); the
+    // config and audit history are ordinary settings with no secrets.
+    fun loadAiApiKey(): String = secretPrefs.safeGetString(KEY_AI_API_KEY, "") ?: ""
+    fun saveAiApiKey(key: String) {
+        if (key.isBlank()) {
+            secretPrefs.edit().remove(KEY_AI_API_KEY).apply()
+        } else {
+            secretPrefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
+        }
+    }
+
+    fun loadAiConfig(): AiConfig {
+        val raw = prefs.safeGetString(KEY_AI_CONFIG, "") ?: ""
+        if (raw.isBlank()) return AiConfig()
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return AiConfig()
+        return AiConfig(
+            enabled = o.optBoolean("enabled", false),
+            provider = AiProvider.fromName(o.optString("provider")),
+            model = o.optString("model"),
+            endpoint = o.optString("endpoint"),
+            shareLibrary = o.optBoolean("shareLibrary", true),
+            allowAdd = o.optBoolean("allowAdd", true),
+            allowEdit = o.optBoolean("allowEdit", true),
+            allowDelete = o.optBoolean("allowDelete", false),
+            privacyAck = o.optBoolean("privacyAck", false)
+        )
+    }
+
+    fun saveAiConfig(config: AiConfig) {
+        val o = JSONObject().apply {
+            put("enabled", config.enabled)
+            put("provider", config.provider.name)
+            put("model", config.model)
+            put("endpoint", config.endpoint)
+            put("shareLibrary", config.shareLibrary)
+            put("allowAdd", config.allowAdd)
+            put("allowEdit", config.allowEdit)
+            put("allowDelete", config.allowDelete)
+            put("privacyAck", config.privacyAck)
+        }
+        prefs.edit().putString(KEY_AI_CONFIG, o.toString()).apply()
+    }
+
+    /** Applied-plan audit history, newest first, capped. */
+    fun loadAiAudit(): List<AiAuditEntry> {
+        val raw = prefs.safeGetString(KEY_AI_AUDIT, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val beforeArr = o.optJSONArray("before") ?: JSONArray()
+            val before = (0 until beforeArr.length()).mapNotNull { j ->
+                val entry = beforeArr.optJSONObject(j) ?: return@mapNotNull null
+                val item = entry.optJSONObject("item")?.let { fromJsonOrNull(it) }
+                    ?: return@mapNotNull null
+                entry.optInt("index", 0) to item
+            }
+            val addedArr = o.optJSONArray("addedIds") ?: JSONArray()
+            AiAuditEntry(
+                id = o.optString("id"),
+                atMillis = o.optLong("atMillis"),
+                summary = o.optString("summary"),
+                addedIds = (0 until addedArr.length()).map { addedArr.optString(it) }
+                    .filter { it.isNotBlank() },
+                before = before,
+                undone = o.optBoolean("undone", false)
+            )
+        }
+    }
+
+    fun saveAiAudit(entries: List<AiAuditEntry>) {
+        val arr = JSONArray()
+        entries.take(MAX_AI_AUDIT_ENTRIES).forEach { entry ->
+            arr.put(JSONObject().apply {
+                put("id", entry.id)
+                put("atMillis", entry.atMillis)
+                put("summary", entry.summary)
+                put("addedIds", JSONArray(entry.addedIds))
+                put("before", JSONArray().apply {
+                    entry.before.forEach { (index, item) ->
+                        put(JSONObject().apply {
+                            put("index", index)
+                            put("item", toJson(item))
+                        })
+                    }
+                })
+                put("undone", entry.undone)
+            })
+        }
+        prefs.edit().putString(KEY_AI_AUDIT, arr.toString()).apply()
+    }
+
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
     fun secretStorePlaintextFallback(): Boolean {
         // Resolve the store first: the fallback outcome is only recorded
@@ -3689,6 +3782,10 @@ class SerieeRepository(context: Context) {
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_AI_API_KEY = "ai_api_key"
+        const val KEY_AI_CONFIG = "seriee_ai_config"
+        const val KEY_AI_AUDIT = "seriee_ai_audit"
+        const val MAX_AI_AUDIT_ENTRIES = 30
         const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
         const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
         const val KEY_SIMKL_TOKEN = "simkl_access_token"
