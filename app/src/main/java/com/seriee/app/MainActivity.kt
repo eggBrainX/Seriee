@@ -2,6 +2,7 @@ package com.seriee.app
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
@@ -81,6 +82,9 @@ class MainActivity : AppCompatActivity() {
     /** Title link shared to Seriee (issue #404), consumed once by [SerieeApp]. */
     private val pendingQuickAdd = mutableStateOf<ShareQuickAddRequest?>(null)
 
+    /** Images shared for poster OCR, consumed once by [SerieeApp]. */
+    private val pendingOcrImages = mutableStateOf<List<Uri>>(emptyList())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val savedTag = com.seriee.app.data.SettingsStore.get(this).prefs.safeGetString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
@@ -98,6 +102,7 @@ class MainActivity : AppCompatActivity() {
             pendingWidgetItem.value = widgetItemFrom(intent)
             pendingWidgetDest.value = widgetDestFrom(intent)
             pendingQuickAdd.value = quickAddFrom(intent)
+            pendingOcrImages.value = ocrImagesFrom(intent)
         } else {
             pendingWidgetItem.value = savedInstanceState.getString(STATE_PENDING_WIDGET_ITEM)
             pendingWidgetDest.value = savedInstanceState.getString(STATE_PENDING_WIDGET_DEST)
@@ -114,6 +119,9 @@ class MainActivity : AppCompatActivity() {
                         url = fields[4],
                     )
                 }
+            pendingOcrImages.value = savedInstanceState
+                .getStringArray(STATE_PENDING_OCR_IMAGES)
+                ?.map { Uri.parse(it) } ?: emptyList()
         }
         // Launcher shortcuts carry the launch token, so they are
         // (re)published from here where the token is available (#420).
@@ -356,6 +364,8 @@ class MainActivity : AppCompatActivity() {
                                     onWidgetDestHandled = { pendingWidgetDest.value = null },
                                     quickAdd = pendingQuickAdd.value,
                                     onQuickAddHandled = { pendingQuickAdd.value = null },
+                                    ocrImages = pendingOcrImages.value,
+                                    onOcrImagesHandled = { pendingOcrImages.value = emptyList() },
                                     // The lock gate must not auto-prompt over
                                     // the splash (still up while loading).
                                     lockAutoPromptReady = splashDone && vm.isLoaded,
@@ -395,6 +405,8 @@ class MainActivity : AppCompatActivity() {
         widgetItemFrom(intent)?.let { pendingWidgetItem.value = it }
         widgetDestFrom(intent)?.let { pendingWidgetDest.value = it }
         quickAddFrom(intent)?.let { pendingQuickAdd.value = it }
+        ocrImagesFrom(intent).takeIf { it.isNotEmpty() }
+            ?.let { pendingOcrImages.value = it }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -403,6 +415,12 @@ class MainActivity : AppCompatActivity() {
         // consumed ones are null here and stay consumed (#462).
         outState.putString(STATE_PENDING_WIDGET_ITEM, pendingWidgetItem.value)
         outState.putString(STATE_PENDING_WIDGET_DEST, pendingWidgetDest.value)
+        if (pendingOcrImages.value.isNotEmpty()) {
+            outState.putStringArray(
+                STATE_PENDING_OCR_IMAGES,
+                pendingOcrImages.value.map { it.toString() }.toTypedArray()
+            )
+        }
         pendingQuickAdd.value?.let { request ->
             outState.putStringArray(
                 STATE_PENDING_QUICK_ADD,
@@ -471,6 +489,30 @@ class MainActivity : AppCompatActivity() {
                 ShareQuickAdd.parse(url, data.getQueryParameter("title"))
             }
             else -> null
+        }
+    }
+
+    /**
+     * Reads images shared for poster OCR (ACTION_SEND /
+     * ACTION_SEND_MULTIPLE image/*). Untrusted like the text share:
+     * the URIs are only decoded bounds-sampled and OCR'd on-device
+     * after unlock; a batch is capped so a hostile share cannot
+     * queue unbounded work.
+     */
+    private fun ocrImagesFrom(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        if (intent.type?.startsWith("image/") != true) return emptyList()
+        return when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            )
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    ?.filterNotNull()?.take(30) ?: emptyList()
+            }
+            else -> emptyList()
         }
     }
 
@@ -563,6 +605,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_PENDING_WIDGET_ITEM = "pending_widget_item"
         private const val STATE_PENDING_WIDGET_DEST = "pending_widget_dest"
         private const val STATE_PENDING_QUICK_ADD = "pending_quick_add"
+        private const val STATE_PENDING_OCR_IMAGES = "pending_ocr_images"
     }
 
 }

@@ -1212,10 +1212,10 @@
     <string name="import_anilist_privacy">Hanya daftar publik. Nama pengguna dikirim ke graphql.anilist.co dan tidak disimpan.</string>
     <string name="import_mal_pick">Pilih ekspor .xml atau .xml.gz</string>
     <string name="import_mal_help">Ekspor dari MyAnimeList → Profil → Ekspor. File tetap di perangkatmu.</string>
-    <string name="screenshot_import_open">Impor dari screenshot</string>
-    <string name="screenshot_import_title">Impor dari screenshot</string>
-    <string name="screenshot_import_privacy">Pilih screenshot daftar tontonan dari aplikasi lain. Teks dibaca hanya di perangkat ini — gambar tidak pernah diunggah atau disimpan. Hanya judul yang kamu konfirmasi yang dicari.</string>
-    <string name="screenshot_import_pick">Pilih screenshot</string>
+    <string name="screenshot_import_open">Baca dari gambar</string>
+    <string name="screenshot_import_title">Baca dari gambar</string>
+    <string name="screenshot_import_privacy">Pilih poster atau screenshot, atau bagikan ke Seriee. Teks dibaca di HP ini saja (Inggris, Indonesia, Jepang, Korea, Mandarin) — gambar hanya disimpan di cache privat aplikasi selama antrean berjalan, lalu dihapus. Hanya judul yang kamu konfirmasi yang dicari.</string>
+    <string name="screenshot_import_pick">Pilih gambar</string>
     <string name="screenshot_import_camera">Ambil foto</string>
     <string name="screenshot_import_recognizing">Membaca teks…</string>
     <string name="screenshot_import_matching">Mencocokkan judul…</string>
@@ -1228,6 +1228,20 @@
     <string name="screenshot_import_add">Cocokkan &amp; tambah</string>
     <string name="screenshot_import_no_titles">Tidak ada judul ditemukan di gambar itu. Coba screenshot daftarnya yang lebih jelas.</string>
     <string name="screenshot_import_failed">Gambar itu tidak bisa dibaca. Coba screenshot lain.</string>
+    <string name="screenshot_import_open_desc">Poster atau screenshot — satu atau banyak, judul dibaca di HP ini</string>
+    <string name="screenshot_import_pick_desc">Satu poster, atau banyak sekaligus untuk ditinjau berurutan</string>
+    <string name="screenshot_import_queue_progress">Gambar %1$d dari %2$d</string>
+    <string name="screenshot_import_tap_title_area">Judul terlewat? Ketuk area judul pada gambar untuk membaca ulang wilayah itu saja.</string>
+    <string name="screenshot_import_review">Tinjau kecocokan</string>
+    <string name="screenshot_import_read_as">Terbaca: %1$s</string>
+    <string name="screenshot_import_no_match">Tidak ada kecocokan — betulkan judulnya lalu tinjau lagi.</string>
+    <string name="screenshot_import_confident">Kecocokan yakin</string>
+    <string name="screenshot_import_add_next">Tambah &amp; gambar berikutnya</string>
+    <string name="screenshot_import_add_all_confident">Tambah semua yang yakin</string>
+    <string name="screenshot_import_auto_adding">Menambah kecocokan yang yakin…</string>
+    <string name="screenshot_import_skip_image">Lewati gambar</string>
+    <string name="screenshot_import_back">Kembali</string>
+    <string name="share_target_ocr_label">Baca poster di Seriee</string>
     <string name="screenshot_import_added">Ditambahkan</string>
     <string name="screenshot_import_skipped">Sudah di library</string>
     <string name="screenshot_import_unmatched">Tidak ada kecocokan untuk</string>
@@ -2225,6 +2239,7 @@
     <string name="changelog_131">Library mendapat header koleksi (total judul dan berapa yang sedang tayang) dengan chip Semua / Anime / Movie / Series, filter lengkap — status dan genre multi-pilih, rentang tahun, rating dan jumlah episode, serta urutan nama, tahun, rating, episode atau terakhir diperbarui, lengkap dengan hitungan filter aktif, Atur ulang, Hapus semua dan Terapkan — dan badge sumber kecil di setiap kartu (AniList, TMDB, TVMaze, OMDb, MyDramaList atau Manual) di tampilan grid, list, ringkas, banner dan shelf. Semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_129">Navigasi didesain ulang: bilah bawah kini Progres, Pustaka, Tambah di tengah (gaya tombol tambah pilihanmu, membuka form tambah seperti biasa), Wawasan, dan Jelajah. Kalender pindah ke ikon di bilah atas, di kiri Look &amp; Feel, membuka layar penuh dan ditutup dengan Back. Posisi tombol + lama kini kaca pembesar pencarian yang membuka pencarian satu pintu — hasil pustakamu di atas, hasil eksternal di bawah dengan + untuk menambah, serta chip Semua / Anime / Movie / Series — menggantikan kolom pencarian Pustaka lama. Shortcut dan widget mengikuti: Pencarian membuka pencarian satu pintu, Kalender/Tonight membuka Kalender. Semua komponen baru mengikuti tema aktif</string>
     <string name="changelog_132">Card atas Detail dirapikan: rating judul dan rating season kini di dalam card dalam dua baris, bukan satu baris geser yang bisa tenggelam atau terpotong, chip ringkas dan sejajar, progress bar episode menunjukkan progres tontonan, dan Share Card sejajar rating (turun ke bawah di layar sempit). Semua bagian mengikuti tema aktif</string>
+<<<<<<< HEAD
     <string name="ai_assistant_title">Asisten AI</string>
     <string name="ai_tab_chat">Chat</string>
     <string name="ai_tab_plan">Rencana</string>
@@ -2268,4 +2283,7 @@
     <string name="ai_action_list">Daftar</string>
     <string name="ai_welcome">Hai! Aku bisa menambah, mengedit, memperbaiki, menghapus, mengusulkan dan mendata judul — selalu sebagai rencana yang kamu setujui dulu.</string>
     <string name="changelog_134">Asisten AI: tombol bintang di kanan lonceng membuka asisten layar penuh dengan tab Chat, Rencana dan Riwayat. Pakai API key milikmu untuk Gemini, OpenAI, Claude, OpenRouter atau endpoint custom kompatibel OpenAI — key disimpan terenkripsi di HP ini saja, tidak masuk backup atau log. AI bisa menambah, mengedit, memperbaiki, menghapus, mengusulkan dan mendata judul, tetapi hanya sebagai rencana terstruktur yang kamu tinjau dan setujui; rencana destruktif atau massal perlu konfirmasi ekstra, rencana yang diterapkan masuk riwayat audit dengan Urungkan, dan kamu yang mengatur yang dibagikan (ringkasan Library on/off, izin tambah/edit/hapus, asisten on/off) setelah penjelasan privasi yang jelas. Semua komponen mengikuti tema aktif</string>
+=======
+    <string name="changelog_133">Baca dari gambar edisi expert: tile besar mengikuti tema di Import collection dan form tambah, dan Seriee kini muncul di menu bagikan sebagai Baca poster di Seriee untuk satu gambar atau banyak sekaligus. Gambar antre berurutan (Gambar 1/N) dengan tinjauan per gambar — kandidat dengan persen keyakinan, tambah dan lanjut, lewati, kembali, atau tambah semua kecocokan yakin di sisa antrean; progres lanjut lagi setelah rotasi atau proses mati. OCR tetap sepenuhnya di HP tapi jauh lebih kuat untuk poster: pra-proses (perbesar, kontras, tajamkan, varian biner), potongan tumpang tindih, bacaan menyamping untuk judul vertikal, model aksara Jepang/Korea/Mandarin di samping Latin, ketuk area judul untuk membaca ulang, dan skor kandidat fuzzy ke AniList/TMDB/TVMaze/OMDb. Gambar hanya tinggal di cache privat aplikasi selama antrean berjalan, lalu dihapus; semua komponen baru mengikuti tema aktif</string>
+>>>>>>> 6758fe09 (feat(ocr): expert poster OCR, share target and batch queue)
 </resources>

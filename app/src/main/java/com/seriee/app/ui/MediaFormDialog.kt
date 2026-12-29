@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -318,6 +319,8 @@ fun MediaFormDialog(
     existing: List<MediaItem> = emptyList(),
     // Quick add from a share intent (issue #404): prefill + auto-fetch.
     prefill: ShareQuickAddRequest? = null,
+    // Enables the "Read from image" OCR entry above Fetch cover & info.
+    vm: com.seriee.app.SerieeViewModel? = null,
     onDismiss: () -> Unit,
     onSave: (MediaItem) -> Unit
 ) {
@@ -333,6 +336,7 @@ fun MediaFormDialog(
     val folderNoVideosMsg = stringResource(R.string.folder_no_videos)
     val fetchQueryEmptyMsg = stringResource(R.string.fetch_query_empty)
     val scope = rememberCoroutineScope()
+    var showOcrImport by rememberSaveable { mutableStateOf(false) }
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     // Hidden names from the metadata source (romaji / native / synonyms).
@@ -1257,6 +1261,46 @@ fun MediaFormDialog(
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = p.muted)
                         }
+                    }
+                }
+
+                if (vm != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .themedSurface(RoundedCornerShape(16.dp), p.chip)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                showOcrImport = true
+                            }
+                            .padding(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.ImageSearch,
+                                contentDescription = null,
+                                tint = p.primaryForeground,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(
+                                    stringResource(R.string.screenshot_import_open),
+                                    color = p.text,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    stringResource(R.string.screenshot_import_open_desc),
+                                    color = p.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                    if (showOcrImport) {
+                        ScreenshotImportDialog(
+                            vm = vm,
+                            onDismiss = { showOcrImport = false }
+                        )
                     }
                 }
 
