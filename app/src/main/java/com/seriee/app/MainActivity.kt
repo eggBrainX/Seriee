@@ -494,7 +494,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Reads images shared for poster OCR (ACTION_SEND /
-     * ACTION_SEND_MULTIPLE image/*). Untrusted like the text share:
+     * ACTION_SEND_MULTIPLE with an image type). Untrusted like the text share:
      * the URIs are only decoded bounds-sampled and OCR'd on-device
      * after unlock; a batch is capped so a hostile share cannot
      * queue unbounded work.
