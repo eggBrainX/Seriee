@@ -89,10 +89,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.RangeSlider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -373,6 +370,9 @@ fun LibraryScreen(
     var epMin by rememberSaveable { mutableFloatStateOf(0f) }
     var epMax by rememberSaveable { mutableFloatStateOf(0f) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
+    // Session key (hunt9 M9): a cancelled filter draft must not
+    // resurrect on reopen via the saved-state registry.
+    var filterSheetSession by rememberSaveable { mutableIntStateOf(0) }
     val statusSet = remember(statusMultiNames) {
         statusMultiNames.mapNotNull { name ->
             WatchStatus.entries.firstOrNull { it.name == name }
@@ -405,6 +405,16 @@ fun LibraryScreen(
     fun enterSelection(item: MediaItem) {
         selectionMode = true
         if (item.id !in selectedIds) selectedIds = selectedIds + item.id
+    }
+    // Prune dead ids: a deleted/filtered-out title must not stay in
+    // the count or be passed to Add-to-list (hunt9 M8). Skipped
+    // while the library is empty (not-yet-loaded state).
+    LaunchedEffect(list) {
+        if (list.isNotEmpty() && selectedIds.isNotEmpty()) {
+            val liveIds = list.map { it.id }.toSet()
+            val pruned = selectedIds.filter { it in liveIds }
+            if (pruned.size != selectedIds.size) selectedIds = pruned
+        }
     }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
@@ -719,9 +729,15 @@ fun LibraryScreen(
     // Back closes the expanded filter block first (issue #349);
     // the next Back is the shell's return-to-Progress step. Filter
     // selections are kept — the pill badge still shows them.
-    BackHandler(enabled = isCurrentTab && !filtersCollapsed) {
+    BackHandler(enabled = isCurrentTab && !filtersCollapsed && !selectionMode) {
         animateFilterCollapseTo(filterHeightPx.toFloat())
         focusManager.clearFocus()
+    }
+    // Back exits selection mode first (registered last, so it wins
+    // over the filter-collapse handler) — hunt9 M8.
+    BackHandler(enabled = isCurrentTab && selectionMode) {
+        selectionMode = false
+        selectedIds = emptyList()
     }
     val activeFilterCount = libraryActiveFilterCount(
         "", typeFilter, statusFilter, statusSet, tagFilter, genreSet,
@@ -946,6 +962,7 @@ fun LibraryScreen(
                                     if (activeFilterCount > 0) p.primary else p.chip
                                 )
                                 .clickable(role = Role.Button) {
+                                    filterSheetSession++
                                     showFilterSheet = true
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1032,14 +1049,12 @@ fun LibraryScreen(
                             selectedIds = emptyList()
                         }
                     ) {
-                        Text(
-                            stringResource(R.string.cancel),
-                            color = p.primaryForeground
-                        )
+                        Text(stringResource(R.string.cancel))
                     }
                     Button(
                         onClick = {
-                            val picks = selectedIds
+                            val liveIds = list.map { it.id }.toSet()
+                            val picks = selectedIds.filter { it in liveIds }
                             selectionMode = false
                             selectedIds = emptyList()
                             onCreateListFromSelection(picks)
@@ -1113,7 +1128,7 @@ fun LibraryScreen(
                         color = p.muted
                     )
                 }
-                Switch(
+                SerieeSwitch(
                     checked = collectionView,
                     onCheckedChange = null
                 )
@@ -1137,8 +1152,7 @@ fun LibraryScreen(
                             color = p.muted
                         )
                     }
-                    RangeSlider(
-                        colors = librarySliderColors(),
+                    SerieeRangeSlider(
                         value = clampedRatingRange(ratingMin, ratingMax),
                         onValueChange = { range ->
                             ratingMin = range.start
@@ -1173,8 +1187,7 @@ fun LibraryScreen(
                                 color = p.muted
                             )
                         }
-                        RangeSlider(
-                            colors = librarySliderColors(),
+                        SerieeRangeSlider(
                             value = yearRange,
                             onValueChange = { range ->
                                 yearMin = range.start
@@ -1546,7 +1559,7 @@ fun LibraryScreen(
         // Floating pill: the collapsed state of the filter block. Tap to
         // bring the filters back.
         AnimatedVisibility(
-            visible = filtersCollapsed,
+            visible = filtersCollapsed && !selectionMode,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillTop),
@@ -1590,6 +1603,55 @@ fun LibraryScreen(
                 }
             }
         }
+
+        // Floating selection bar (hunt9 M8): while the filter block
+        // is collapsed the count/Cancel/Add-to-list controls stay
+        // reachable instead of collapsing away with it.
+        AnimatedVisibility(
+            visible = filtersCollapsed && selectionMode,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop, start = 16.dp, end = 16.dp),
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing)))
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(50.dp),
+                        tint = p.surface
+                    )
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    stringResource(
+                        R.string.library_selected_count, selectedIds.size
+                    ),
+                    color = p.text, fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = {
+                    selectionMode = false
+                    selectedIds = emptyList()
+                }) {
+                    Text(stringResource(R.string.cancel))
+                }
+                Button(
+                    onClick = {
+                        val liveIds = list.map { it.id }.toSet()
+                        val picks = selectedIds.filter { it in liveIds }
+                        selectionMode = false
+                        selectedIds = emptyList()
+                        onCreateListFromSelection(picks)
+                    },
+                    enabled = selectedIds.isNotEmpty()
+                ) {
+                    Text(stringResource(R.string.library_add_to_list))
+                }
+            }
+        }
     }
 
     if (showListExport) {
@@ -1598,6 +1660,7 @@ fun LibraryScreen(
 
     if (showFilterSheet) {
         LibraryFilterSheet(
+            session = filterSheetSession,
             initialStatusNames = statusMultiNames,
             initialGenres = genreMulti,
             initialRatingMin = ratingMin,
@@ -1646,7 +1709,7 @@ fun LibraryScreen(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { ratingEditId = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 Text(
@@ -3355,14 +3418,6 @@ private fun CollectionProgressBar(fraction: Float) {
     }
 }
 
-/** Themed slider colours: accent thumb/track on the chip track. */
-@Composable
-private fun librarySliderColors() = SliderDefaults.colors(
-    thumbColor = LocalPalette.current.accent,
-    activeTrackColor = LocalPalette.current.accent,
-    inactiveTrackColor = LocalPalette.current.chip
-)
-
 /**
  * Small source badge for Library cards (AniList, TMDB, TVMaze, OMDb,
  * MyDramaList, Manual, …). Themed surface + palette text so it follows
@@ -3423,6 +3478,7 @@ private fun FilterSheetSection(title: String, valueLabel: String? = null) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryFilterSheet(
+    session: Int = 0,
     initialStatusNames: List<String>,
     initialGenres: List<String>,
     initialRatingMin: Float,
@@ -3451,31 +3507,31 @@ private fun LibraryFilterSheet(
     ) -> Unit
 ) {
     val p = LocalPalette.current
-    var draftStatus by rememberSaveable(initialStatusNames) {
+    var draftStatus by rememberSaveable(session, initialStatusNames) {
         mutableStateOf(initialStatusNames)
     }
-    var draftGenres by rememberSaveable(initialGenres) {
+    var draftGenres by rememberSaveable(session, initialGenres) {
         mutableStateOf(initialGenres)
     }
-    var draftRatingMin by rememberSaveable(initialRatingMin) {
+    var draftRatingMin by rememberSaveable(session, initialRatingMin) {
         mutableFloatStateOf(initialRatingMin)
     }
-    var draftRatingMax by rememberSaveable(initialRatingMax) {
+    var draftRatingMax by rememberSaveable(session, initialRatingMax) {
         mutableFloatStateOf(initialRatingMax)
     }
-    var draftYearMin by rememberSaveable(initialYearMin) {
+    var draftYearMin by rememberSaveable(session, initialYearMin) {
         mutableFloatStateOf(initialYearMin)
     }
-    var draftYearMax by rememberSaveable(initialYearMax) {
+    var draftYearMax by rememberSaveable(session, initialYearMax) {
         mutableFloatStateOf(initialYearMax)
     }
-    var draftEpMin by rememberSaveable(initialEpMin) {
+    var draftEpMin by rememberSaveable(session, initialEpMin) {
         mutableFloatStateOf(initialEpMin)
     }
-    var draftEpMax by rememberSaveable(initialEpMax) {
+    var draftEpMax by rememberSaveable(session, initialEpMax) {
         mutableFloatStateOf(initialEpMax)
     }
-    var draftSortName by rememberSaveable(initialSort) {
+    var draftSortName by rememberSaveable(session, initialSort) {
         mutableStateOf(initialSort.name)
     }
     val draftSort = LibrarySort.entries.firstOrNull { it.name == draftSortName }
@@ -3612,8 +3668,7 @@ private fun LibraryFilterSheet(
                             "${yearRange.start.toInt()} – ${yearRange.endInclusive.toInt()}"
                         )
                         val yearLabel = stringResource(R.string.filter_year_range)
-                        RangeSlider(
-                            colors = librarySliderColors(),
+                        SerieeRangeSlider(
                             value = yearRange,
                             onValueChange = { range ->
                                 draftYearMin = range.start
@@ -3638,9 +3693,8 @@ private fun LibraryFilterSheet(
                         stringResource(R.string.filter_rating_range),
                         "${ratingRange.start.toInt()} – ${ratingRange.endInclusive.toInt()} ★"
                     )
-                    val ratingLabel = stringResource(R.string.filter_rating_range)
-                    RangeSlider(
-                        colors = librarySliderColors(),
+                        val ratingLabel = stringResource(R.string.filter_rating_range)
+                        SerieeRangeSlider(
                         value = ratingRange,
                         onValueChange = { range ->
                             draftRatingMin = range.start
@@ -3665,8 +3719,7 @@ private fun LibraryFilterSheet(
                             "${epLo.toInt()} – ${epHi.toInt()}"
                         )
                         val episodesLabel = stringResource(R.string.library_filter_episodes)
-                        RangeSlider(
-                            colors = librarySliderColors(),
+                        SerieeRangeSlider(
                             value = epLo..epHi,
                             onValueChange = { range ->
                                 draftEpMin = range.start
@@ -3730,22 +3783,33 @@ private fun LibraryFilterSheet(
                             // store the unbounded sentinel so undated
                             // or long titles are not excluded by a
                             // range the user never narrowed.
-                            val yearFull = bounds != null &&
+                            // Per-side sentinels (LOW): choosing
+                            // the earliest year / 1-episode bound
+                            // explicitly means "no bound on that
+                            // side", so titles added later outside
+                            // today's range are not hidden.
+                            val yearMinOut = if (bounds != null &&
                                 draftYearMin != 0f &&
-                                draftYearMin <= bounds.first.toFloat() &&
+                                draftYearMin <= bounds.first.toFloat()
+                            ) 0f else draftYearMin
+                            val yearMaxOut = if (bounds != null &&
+                                draftYearMax != 0f &&
                                 draftYearMax >= bounds.second.toFloat()
-                            val epFull = draftEpMin <= 1f &&
-                                (draftEpMax == 0f ||
-                                    draftEpMax >= episodeMaxBound.toFloat())
+                            ) 0f else draftYearMax
+                            val epMinOut = if (draftEpMin <= 1f) 0f
+                                else draftEpMin
+                            val epMaxOut = if (draftEpMax == 0f ||
+                                draftEpMax >= episodeMaxBound.toFloat()
+                            ) 0f else draftEpMax
                             onApply(
                                 draftStatus,
                                 draftGenres,
                                 draftRatingMin,
                                 draftRatingMax,
-                                if (yearFull) 0f else draftYearMin,
-                                if (yearFull) 0f else draftYearMax,
-                                if (epFull) 0f else draftEpMin.coerceAtLeast(1f),
-                                if (epFull) 0f else draftEpMax,
+                                yearMinOut,
+                                yearMaxOut,
+                                epMinOut,
+                                epMaxOut,
                                 draftSort
                             )
                         }) {

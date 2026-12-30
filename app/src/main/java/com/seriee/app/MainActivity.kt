@@ -541,9 +541,22 @@ class MainActivity : AppCompatActivity() {
             ).ifEmpty { clipUris.take(1) }
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                (intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    ?.filterNotNull()?.take(30) ?: emptyList())
-                    .ifEmpty { clipUris.take(30) }
+                @Suppress("DEPRECATION")
+                val shared = intent
+                    .getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    ?.filterNotNull() ?: emptyList()
+                if (shared.size > 30) {
+                    // Never drop shared images silently (hunt9 M3).
+                    android.widget.Toast.makeText(
+                        this,
+                        getString(
+                            R.string.screenshot_import_dropped,
+                            shared.size - 30,
+                        ),
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+                shared.take(30).ifEmpty { clipUris.take(30) }
             }
             else -> emptyList()
         }

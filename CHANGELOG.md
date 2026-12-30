@@ -63,6 +63,21 @@ dialog is generated from the `changelog_*` strings in
   splash hides underlying semantics, sliders/switches/charts/headings
   are named, and commit/settings/share/pager/QR/FAB perf is improved.
   Every component follows the active theme.
+- **Bug hunt 9 fixes — OCR/UI (H1–H6, M1–M17, LOWs)**: OCR dialog is
+  gated by the app lock and resumes after unlock; review/skip races,
+  Add-all ignoring edited rows past image 1, second-share loss, OCR
+  bitmap OOM caps and ML Kit cancellation cleanup are fixed; dropped
+  images are reported; restore/Back/double-tap no longer lose or
+  double-count work. Nav slots keep 48dp targets with an RTL-correct
+  indicator, Progress controls wrap (Spin/Marathon join the floating
+  pill) and Undo honours the progress lock, Library selection prunes
+  dead ids with a floating bar and Back exit, filter drafts are
+  session-keyed, Detail share/attach and Calendar export survive
+  rotation, month browsing moves the selection, Discover confirms
+  survive rotation with a single TOP badge, and dialog containers,
+  switches, range sliders, the Coming Soon bar and the Add-button
+  shape follow the active theme. Known deferral: stock Android
+  Toasts remain unthemed (P2).
 - **AI assistant connection fix**: provider errors surface the provider's
   own message (sanitized, API key redacted, length-capped) instead of a
   bare `http-400`, so an invalid key / wrong model / malformed request

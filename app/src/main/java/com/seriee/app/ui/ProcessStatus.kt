@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -401,13 +402,17 @@ internal fun ProcessStatusBanner(
             .fillMaxWidth()
             .processSurface(banner = true)
             .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-            .clickable { onOpen() }
-            .semantics { contentDescription = "$title. $currentLabel. $openLabel" }
+            .clickable(role = Role.Button) { onOpen() }
+            .semantics {
+                contentDescription = "$title. $currentLabel. $openLabel"
+            }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            // Text is folded into the banner's merged description;
+            // only the cancel button stays its own node (M16).
+            Column(Modifier.weight(1f).clearAndSetSemantics {}) {
                 Text(
                     title,
                     fontSize = 13.sp,
@@ -433,7 +438,7 @@ internal fun ProcessStatusBanner(
                     },
                 )
             }
-            if (state.cancellable) {
+            if (state.cancellable && !state.cancelling) {
                 IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Filled.Close,
@@ -444,6 +449,6 @@ internal fun ProcessStatusBanner(
                 }
             }
         }
-        ProcessProgressBar(state)
+        Box(Modifier.clearAndSetSemantics {}) { ProcessProgressBar(state) }
     }
 }

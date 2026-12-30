@@ -18,9 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -161,17 +158,17 @@ internal fun ComingSoonSection(
                         }
                     }
                 }
-                LinearProgressIndicator(
-                    progress = {
-                        if (refetchState.total == 0) {
-                            0f
-                        } else {
-                            refetchState.done.toFloat() / refetchState.total
-                        }
+                // Themed determinate bar, not the stock rounded
+                // Material indicator (hunt9 M15).
+                GradientProgressBar(
+                    fraction = if (refetchState.total == 0) {
+                        0f
+                    } else {
+                        refetchState.done.toFloat() / refetchState.total
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    color = p.reminder,
-                    trackColor = p.chip,
+                    colors = listOf(p.reminder),
+                    track = p.chip,
                 )
                 refetchState.entries.forEach { entry ->
                     RefetchEntryRow(
@@ -270,15 +267,11 @@ internal fun ComingSoonSection(
                     color = p.muted,
                 )
             }
-            val periodicLabel = stringResource(R.string.coming_soon_periodic_title)
-            Switch(
+            SerieeSwitch(
                 checked = periodicCheck,
                 onCheckedChange = onTogglePeriodic,
-                modifier = Modifier.semantics { contentDescription = periodicLabel },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = contrastOn(p.reminder),
-                    checkedTrackColor = p.reminder,
-                ),
+                accentColor = p.reminder,
+
             )
         }
         Spacer(Modifier.height(4.dp))

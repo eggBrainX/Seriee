@@ -689,11 +689,17 @@ fun SerieeApp(
     var ocrImportUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(ocrImages, appLocked, vm.isLoaded) {
         if (appLocked || !vm.isLoaded || ocrImages.isEmpty()) return@LaunchedEffect
-        ocrImportUris = ocrImages.map { it.toString() }
+        // Append, never replace: a second share while the dialog is
+        // open joins the queue instead of being lost (hunt9 H4).
+        ocrImportUris = ocrImportUris + ocrImages.map { it.toString() }
         showOcrImport = true
         onOcrImagesHandled()
     }
-    if (showOcrImport) {
+    // Gated on the lock like every other dialog (hunt9 H1): the
+    // AlertDialog window would otherwise sit above AppLockGate,
+    // usable while locked. State is saveable, so the batch resumes
+    // after unlock instead of being cancelled.
+    if (showOcrImport && !appLocked) {
         ScreenshotImportDialog(
             vm = vm,
             onDismiss = {
@@ -1004,6 +1010,7 @@ fun SerieeApp(
         showContinueReminder ||
         vm.showChangelog || vm.updateInfo != null || shell.showDebugOverlay ||
         shell.showCalendar || shell.showUnifiedSearch ||
+        showOcrImport || showAiAssistant ||
         pendingCrash != null
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
@@ -1464,7 +1471,7 @@ fun SerieeApp(
         // scroll-hiding it used to leave a dead 72dp gap beside the bar
         // (#386). The search FAB (issue #601) shows on every page.
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (shell.fabVisible) 72.dp else 0.dp,
+            targetValue = if (shell.fabVisible) 68.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -1487,8 +1494,10 @@ fun SerieeApp(
                     stateDescription = tabsStateDesc
                 }
                 .padding(
-                    start = 16.dp + cutoutStart,
-                    end = 16.dp + cutoutEnd,
+                    // 12dp sides + 68dp search reserve leave room for
+                    // five >=48dp nav slots on a 360dp phone (M6).
+                    start = 12.dp + cutoutStart,
+                    end = 12.dp + cutoutEnd,
                     top = 10.dp,
                     bottom = 10.dp
                 )
@@ -3184,6 +3193,39 @@ private fun navLabelReveal(position: Float, index: Int): Float =
     (1f - abs(position - index)).coerceIn(0f, 1f)
 
 /**
+ * Slot widths for the nav bar: every slot first gets its minimum
+ * touch width (48dp tabs, 58dp Add tile — hunt9 M6), the remaining
+ * width is distributed by [weights]. When even the minimums do not
+ * fit they scale down proportionally. Shared by the layout and the
+ * indicator drawing so the pill can never drift from the slots.
+ */
+internal fun navSlotWidthsPx(
+    totalWidthPx: Float,
+    weights: FloatArray,
+    minWidthsPx: FloatArray,
+): FloatArray {
+    if (weights.isEmpty() || totalWidthPx <= 0f) return FloatArray(weights.size)
+    val minTotal = minWidthsPx.sum()
+    if (minTotal >= totalWidthPx) {
+        val scale = totalWidthPx / minTotal.coerceAtLeast(1f)
+        return FloatArray(weights.size) { minWidthsPx[it] * scale }
+    }
+    val remaining = totalWidthPx - minTotal
+    val totalWeight = weights.sum().coerceAtLeast(1f)
+    return FloatArray(weights.size) { i ->
+        minWidthsPx[i] + remaining * weights[i] / totalWeight
+    }
+}
+
+/** Minimum slot widths in px: 48dp per tab, 58dp for the Add tile. */
+private fun navMinSlotWidthsPx(count: Int, density: androidx.compose.ui.unit.Density): FloatArray =
+    FloatArray(count) { i ->
+        with(density) {
+            (if (i == NavMapping.SLOT_ADD) NAV_ADD_BUTTON_SIZE_DP else 48f).dp.toPx()
+        }
+    }
+
+/**
  * Places the tabs in slots whose widths follow the pager position. The
  * position is read in the measure pass: a swipe re-lays the bar out without
  * recomposing it or re-measuring any label text.
@@ -3195,12 +3237,15 @@ private fun NavSlots(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val density = LocalDensity.current
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         val width = constraints.maxWidth
         val pos = position().coerceIn(0f, (count - 1).toFloat())
         val weights = navSlotWeights(pos, count)
-        val total = weights.sum().coerceAtLeast(1f)
-        val widths = IntArray(count) { i -> (width * weights[i] / total).roundToInt().coerceAtLeast(0) }
+        val widthsPx = navSlotWidthsPx(
+            width.toFloat(), weights, navMinSlotWidthsPx(count, density)
+        )
+        val widths = IntArray(count) { i -> widthsPx[i].roundToInt().coerceAtLeast(0) }
         var remainder = width - widths.sum()
         var i = count - 1
         while (remainder != 0 && i >= 0) {
@@ -3305,6 +3350,9 @@ private fun SerieeNavBar(
             // nothing can drift out of sync. The position is read in the
             // measure/draw phases below, so a swipe never recomposes this bar
             // or re-measures its label text.
+            val navDensity = LocalDensity.current
+            val navRtl = LocalLayoutDirection.current ==
+                androidx.compose.ui.unit.LayoutDirection.Rtl
             val indicatorShape = when {
                 p.isNeoBrutalist -> RoundedCornerShape(6.dp)
                 p.isCyber -> RoundedCornerShape(10.dp)
@@ -3321,18 +3369,28 @@ private fun SerieeNavBar(
                         val padPx = 2.dp.toPx()
                         val pos = pagerPositionProvider().coerceIn(0f, maxPosition)
                         val weights = navSlotWeights(pos, items.size)
-                        val totalWeight = weights.sum().coerceAtLeast(1f)
-                        val unitPx = size.width / totalWeight
+                        // Same minimum-width geometry as NavSlots,
+                        // mirrored in RTL where placeRelative flips
+                        // the slots (hunt9 M5/M6).
+                        val slotWidths = navSlotWidthsPx(
+                            size.width, weights,
+                            navMinSlotWidthsPx(items.size, navDensity)
+                        )
                         fun leftEdgePx(k: Int): Float {
                             var s = 0f
-                            for (j in 0 until k) s += weights[j]
-                            return s * unitPx
+                            for (j in 0 until k) s += slotWidths[j]
+                            return s
                         }
                         val i0 = pos.toInt().coerceIn(0, items.lastIndex)
                         val i1 = (i0 + 1).coerceAtMost(items.lastIndex)
                         val frac = (pos - i0).coerceIn(0f, 1f)
-                        val leftPx = lerp(leftEdgePx(i0), leftEdgePx(i1), frac) + padPx
-                        val slotPx = (lerp(weights[i0] * unitPx, weights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
+                        val slotPx = (lerp(slotWidths[i0], slotWidths[i1], frac) - 2 * padPx).coerceAtLeast(0f)
+                        val logicalLeftPx = lerp(leftEdgePx(i0), leftEdgePx(i1), frac) + padPx
+                        val leftPx = if (navRtl) {
+                            size.width - logicalLeftPx - slotPx
+                        } else {
+                            logicalLeftPx
+                        }
                         val heightPx = (size.height - 2 * padPx).coerceAtLeast(0f)
                         val radius = when {
                             p.isMetro -> 0f
@@ -3348,12 +3406,23 @@ private fun SerieeNavBar(
                             val right = leftPx + slotPx
                             val bottom = padPx + heightPx
                             val slab = Path().apply {
-                                moveTo(leftPx + cut, padPx)
-                                lineTo(right, padPx)
-                                lineTo(right, bottom - cut)
-                                lineTo(right - cut, bottom)
-                                lineTo(leftPx, bottom)
-                                lineTo(leftPx, padPx + cut)
+                                if (navRtl) {
+                                    // Chamfers stay at top-start /
+                                    // bottom-end in RTL too.
+                                    moveTo(leftPx, padPx)
+                                    lineTo(right - cut, padPx)
+                                    lineTo(right, padPx + cut)
+                                    lineTo(right, bottom)
+                                    lineTo(leftPx + cut, bottom)
+                                    lineTo(leftPx, bottom - cut)
+                                } else {
+                                    moveTo(leftPx + cut, padPx)
+                                    lineTo(right, padPx)
+                                    lineTo(right, bottom - cut)
+                                    lineTo(right - cut, bottom)
+                                    lineTo(leftPx, bottom)
+                                    lineTo(leftPx, padPx + cut)
+                                }
                                 close()
                             }
                             if (p.cyberEffects && !p.isLight) {

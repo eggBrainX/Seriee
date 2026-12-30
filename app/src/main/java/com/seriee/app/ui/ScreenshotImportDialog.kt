@@ -25,9 +25,12 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +40,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -62,6 +68,8 @@ import com.seriee.app.data.ScreenshotTitles
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -141,10 +149,43 @@ fun ScreenshotImportDialog(
         mutableStateOf<List<String>>(emptyList())
     }
     var stopRequested by rememberSaveable { mutableStateOf(false) }
+    // Images dropped by the queue cap / size limit / unreadable
+    // files, reported in the summary instead of silently lost (M3).
+    var droppedImages by rememberSaveable { mutableIntStateOf(0) }
+    // Source URIs of an in-flight copy, so a rotation/process death
+    // during Preparing can resume the copy instead of losing the
+    // batch and leaking partial cache files (M1).
+    var pendingSourceUris by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    // A second share arriving while a copy is in flight waits here
+    // and is appended when the first copy lands (H4).
+    var pendingAppendUris by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    // Which queue image [rows] belong to (-1 = none), so Add-all
+    // honours the edited/confirmed rows for every image (H3).
+    var rowsForIndex by rememberSaveable { mutableIntStateOf(-1) }
+    // Per-image counter snapshots ("index|added|skipped|unmatched")
+    // so Back-and-redo rolls the summary back instead of
+    // double-counting (M2).
+    var counterSnapshots by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    // "index|normalized candidate" keys already counted by auto-add
+    // or review, so a restore/resume never recounts them (M1).
+    var countedCandidates by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
     // Review entries hold MetadataResults; not saveable, so a restore
     // mid-review falls back to Confirm with the rows intact.
     var review by remember { mutableStateOf<List<ReviewEntry>>(emptyList()) }
+    // Queue index [review] was built for; a stale review finishing
+    // after Skip/Back must never be applied to another image (H2).
+    var reviewForIndex by remember { mutableIntStateOf(-1) }
     var reviewBusy by remember { mutableStateOf(false) }
+    // Re-entry guard for queue navigation (double-tap Add/Skip/Back).
+    var navigating by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -152,11 +193,21 @@ fun ScreenshotImportDialog(
     val addedLabel = stringResource(R.string.screenshot_import_added)
     val skippedLabel = stringResource(R.string.screenshot_import_skipped)
     val unmatchedLabel = stringResource(R.string.screenshot_import_unmatched)
+    val moreLabel = stringResource(R.string.screenshot_import_more_unmatched)
+    val droppedLabel = stringResource(R.string.screenshot_import_dropped)
     val summary = buildString {
         append("$addedLabel: $added")
         if (skipped > 0) append("\n$skippedLabel: $skipped")
         if (unmatched.isNotEmpty()) {
-            append("\n$unmatchedLabel: ${unmatched.joinToString(", ")}")
+            // Bounded: a big batch must not dump every title (LOW).
+            val shown = unmatched.take(10).joinToString(", ")
+            append("\n$unmatchedLabel: $shown")
+            if (unmatched.size > 10) {
+                append(" " + String.format(moreLabel, unmatched.size - 10))
+            }
+        }
+        if (droppedImages > 0) {
+            append("\n" + String.format(droppedLabel, droppedImages))
         }
     }
 
@@ -167,10 +218,38 @@ fun ScreenshotImportDialog(
     }
 
     fun dismiss() {
+        generation++
         job?.cancel()
         cleanupQueue()
         onDismiss()
     }
+
+    /** Snapshot counters before image [index] is counted (M2). */
+    fun snapshotCounters(index: Int) {
+        if (counterSnapshots.any { it.substringBefore('|').toIntOrNull() == index }) return
+        counterSnapshots = counterSnapshots +
+            "$index|$added|$skipped|${unmatched.size}"
+    }
+
+    /** Roll counters back to the snapshot taken before [index]. */
+    fun rollbackCounters(index: Int) {
+        val snap = counterSnapshots
+            .firstOrNull { it.substringBefore('|').toIntOrNull() == index } ?: return
+        val parts = snap.split('|').mapNotNull { it.toIntOrNull() }
+        if (parts.size == 4) {
+            added = parts[1]; skipped = parts[2]
+            unmatched = unmatched.take(parts[3])
+        }
+        counterSnapshots = counterSnapshots.filter {
+            (it.substringBefore('|').toIntOrNull() ?: -1) < index
+        }
+        countedCandidates = countedCandidates.filter {
+            (it.substringBefore('|').toIntOrNull() ?: -1) < index
+        }
+    }
+
+    fun candidateKey(index: Int, candidate: String) =
+        "$index|${ScreenshotTitles.normalize(candidate)}"
 
     /** Adds [hit] unless the library (or this batch) already has it. */
     fun addHit(hit: MetadataResult, candidate: String): Boolean {
@@ -187,11 +266,16 @@ fun ScreenshotImportDialog(
     suspend fun ocrCandidates(path: String, focusX: Float? = null, focusY: Float? = null): List<String> {
         val decoded = withContext(Dispatchers.IO) { decodeBoundedFile(File(path)) }
             ?: return emptyList()
-        val lines = withContext(Dispatchers.Default) {
-            ScreenshotOcr.recognizeLines(decoded.first, decoded.second, focusX, focusY)
+        try {
+            val lines = withContext(Dispatchers.Default) {
+                ScreenshotOcr.recognizeLines(decoded.first, decoded.second, focusX, focusY)
+            }
+            return ScreenshotTitles.extract(lines)
+        } finally {
+            // ML Kit reads only the pipeline's own variants, never
+            // this source bitmap, so recycling on cancel is safe.
+            if (!decoded.first.isRecycled) decoded.first.recycle()
         }
-        decoded.first.recycle()
-        return ScreenshotTitles.extract(lines)
     }
 
     fun processCurrent(focusX: Float? = null, focusY: Float? = null) {
@@ -200,12 +284,15 @@ fun ScreenshotImportDialog(
             return
         }
         val gen = ++generation
+        val indexAtStart = queueIndex
+        snapshotCounters(indexAtStart)
         phase = ScreenshotPhase.Recognizing
         errorRes = null
         job = scope.launch {
             try {
                 val candidates = ocrCandidates(path, focusX, focusY)
-                if (gen != generation) return@launch
+                if (gen != generation || indexAtStart != queueIndex) return@launch
+                rowsForIndex = indexAtStart
                 if (focusX != null) {
                     // Tapped-region read merges into the existing rows
                     // instead of replacing edits the user already made.
@@ -221,73 +308,170 @@ fun ScreenshotImportDialog(
                 }
                 if (rows.isEmpty()) errorRes = R.string.screenshot_import_no_titles
                 phase = ScreenshotPhase.Confirm
+                navigating = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (gen != generation) return@launch
+                if (gen != generation || indexAtStart != queueIndex) return@launch
                 errorRes = R.string.screenshot_import_failed
                 rows.clear()
+                rowsForIndex = indexAtStart
                 phase = ScreenshotPhase.Confirm
+                navigating = false
             }
         }
     }
 
     fun advance() {
+        // Held until the next image reaches Confirm/Done, so a
+        // double-tap in the same frame cannot skip an image (M2).
+        if (navigating) return
+        navigating = true
+        advanceLocked()
+    }
+
+    fun advanceLocked() {
+        generation++
         review = emptyList()
+        reviewForIndex = -1
+        reviewBusy = false
         rows.clear()
+        rowsForIndex = -1
         if (queueIndex + 1 < queuePaths.size) {
             queueIndex++
             processCurrent()
         } else {
             queueIndex = queuePaths.size
             phase = ScreenshotPhase.Done
+            navigating = false
         }
     }
 
-    /** Copies picked/shared images into the private cache queue. */
-    fun enqueue(uris: List<Uri>) {
+    /**
+     * Copies picked/shared images into the private cache queue.
+     * With [append] the batch joins the existing queue (a second
+     * share while the dialog is open, hunt9 H4) instead of replacing
+     * or being lost; images over the cap / size limit / unreadable
+     * are counted in [droppedImages] and reported (M3). Cancelling
+     * mid-copy deletes every partial copy (M1).
+     */
+    fun enqueue(uris: List<Uri>, append: Boolean = false) {
         if (uris.isEmpty()) return
+        if (phase == ScreenshotPhase.Preparing && !append) {
+            // A copy is already in flight; queue behind it (H4).
+            pendingAppendUris = pendingAppendUris + uris.map { it.toString() }
+            return
+        }
         val gen = ++generation
+        val phaseBefore = phase
+        val wasDone = phaseBefore == ScreenshotPhase.Done
+        val previousSize = queuePaths.size
+        if (!append) {
+            droppedImages = 0
+            pendingSourceUris = uris.map { it.toString() }
+        }
         phase = ScreenshotPhase.Preparing
         errorRes = null
         job = scope.launch {
-            val copied = withContext(Dispatchers.IO) {
-                uris.take(MAX_QUEUE_IMAGES).mapNotNull { uri ->
-                    runCatching {
+            val copiedSoFar = java.util.Collections.synchronizedList(mutableListOf<String>())
+            try {
+                val room = (MAX_QUEUE_IMAGES - if (append) previousSize else 0)
+                    .coerceAtLeast(0)
+                val accepted = uris.take(room)
+                var dropped = uris.size - accepted.size
+                val copied = withContext(Dispatchers.IO) {
+                    accepted.mapNotNull { uri ->
                         val target = File(cacheDir(), "${UUID.randomUUID()}.img")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            target.outputStream().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                var total = 0L
-                                while (true) {
-                                    val read = input.read(buffer)
-                                    if (read < 0) break
-                                    total += read
-                                    if (total > MAX_IMAGE_BYTES) {
-                                        target.delete()
-                                        return@runCatching null
+                        try {
+                            val input = context.contentResolver.openInputStream(uri)
+                            if (input == null) {
+                                dropped++
+                                return@mapNotNull null
+                            }
+                            input.use { stream ->
+                                target.outputStream().use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    var total = 0L
+                                    while (true) {
+                                        currentCoroutineContext().ensureActive()
+                                        val read = stream.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        if (total > MAX_IMAGE_BYTES) {
+                                            target.delete()
+                                            dropped++
+                                            return@mapNotNull null
+                                        }
+                                        output.write(buffer, 0, read)
                                     }
-                                    output.write(buffer, 0, read)
                                 }
                             }
-                        } ?: return@runCatching null
-                        target.absolutePath
-                    }.getOrNull()
+                            copiedSoFar += target.absolutePath
+                            target.absolutePath
+                        } catch (e: CancellationException) {
+                            target.delete()
+                            throw e
+                        } catch (e: Exception) {
+                            target.delete()
+                            dropped++
+                            null
+                        }
+                    }
                 }
-            }
-            if (gen != generation) {
-                copied.forEach { runCatching { File(it).delete() } }
-                return@launch
-            }
-            if (copied.isEmpty()) {
-                phase = ScreenshotPhase.Pick
-                errorRes = R.string.screenshot_import_failed
-            } else {
-                queuePaths = copied
-                queueIndex = 0
-                added = 0; skipped = 0; unmatched = emptyList()
-                stopRequested = false
-                processCurrent()
+                if (gen != generation) {
+                    copied.forEach { runCatching { File(it).delete() } }
+                    return@launch
+                }
+                droppedImages += dropped
+                if (!append) pendingSourceUris = emptyList()
+                if (copied.isEmpty()) {
+                    phase = when {
+                        append && wasDone -> ScreenshotPhase.Done
+                        append && phaseBefore == ScreenshotPhase.AutoAdding ->
+                            ScreenshotPhase.AutoAdding
+                        append && phaseBefore == ScreenshotPhase.Reviewing ->
+                            ScreenshotPhase.Reviewing
+                        append -> ScreenshotPhase.Confirm
+                        else -> ScreenshotPhase.Pick
+                    }
+                    if (!append) errorRes = R.string.screenshot_import_failed
+                } else if (append) {
+                    queuePaths = queuePaths + copied
+                    if (wasDone) {
+                        // Resume at the first appended image; the
+                        // summary keeps counting cumulatively.
+                        stopRequested = false
+                        queueIndex = previousSize
+                        processCurrent()
+                    } else when (phaseBefore) {
+                        ScreenshotPhase.Recognizing, ScreenshotPhase.Pick ->
+                            processCurrent()
+                        ScreenshotPhase.AutoAdding ->
+                            phase = ScreenshotPhase.AutoAdding
+                        ScreenshotPhase.Reviewing ->
+                            phase = ScreenshotPhase.Reviewing
+                        else -> {
+                            phase = ScreenshotPhase.Confirm
+                            navigating = false
+                        }
+                    }
+                } else {
+                    queuePaths = copied
+                    queueIndex = 0
+                    added = 0; skipped = 0; unmatched = emptyList()
+                    counterSnapshots = emptyList()
+                    countedCandidates = emptyList()
+                    stopRequested = false
+                    processCurrent()
+                }
+                if (pendingAppendUris.isNotEmpty()) {
+                    val pending = pendingAppendUris.map { Uri.parse(it) }
+                    pendingAppendUris = emptyList()
+                    enqueue(pending, append = true)
+                }
+            } catch (e: CancellationException) {
+                copiedSoFar.forEach { runCatching { File(it).delete() } }
+                throw e
             }
         }
     }
@@ -295,7 +479,9 @@ fun ScreenshotImportDialog(
     fun runReview() {
         val selected = rows.filter { it.checked }.map { it.title.trim() }
             .filter { it.isNotEmpty() }
-        if (selected.isEmpty() || reviewBusy) return
+        if (selected.isEmpty() || reviewBusy || navigating) return
+        val gen = ++generation
+        val indexAtStart = queueIndex
         reviewBusy = true
         phase = ScreenshotPhase.Reviewing
         job = scope.launch {
@@ -310,22 +496,37 @@ fun ScreenshotImportDialog(
                         picked = ranked.indexOfFirst { it.confident },
                     )
                 }
-                review = entries
+                // Skip/Back during review bumps the generation and
+                // moves the index: never land a stale review on the
+                // next image (hunt9 H2).
+                if (gen == generation && indexAtStart == queueIndex) {
+                    review = entries
+                    reviewForIndex = indexAtStart
+                }
             } catch (e: CancellationException) {
                 throw e
             } finally {
-                reviewBusy = false
+                if (gen == generation) reviewBusy = false
             }
         }
     }
 
     fun addReviewedAndAdvance() {
-        for (entry in review) {
-            val hit = entry.hits.getOrNull(entry.picked)?.hit
-            if (hit == null) {
-                if (entry.hits.none { it.confident }) unmatched = unmatched + entry.candidate
-            } else {
-                addHit(hit, entry.candidate)
+        if (navigating || reviewBusy) return
+        if (reviewForIndex == queueIndex) {
+            snapshotCounters(queueIndex)
+            for (entry in review) {
+                val key = candidateKey(queueIndex, entry.candidate)
+                if (key in countedCandidates) continue
+                countedCandidates = countedCandidates + key
+                val hit = entry.hits.getOrNull(entry.picked)?.hit
+                if (hit == null) {
+                    if (entry.hits.none { it.confident }) {
+                        unmatched = unmatched + entry.candidate
+                    }
+                } else {
+                    addHit(hit, entry.candidate)
+                }
             }
         }
         advance()
@@ -334,43 +535,67 @@ fun ScreenshotImportDialog(
     /**
      * Adds every confident match in the current review plus the rest
      * of the queue without per-image review. Stops at image
-     * boundaries; progress (queueIndex/added) is saveable.
+     * boundaries; progress (queueIndex/added) is saveable. With
+     * [resume] (restore after rotation/process death) a Stop the
+     * user already tapped is honoured instead of resetting it, and
+     * already-counted candidates are not counted again (M1).
      */
-    fun addAllConfident() {
+    fun addAllConfident(resume: Boolean = false) {
         if (job?.isActive == true && phase == ScreenshotPhase.AutoAdding) return
+        if (resume && stopRequested) {
+            phase = ScreenshotPhase.Done
+            return
+        }
+        if (!resume) stopRequested = false
+        val gen = ++generation
         phase = ScreenshotPhase.AutoAdding
-        stopRequested = false
         job = scope.launch {
             try {
-                // Current image: its reviewed confident picks, or a
-                // fresh confident-only pass over the confirmed rows.
-                if (review.isNotEmpty()) {
+                // Current image: its reviewed confident picks first.
+                if (review.isNotEmpty() && reviewForIndex == queueIndex) {
+                    snapshotCounters(queueIndex)
                     for (entry in review) {
+                        val key = candidateKey(queueIndex, entry.candidate)
+                        if (key in countedCandidates) continue
+                        countedCandidates = countedCandidates + key
                         val hit = entry.hits.firstOrNull { it.confident }?.hit
                         if (hit != null) addHit(hit, entry.candidate)
                         else unmatched = unmatched + entry.candidate
                     }
                     review = emptyList()
+                    reviewForIndex = -1
+                    rows.clear()
+                    rowsForIndex = -1
                     queueIndex++
                 }
                 while (queueIndex < queuePaths.size) {
-                    if (stopRequested) break
-                    val candidates = if (rows.isNotEmpty() && queueIndex == 0) {
-                        rows.filter { it.checked }.map { it.title }
+                    if (stopRequested || gen != generation) break
+                    snapshotCounters(queueIndex)
+                    // Edited/confirmed rows win for the current image
+                    // at ANY queue position (hunt9 H3); only images
+                    // the user never confirmed are re-OCR'd raw.
+                    val candidates = if (rowsForIndex == queueIndex) {
+                        rows.filter { it.checked }.map { it.title.trim() }
+                            .filter { it.isNotEmpty() }
                     } else {
                         ocrCandidates(queuePaths[queueIndex])
                     }
                     rows.clear()
+                    rowsForIndex = -1
                     for (candidate in candidates) {
-                        if (stopRequested) break
+                        if (stopRequested || gen != generation) break
+                        val key = candidateKey(queueIndex, candidate)
+                        if (key in countedCandidates) continue
+                        countedCandidates = countedCandidates + key
                         val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
                         val best = ScreenshotTitles.confidentMatch(candidate, hits)
                         if (best == null) unmatched = unmatched + candidate
                         else addHit(best, candidate)
                     }
+                    if (stopRequested || gen != generation) break
                     queueIndex++
                 }
-                phase = ScreenshotPhase.Done
+                if (gen == generation) phase = ScreenshotPhase.Done
             } catch (e: CancellationException) {
                 if (stopRequested) phase = ScreenshotPhase.Done else throw e
             }
@@ -387,39 +612,73 @@ fun ScreenshotImportDialog(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null && phase == ScreenshotPhase.Pick) {
-            scope.launch {
-                val path = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val target = File(cacheDir(), "${UUID.randomUUID()}.jpg")
-                        target.outputStream().use {
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)
-                        }
-                        target.absolutePath
-                    }.getOrNull()
-                }
-                if (path != null) {
-                    queuePaths = listOf(path)
-                    queueIndex = 0
-                    added = 0; skipped = 0; unmatched = emptyList()
-                    processCurrent()
+            val gen = ++generation
+            phase = ScreenshotPhase.Preparing
+            job = scope.launch {
+                var writtenPath: String? = null
+                try {
+                    val path = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val target = File(cacheDir(), "${UUID.randomUUID()}.jpg")
+                            try {
+                                target.outputStream().use {
+                                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)
+                                }
+                            } catch (e: Exception) {
+                                target.delete()
+                                throw e
+                            }
+                            writtenPath = target.absolutePath
+                            target.absolutePath
+                        }.getOrNull()
+                    }
+                    if (gen != generation) {
+                        path?.let { runCatching { File(it).delete() } }
+                        return@launch
+                    }
+                    if (path != null) {
+                        queuePaths = listOf(path)
+                        queueIndex = 0
+                        added = 0; skipped = 0; unmatched = emptyList()
+                        counterSnapshots = emptyList()
+                        countedCandidates = emptyList()
+                        droppedImages = 0
+                        processCurrent()
+                    } else {
+                        phase = ScreenshotPhase.Pick
+                        errorRes = R.string.screenshot_import_failed
+                    }
+                } catch (e: CancellationException) {
+                    // Dismissed mid-write: no orphan cache copy (M1).
+                    writtenPath?.let { runCatching { File(it).delete() } }
+                    throw e
                 }
             }
         }
     }
 
-    // Shared images arrive once; copy them into the queue immediately
-    // (the share grant is temporary), then tell the caller.
+    // Shared images: copy into the queue immediately (the share
+    // grant is temporary), then tell the caller. A second share
+    // while a batch is open APPENDS to the queue instead of being
+    // silently lost (hunt9 H4).
     LaunchedEffect(initialUris) {
-        if (initialUris.isNotEmpty() && queuePaths.isEmpty()) {
-            enqueue(initialUris)
+        if (initialUris.isNotEmpty()) {
+            val append = queuePaths.isNotEmpty() ||
+                phase != ScreenshotPhase.Pick
+            enqueue(initialUris, append = append)
             onInitialUrisConsumed()
         }
     }
 
     // Preview of the current image for tap-the-title-area re-reads.
+    // Generation-checked so a slow decode of the previous image can
+    // never overwrite the current preview (M4); replaced bitmaps
+    // are recycled after the next frame.
+    var previewGeneration by remember { mutableIntStateOf(0) }
     LaunchedEffect(queueIndex, queuePaths) {
+        val gen = ++previewGeneration
         val path = queuePaths.getOrNull(queueIndex)
-        preview = if (path == null) null else withContext(Dispatchers.IO) {
+        val decoded = if (path == null) null else withContext(Dispatchers.IO) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
@@ -429,13 +688,57 @@ fun ScreenshotImportDialog(
                 )
             }.getOrNull()
         }
+        if (gen != previewGeneration) {
+            decoded?.let { if (!it.isRecycled) it.recycle() }
+            return@LaunchedEffect
+        }
+        val old = preview
+        preview = decoded
+        if (old != null && old !== decoded) {
+            withFrameNanos { }
+            if (!old.isRecycled) old.recycle()
+        }
+    }
+    val latestPreview by rememberUpdatedState(preview)
+    DisposableEffect(Unit) {
+        onDispose {
+            latestPreview?.let { if (!it.isRecycled) it.recycle() }
+        }
     }
 
     // Restore after rotation/process death: the queue + position are
     // saveable and the cache copies survive, so resume in place.
     LaunchedEffect(Unit) {
         when (phase) {
-            ScreenshotPhase.Recognizing, ScreenshotPhase.Preparing -> {
+            ScreenshotPhase.Preparing -> {
+                when {
+                    queuePaths.isNotEmpty() && queueIndex < queuePaths.size ->
+                        processCurrent()
+                    pendingSourceUris.isNotEmpty() -> {
+                        // Copy was in flight when we died: resume it
+                        // from the saved source URIs (M1). Partial
+                        // cache files from the dead copy are swept.
+                        val sources = pendingSourceUris.map { Uri.parse(it) }
+                        pendingSourceUris = emptyList()
+                        withContext(Dispatchers.IO) {
+                            cacheDir().listFiles()?.forEach { file ->
+                                if (file.absolutePath !in queuePaths) file.delete()
+                            }
+                        }
+                        phase = ScreenshotPhase.Pick
+                        enqueue(sources)
+                    }
+                    else -> {
+                        withContext(Dispatchers.IO) {
+                            cacheDir().listFiles()?.forEach { file ->
+                                if (file.absolutePath !in queuePaths) file.delete()
+                            }
+                        }
+                        phase = ScreenshotPhase.Pick
+                    }
+                }
+            }
+            ScreenshotPhase.Recognizing -> {
                 if (queuePaths.isNotEmpty() && queueIndex < queuePaths.size) {
                     processCurrent()
                 } else {
@@ -443,19 +746,40 @@ fun ScreenshotImportDialog(
                 }
             }
             ScreenshotPhase.Reviewing -> phase = ScreenshotPhase.Confirm
-            ScreenshotPhase.AutoAdding -> addAllConfident()
+            ScreenshotPhase.AutoAdding -> addAllConfident(resume = true)
+            ScreenshotPhase.Pick -> {
+                // Sweep orphaned cache copies from a batch whose
+                // dialog was removed without dismiss (M1 privacy).
+                if (queuePaths.isEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        cacheDir().listFiles()?.forEach { it.delete() }
+                    }
+                }
+            }
             else -> Unit
+        }
+        if (pendingAppendUris.isNotEmpty() &&
+            phase != ScreenshotPhase.Preparing
+        ) {
+            val pending = pendingAppendUris.map { Uri.parse(it) }
+            pendingAppendUris = emptyList()
+            enqueue(pending, append = true)
         }
     }
 
     val inQueue = queuePaths.isNotEmpty() && queueIndex < queuePaths.size
+    // Themed button colours/shape incl. a real disabled dim (M15).
+    val ocrButtonColors = ButtonDefaults.textButtonColors(
+        contentColor = p.primaryForeground,
+        disabledContentColor = p.muted.copy(alpha = 0.45f),
+    )
     AlertDialog(
         shape = themedMenuShape(p),
         tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = {
             if (phase != ScreenshotPhase.AutoAdding) dismiss()
         },
-        containerColor = p.surface,
+        containerColor = p.popupContainerColor(),
         title = {
             Text(
                 stringResource(R.string.screenshot_import_title),
@@ -484,6 +808,8 @@ fun ScreenshotImportDialog(
                         ),
                         done = queueIndex,
                         total = queuePaths.size,
+                        // Label already says "Image 1 of 5" (LOW).
+                        showCount = false,
                     )
                 }
                 errorRes?.let {
@@ -528,7 +854,7 @@ fun ScreenshotImportDialog(
                                 }
                             }
                         }
-                        TextButton(onClick = { camera.launch(null) }) {
+                        TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), onClick = { camera.launch(null) }) {
                             Icon(
                                 Icons.Filled.PhotoCamera,
                                 contentDescription = null,
@@ -545,7 +871,7 @@ fun ScreenshotImportDialog(
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = null,
-                                contentScale = ContentScale.FillWidth,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 220.dp)
@@ -570,16 +896,24 @@ fun ScreenshotImportDialog(
                                     contentDescription = stringResource(
                                         R.string.screenshot_import_tap_title_area
                                     ),
-                                    contentScale = ContentScale.FillWidth,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 220.dp)
                                         .themedSurface(RoundedCornerShape(12.dp), p.chip)
-                                        .pointerInput(queueIndex) {
+                                        .pointerInput(queueIndex, bmp.width, bmp.height) {
                                             detectTapGestures { offset ->
+                                                // Map through the Fit
+                                                // letterbox, not the raw
+                                                // container (M4).
+                                                val fraction = ocrTapFraction(
+                                                    size.width, size.height,
+                                                    bmp.width, bmp.height,
+                                                    offset.x, offset.y,
+                                                ) ?: return@detectTapGestures
                                                 processCurrent(
-                                                    focusX = offset.x / size.width,
-                                                    focusY = offset.y / size.height,
+                                                    focusX = fraction.first,
+                                                    focusY = fraction.second,
                                                 )
                                             }
                                         },
@@ -603,11 +937,24 @@ fun ScreenshotImportDialog(
                                     onCheckedChange = { checked ->
                                         rows[index] = row.copy(checked = checked)
                                     },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = p.primary,
+                                        checkmarkColor = p.onPrimary,
+                                        uncheckedColor = p.muted,
+                                    ),
                                 )
                                 OutlinedTextField(
                                     value = row.title,
                                     onValueChange = { rows[index] = row.copy(title = it) },
                                     singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = p.primaryForeground,
+                                        unfocusedBorderColor = p.border,
+                                        focusedTextColor = p.text,
+                                        unfocusedTextColor = p.text,
+                                        cursorColor = p.primaryForeground,
+                                    ),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -744,23 +1091,25 @@ fun ScreenshotImportDialog(
         confirmButton = {
             when (phase) {
                 ScreenshotPhase.Confirm -> Row {
-                    TextButton(
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
                         onClick = { addAllConfident() },
-                        enabled = rows.any { it.checked && it.title.isNotBlank() },
+                        enabled = !navigating &&
+                            rows.any { it.checked && it.title.isNotBlank() },
                     ) { Text(stringResource(R.string.screenshot_import_add_all_confident)) }
-                    TextButton(
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
                         onClick = { runReview() },
-                        enabled = rows.any { it.checked && it.title.isNotBlank() },
+                        enabled = !navigating &&
+                            rows.any { it.checked && it.title.isNotBlank() },
                     ) { Text(stringResource(R.string.screenshot_import_review)) }
                 }
                 ScreenshotPhase.Reviewing -> Row {
-                    TextButton(
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
                         onClick = { addAllConfident() },
-                        enabled = !reviewBusy,
+                        enabled = !reviewBusy && !navigating,
                     ) { Text(stringResource(R.string.screenshot_import_add_all_confident)) }
-                    TextButton(
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
                         onClick = { addReviewedAndAdvance() },
-                        enabled = !reviewBusy,
+                        enabled = !reviewBusy && !navigating,
                     ) {
                         Text(
                             stringResource(
@@ -773,7 +1122,7 @@ fun ScreenshotImportDialog(
                         )
                     }
                 }
-                ScreenshotPhase.Done -> TextButton(onClick = { dismiss() }) {
+                ScreenshotPhase.Done -> TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), onClick = { dismiss() }) {
                     Text(stringResource(R.string.close))
                 }
                 else -> Unit
@@ -781,7 +1130,7 @@ fun ScreenshotImportDialog(
         },
         dismissButton = {
             when (phase) {
-                ScreenshotPhase.AutoAdding -> TextButton(
+                ScreenshotPhase.AutoAdding -> TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         stopRequested = true
                         job?.cancel()
@@ -793,30 +1142,52 @@ fun ScreenshotImportDialog(
                             if (stopRequested) R.string.screenshot_import_stopping
                             else R.string.screenshot_import_stop
                         ),
-                        color = p.dangerForeground,
+                        color = if (stopRequested) {
+                            p.muted.copy(alpha = 0.45f)
+                        } else {
+                            p.dangerForeground
+                        },
                     )
                 }
                 ScreenshotPhase.Confirm, ScreenshotPhase.Reviewing -> Row {
                     if (queueIndex > 0 && phase == ScreenshotPhase.Confirm) {
-                        TextButton(onClick = {
-                            queueIndex--
-                            processCurrent()
-                        }) { Text(stringResource(R.string.screenshot_import_back)) }
+                        TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
+                            onClick = {
+                                if (!navigating) {
+                                    navigating = true
+                                    queueIndex--
+                                    // Redoing this image must not
+                                    // double-count it (M2).
+                                    rollbackCounters(queueIndex)
+                                    review = emptyList()
+                                    reviewForIndex = -1
+                                    processCurrent()
+                                }
+                            },
+                            enabled = !navigating,
+                        ) { Text(stringResource(R.string.screenshot_import_back)) }
                     }
                     if (phase == ScreenshotPhase.Reviewing) {
-                        TextButton(onClick = { phase = ScreenshotPhase.Confirm }) {
+                        TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), onClick = {
+                            generation++
+                            reviewBusy = false
+                            phase = ScreenshotPhase.Confirm
+                        }) {
                             Text(stringResource(R.string.screenshot_import_back))
                         }
                     }
-                    TextButton(onClick = { advance() }) {
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), 
+                        onClick = { advance() },
+                        enabled = !navigating,
+                    ) {
                         Text(stringResource(R.string.screenshot_import_skip_image))
                     }
-                    TextButton(onClick = { dismiss() }) {
+                    TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), onClick = { dismiss() }) {
                         Text(stringResource(R.string.cancel))
                     }
                 }
                 ScreenshotPhase.Done -> Unit
-                else -> TextButton(onClick = { dismiss() }) {
+                else -> TextButton(colors = ocrButtonColors, shape = RoundedCornerShape(12.dp), onClick = { dismiss() }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -856,4 +1227,34 @@ private fun decodeBoundedFile(file: File): Pair<Bitmap, Int>? {
         return null
     }
     return bitmap to rotationDegrees
+}
+
+/**
+ * Maps a tap inside a ContentScale.Fit preview container to image
+ * fractions, accounting for the letterbox; null when the tap lands
+ * in the letterbox bars (hunt9 M4).
+ */
+internal fun ocrTapFraction(
+    containerWidth: Int,
+    containerHeight: Int,
+    imageWidth: Int,
+    imageHeight: Int,
+    tapX: Float,
+    tapY: Float,
+): Pair<Float, Float>? {
+    if (containerWidth <= 0 || containerHeight <= 0 ||
+        imageWidth <= 0 || imageHeight <= 0
+    ) return null
+    val scale = minOf(
+        containerWidth.toFloat() / imageWidth,
+        containerHeight.toFloat() / imageHeight,
+    )
+    val shownWidth = imageWidth * scale
+    val shownHeight = imageHeight * scale
+    val left = (containerWidth - shownWidth) / 2f
+    val top = (containerHeight - shownHeight) / 2f
+    val x = (tapX - left) / shownWidth
+    val y = (tapY - top) / shownHeight
+    if (x !in 0f..1f || y !in 0f..1f) return null
+    return x to y
 }

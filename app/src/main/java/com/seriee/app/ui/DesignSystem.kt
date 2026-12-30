@@ -20,6 +20,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.selectable
@@ -2254,4 +2257,152 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/**
+ * Theme-following switch (hunt9 M15): the stock Material Switch is a
+ * pill in every theme, so Metro/Neo/Cyber got a rounded control on
+ * square/chamfered surfaces. Track and thumb shapes go through the
+ * package shape shims (square Metro, capped Neo, chamfered Cyber,
+ * pill elsewhere) and colours come from the palette, with a real
+ * disabled dim. [accentColor] overrides the checked track (reminder
+ * orange etc.); [onCheckedChange] null renders display-only for rows
+ * that own the toggle themselves.
+ */
+@Composable
+internal fun SerieeSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accentColor: Color? = null,
+) {
+    val p = LocalPalette.current
+    val trackColor = when {
+        !enabled -> p.chip.copy(alpha = 0.45f)
+        checked -> accentColor ?: p.primary
+        else -> p.chip
+    }
+    val thumbColor = when {
+        !enabled -> p.muted.copy(alpha = 0.45f)
+        checked -> contrastOn(accentColor ?: p.primary)
+        else -> p.muted
+    }
+    val thumbOffset by animateFloatAsState(
+        targetValue = if (checked) 20f else 0f,
+        animationSpec = motionSpec(SerieeMotion.PressSpring),
+        label = "serieeSwitchThumb",
+    )
+    Box(
+        modifier = modifier
+            .size(width = 52.dp, height = 48.dp)
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(width = 52.dp, height = 32.dp)
+                .themedSurface(RoundedCornerShape(50), trackColor)
+                .then(
+                    if (!checked || p.isNeoBrutalist) {
+                        Modifier.border(
+                            if (p.isNeoBrutalist) 2.dp else 1.dp,
+                            if (enabled) p.border else p.border.copy(alpha = 0.45f),
+                            RoundedCornerShape(50),
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(4.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .offset(x = thumbOffset.dp)
+                    .size(24.dp)
+                    .themedSurface(CircleShape, thumbColor)
+            )
+        }
+    }
+}
+
+/**
+ * Theme-following range slider (hunt9 M15): palette colours plus a
+ * thumb/track drawn in the theme's shape language instead of the
+ * stock Material thumb and rounded track in every theme.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun SerieeRangeSlider(
+    value: ClosedFloatingPointRange<Float>,
+    onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+) {
+    val p = LocalPalette.current
+    val thumbShape = RoundedCornerShape(50)
+    androidx.compose.material3.RangeSlider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        valueRange = valueRange,
+        steps = steps,
+        colors = androidx.compose.material3.SliderDefaults.colors(
+            thumbColor = p.accent,
+            activeTrackColor = p.accent,
+            inactiveTrackColor = p.chip,
+        ),
+        thumb = {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .themedSurface(thumbShape, p.accent)
+                    .border(
+                        if (p.isNeoBrutalist) 2.dp else 1.dp,
+                        if (p.isNeoBrutalist) p.border else contrastOn(p.accent),
+                        thumbShape,
+                    )
+            )
+        },
+        track = { state ->
+            val span = (state.valueRange.endInclusive - state.valueRange.start)
+                .coerceAtLeast(0.0001f)
+            val startFraction =
+                ((state.activeRangeStart - state.valueRange.start) / span).coerceIn(0f, 1f)
+            val endFraction =
+                ((state.activeRangeEnd - state.valueRange.start) / span).coerceIn(0f, 1f)
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .height(if (p.isNeoBrutalist) 8.dp else 5.dp)
+            ) {
+                val trackShape = RoundedCornerShape(50)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .themedSurface(trackShape, p.chip)
+                )
+                Box(
+                    Modifier
+                        .offset(x = maxWidth * startFraction)
+                        .width((maxWidth * (endFraction - startFraction)).coerceAtLeast(0.dp))
+                        .height(if (p.isNeoBrutalist) 8.dp else 5.dp)
+                        .themedSurface(trackShape, p.accent)
+                )
+            }
+        },
+    )
 }

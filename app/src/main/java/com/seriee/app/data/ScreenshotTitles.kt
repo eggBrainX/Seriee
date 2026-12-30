@@ -232,15 +232,23 @@ object ScreenshotTitles {
             ScoredCandidate(
                 hit = hit,
                 confidence = confidence,
+                // Mark the retained row even when dedupe collapsed
+                // the exact confident object into a same-work row
+                // (same title/type, compatible year) — hunt9 LOW.
                 confident = confident != null &&
-                    hit.source == confident.source &&
-                    hit.sourceId == confident.sourceId &&
-                    hit.title == confident.title,
+                    normalize(hit.title) == normalize(confident.title) &&
+                    hit.type == confident.type &&
+                    (hit.year.isBlank() || confident.year.isBlank() ||
+                        hit.year == confident.year),
             )
         }.sortedByDescending { it.confidence }
         val seen = mutableSetOf<String>()
         return scored.filter { entry ->
-            val key = normalize(entry.hit.title) + "|" + entry.hit.type
+            // Year is part of the identity: same-title remakes from
+            // different years are different works and both deserve a
+            // review row (hunt9 LOW).
+            val key = normalize(entry.hit.title) + "|" + entry.hit.type +
+                "|" + entry.hit.year
             seen.add(key)
         }.take(limit)
     }
