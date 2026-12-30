@@ -1688,7 +1688,7 @@ fun SerieeApp(
 
     // AI assistant (issue #611): full-screen Chat / Plan / History,
     // opened from the sparkle button right of the bell.
-    if (showAiAssistant && !appLocked) {
+    if (showAiAssistant && vm.aiAssistantEnabled && !appLocked) {
         AiAssistantDialog(vm = vm, onDismiss = { showAiAssistant = false })
     }
 
@@ -3027,11 +3027,15 @@ private fun SerieeTopBar(
                 onClick = onOpenNotifications
             )
             // AI assistant (issue #611): right of the bell, per Egi.
-            IconPillButton(
-                icon = Icons.Filled.AutoAwesome,
-                contentDescription = stringResource(R.string.ai_assistant_title),
-                onClick = onOpenAiAssistant
-            )
+            // Hidden by default; only appears while Settings ->
+            // Automation -> Use assistant is on (Egi, 2026-12-30).
+            if (vm.aiAssistantEnabled) {
+                IconPillButton(
+                    icon = Icons.Filled.AutoAwesome,
+                    contentDescription = stringResource(R.string.ai_assistant_title),
+                    onClick = onOpenAiAssistant
+                )
+            }
             // Calendar (issue #601): left of Look & Feel, since Calendar
             // is no longer a bottom tab.
             IconPillButton(

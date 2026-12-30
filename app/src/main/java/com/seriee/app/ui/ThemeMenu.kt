@@ -819,6 +819,11 @@ fun SerieeOverflowMenu(
                         stringResource(R.string.settings_group_automation),
                         "coming soon tba release date tanggal rilis refetch cek berkala periodic schedule jadwal"
                     )
+                    val aiAssistantMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.ai_use_assistant),
+                        stringResource(R.string.settings_group_automation),
+                        "ai assistant asisten sparkle gemini openai claude chat bot"
+                    )
                     val experimentalMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.experimental_features),
                         stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab"
@@ -876,7 +881,7 @@ fun SerieeOverflowMenu(
                     val showGroupLibrary = importMatches || folderScanMatches || healthMatches || continueReminderMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
-                    val showGroupAutomation = automationMatches || experimentalMatches || comingSoonPeriodicMatches
+                    val showGroupAutomation = automationMatches || experimentalMatches || comingSoonPeriodicMatches || aiAssistantMatches
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches || updateOptionsMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
@@ -1113,6 +1118,15 @@ fun SerieeOverflowMenu(
                                             stringResource(R.string.automation_title),
                                             onOff(vm.automationConfig.masterEnabled)
                                         ) { onDismiss(); onAutomation() }
+                                    )
+                                    if (aiAssistantMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.AutoAwesome,
+                                            stringResource(R.string.ai_use_assistant),
+                                            onOff(vm.aiAssistantEnabled),
+                                            checked = vm.aiAssistantEnabled,
+                                            onToggle = vm::setAiAssistantEnabled
+                                        )
                                     )
                                     if (experimentalMatches) add(
                                         SettingsTileEntry(
@@ -1386,6 +1400,14 @@ fun SerieeOverflowMenu(
                                 onDismiss()
                                 onAutomation()
                             }
+                        }
+                        if (aiAssistantMatches) {
+                            SwitchRow(
+                                title = stringResource(R.string.ai_use_assistant),
+                                subtitle = stringResource(R.string.ai_use_assistant_desc),
+                                checked = vm.aiAssistantEnabled,
+                                onCheckedChange = vm::setAiAssistantEnabled
+                            )
                         }
                         if (experimentalMatches) {
                             SettingRow(

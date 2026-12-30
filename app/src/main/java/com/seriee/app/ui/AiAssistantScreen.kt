@@ -1,19 +1,24 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +73,20 @@ import java.util.Date
  */
 private data class AiChatMessage(val fromUser: Boolean, val text: String)
 
-private enum class AiTab { Chat, Plan, History }
+internal enum class AiTab { Chat, Plan, History }
+
+/**
+ * Tab / setup visibility rules (Egi device report 2026-12-30): tapping
+ * Chat / Plan / History always returns to that tab and closes the
+ * Provider & key panel; only the gear toggles the panel. Kept pure so
+ * the rule is unit-tested instead of living in click lambdas.
+ */
+internal data class AiUiState(val tab: AiTab, val showSetup: Boolean) {
+    fun selectTab(next: AiTab): AiUiState = AiUiState(tab = next, showSetup = false)
+    fun toggleSetup(): AiUiState = copy(showSetup = !showSetup)
+    /** Chat input only shows on the Chat tab with the panel closed. */
+    val showChatInput: Boolean get() = tab == AiTab.Chat && !showSetup
+}
 
 @Composable
 fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
@@ -75,11 +94,19 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(vm.loadAiConfig()) }
     var hasKey by remember { mutableStateOf(vm.loadAiApiKey().isNotBlank()) }
-    var tab by rememberSaveable { mutableStateOf(AiTab.Chat.name) }
+    var tabName by rememberSaveable { mutableStateOf(AiTab.Chat.name) }
     var showSetup by rememberSaveable { mutableStateOf(!config.enabled || !hasKey) }
+    val uiState = AiUiState(
+        tab = AiTab.entries.firstOrNull { it.name == tabName } ?: AiTab.Chat,
+        showSetup = showSetup
+    )
+    fun applyUiState(next: AiUiState) {
+        tabName = next.tab.name
+        showSetup = next.showSetup
+    }
+    fun selectTab(next: AiTab) = applyUiState(uiState.selectTab(next))
     val welcome = stringResource(R.string.ai_welcome)
     val messages = remember { mutableStateListOf(AiChatMessage(false, welcome)) }
-    var draft by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var pendingPlan by remember { mutableStateOf<AiPlan?>(null) }
     var confirmArmed by remember { mutableStateOf(false) }
@@ -94,14 +121,13 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
         vm.saveAiConfig(updated)
     }
 
-    fun send() {
-        val text = draft.trim()
+    fun send(rawText: String) {
+        val text = rawText.trim()
         if (text.isEmpty() || busy) return
-        draft = ""
         messages += AiChatMessage(true, text)
         if (!config.enabled || !hasKey || !config.privacyAck) {
             messages += AiChatMessage(false, setupNeeded)
-            showSetup = true
+            applyUiState(AiUiState(tab = AiTab.Chat, showSetup = true))
             return
         }
         busy = true
@@ -125,7 +151,7 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                 if (plan.actions.isNotEmpty()) {
                     pendingPlan = plan
                     confirmArmed = false
-                    tab = AiTab.Plan.name
+                    selectTab(AiTab.Plan)
                 }
             }.onFailure { error ->
                 val code = (error as? AiException)?.message ?: "network"
@@ -144,7 +170,14 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .navigationBarsPadding()
+                        // IME + nav bar as one union inset: the input bar
+                        // rides the keyboard in a single stable relayout
+                        // instead of the dialog window resizing under the
+                        // content every keyboard animation frame (the
+                        // typing shake Egi reported).
+                        .windowInsetsPadding(
+                            WindowInsets.ime.union(WindowInsets.navigationBars)
+                        )
                         .padding(horizontal = 16.dp)
                 ) {
                     Row(
@@ -172,50 +205,51 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         IconPillButton(
                             icon = Icons.Filled.Settings,
                             contentDescription = stringResource(R.string.ai_setup_title),
-                            onClick = { showSetup = !showSetup }
+                            onClick = { applyUiState(uiState.toggleSetup()) }
                         )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             label = stringResource(R.string.ai_tab_chat),
-                            selected = tab == AiTab.Chat.name,
-                            onClick = { tab = AiTab.Chat.name }
+                            selected = uiState.tab == AiTab.Chat && !showSetup,
+                            onClick = { selectTab(AiTab.Chat) }
                         )
                         FilterChip(
                             label = stringResource(R.string.ai_tab_plan) +
                                 if (pendingPlan != null) " •" else "",
-                            selected = tab == AiTab.Plan.name,
-                            onClick = { tab = AiTab.Plan.name }
+                            selected = uiState.tab == AiTab.Plan && !showSetup,
+                            onClick = { selectTab(AiTab.Plan) }
                         )
                         FilterChip(
                             label = stringResource(R.string.ai_tab_history),
-                            selected = tab == AiTab.History.name,
+                            selected = uiState.tab == AiTab.History && !showSetup,
                             onClick = {
                                 audit = vm.loadAiAudit()
-                                tab = AiTab.History.name
+                                selectTab(AiTab.History)
                             }
                         )
                     }
                     Spacer(Modifier.height(10.dp))
 
-                    if (showSetup) {
-                        AiSetupSection(
-                            config = config,
-                            hasKey = hasKey,
-                            onConfig = ::saveConfig,
-                            onSaveKey = { key ->
-                                vm.saveAiApiKey(key)
-                                hasKey = key.isNotBlank()
-                            },
-                            loadKey = { vm.loadAiApiKey() }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-
                     Box(modifier = Modifier.weight(1f)) {
-                        when (tab) {
-                            AiTab.Plan.name -> AiPlanSection(
+                        if (showSetup) {
+                            // The panel owns the content area while open;
+                            // it no longer stacks above the tab content
+                            // and pushes the chat/input around. Any tab
+                            // tap closes it (selectTab), gear toggles it.
+                            AiSetupSection(
+                                config = config,
+                                hasKey = hasKey,
+                                onConfig = ::saveConfig,
+                                onSaveKey = { key ->
+                                    vm.saveAiApiKey(key)
+                                    hasKey = key.isNotBlank()
+                                },
+                                loadKey = { vm.loadAiApiKey() }
+                            )
+                        } else when (uiState.tab) {
+                            AiTab.Plan -> AiPlanSection(
                                 plan = pendingPlan,
                                 items = vm.items,
                                 confirmArmed = confirmArmed,
@@ -239,26 +273,41 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                                             )
                                         } else ""
                                     )
-                                    tab = AiTab.History.name
+                                    selectTab(AiTab.History)
                                 },
                                 onReject = {
                                     pendingPlan = null
                                     confirmArmed = false
-                                    tab = AiTab.Chat.name
+                                    selectTab(AiTab.Chat)
                                 }
                             )
-                            AiTab.History.name -> AiHistorySection(
+                            AiTab.History -> AiHistorySection(
                                 audit = audit,
                                 onUndo = { entry ->
                                     vm.undoAiAudit(entry)
                                     audit = vm.loadAiAudit()
                                 }
                             )
-                            else -> LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(messages) { message ->
+                            else -> {
+                                val listState = rememberLazyListState()
+                                LaunchedEffect(messages.size, busy) {
+                                    val last = messages.size - 1 + if (busy) 1 else 0
+                                    if (last >= 0) listState.scrollToItem(last)
+                                }
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                items(
+                                    messages,
+                                    key = { message ->
+                                        // Append-only list: identity key keeps
+                                        // bubbles stable across recompositions
+                                        // while typing in the input bar.
+                                        System.identityHashCode(message)
+                                    }
+                                ) { message ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = if (message.fromUser) {
@@ -285,7 +334,7 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                                     }
                                 }
                                 if (busy) {
-                                    item {
+                                    item(key = "thinking") {
                                         Text(
                                             stringResource(R.string.ai_thinking),
                                             fontSize = 14.sp,
@@ -293,37 +342,53 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                                         )
                                     }
                                 }
+                                }
                             }
                         }
                     }
 
-                    if (tab == AiTab.Chat.name) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                SField(
-                                    value = draft,
-                                    onChange = { draft = it },
-                                    placeholder = stringResource(R.string.ai_chat_hint),
-                                    label = stringResource(R.string.ai_chat_hint)
-                                )
-                            }
-                            IconPillButton(
-                                icon = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = stringResource(R.string.ai_send),
-                                onClick = ::send,
-                                enabled = !busy && draft.isNotBlank()
-                            )
-                        }
+                    if (uiState.showChatInput) {
+                        AiChatInput(busy = busy, onSend = ::send)
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * Chat input with its own draft state: keystrokes recompose only this
+ * row, never the header, tabs or message list above it.
+ */
+@Composable
+private fun AiChatInput(busy: Boolean, onSend: (String) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            SField(
+                value = draft,
+                onChange = { draft = it },
+                placeholder = stringResource(R.string.ai_chat_hint),
+                label = stringResource(R.string.ai_chat_hint)
+            )
+        }
+        IconPillButton(
+            icon = Icons.AutoMirrored.Filled.Send,
+            contentDescription = stringResource(R.string.ai_send),
+            onClick = {
+                val text = draft
+                draft = ""
+                onSend(text)
+            },
+            enabled = !busy && draft.isNotBlank()
+        )
+    }
+}
+
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -371,7 +436,7 @@ private fun AiSetupSection(
     }
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .themedSurface(SerieeShape.card, p.card)
             .padding(14.dp)
             .verticalScroll(rememberScrollState()),
@@ -391,7 +456,10 @@ private fun AiSetupSection(
             )
         }
         FieldLabel(stringResource(R.string.ai_provider))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AiProvider.entries.forEach { provider ->
                 FilterChip(
                     label = provider.label,
