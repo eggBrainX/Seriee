@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+- **AI assistant connection fix**: provider errors surface the provider's
+  own message (sanitized, API key redacted, length-capped) instead of a
+  bare `http-400`, so an invalid key / wrong model / malformed request
+  are distinguishable. Gemini defaults to `gemini-helium` with a model
+  picker, **Fetch models** lists models the key can use
+  (generateContent-capable for Gemini), and **Test connection** verifies
+  key + model via the model list without a chat turn. Every component
+  follows the active theme.
+
 - **Read from image (expert OCR + batch share)**: big themed tile in Import
   collection and the add form; Seriee appears in the share sheet as "Read
   poster in Seriee" for `ACTION_SEND`/`ACTION_SEND_MULTIPLE` images. Batches

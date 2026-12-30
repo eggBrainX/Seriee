@@ -226,4 +226,53 @@ class AiAssistantTest {
         )
         assertEquals(null, AiClient.extractReply(AiProvider.OpenAi, "{}"))
     }
+
+    @Test
+    fun geminiDefaultAndPickerModels() {
+        assertEquals("gemini-helium", AiProvider.Gemini.defaultModel)
+        assertEquals("gemini-helium", AiConfig().effectiveModel)
+        assertTrue("gemini-3.1-flash-lite" in AiProvider.Gemini.suggestedModels)
+        assertTrue("gemini-4-carbon" in AiProvider.Gemini.suggestedModels)
+    }
+
+    @Test
+    fun providerErrorSurfacesMessageAndRedactsKey() {
+        val body = """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key. AIzaSyDUMMYKEY1234567890","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"""
+        val msg = AiClient.providerErrorMessage(400, body, "AIzaSyDUMMYKEY1234567890")
+        assertTrue(msg.startsWith("http-400: API key not valid"))
+        assertTrue("API_KEY_INVALID" in msg)
+        assertFalse("AIzaSyDUMMY" in msg)
+        assertEquals("http-500", AiClient.providerErrorMessage(500, "not json", "k"))
+        assertEquals(
+            "http-401: Incorrect API key provided",
+            AiClient.providerErrorMessage(
+                401,
+                """{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}""",
+                "sk-dummy"
+            ).substringBefore(" (")
+        )
+    }
+
+    @Test
+    fun parsesModelListsPerProvider() {
+        assertEquals(
+            listOf("gemini-helium", "gemini-3.1-flash-lite"),
+            AiClient.parseModelIds(
+                AiProvider.Gemini,
+                """{"models":[
+                  {"name":"models/gemini-helium","supportedGenerationMethods":["generateContent"]},
+                  {"name":"models/text-embedding","supportedGenerationMethods":["embedContent"]},
+                  {"name":"models/gemini-3.1-flash-lite","supportedGenerationMethods":["generateContent","countTokens"]}
+                ]}"""
+            )
+        )
+        assertEquals(
+            listOf("gpt-4o-mini"),
+            AiClient.parseModelIds(
+                AiProvider.OpenAi,
+                """{"data":[{"id":"gpt-4o-mini"},{"id":"gpt-4o-mini"}]}"""
+            )
+        )
+        assertEquals(emptyList<String>(), AiClient.parseModelIds(AiProvider.Claude, "{}"))
+    }
 }

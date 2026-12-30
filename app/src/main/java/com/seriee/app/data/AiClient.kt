@@ -102,16 +102,94 @@ object AiClient {
             )
         }
 
+        val responseText = request(url, headers, body, apiKey)
+        return extractReply(config.provider, responseText)
+            ?: throw AiException("empty-reply")
+    }
+
+    /**
+     * Lists model ids the key can use, for the model picker and the
+     * Test connection button. Gemini: GET /models filtered to
+     * generateContent-capable models; OpenAI-compatible and Claude:
+     * GET /models. Blocking — call from an IO dispatcher.
+     */
+    fun listModels(config: AiConfig, apiKey: String): List<String> {
+        val endpoint = config.effectiveEndpoint
+        if (apiKey.isBlank()) throw AiException("missing-key")
+        if (!isEndpointAllowed(endpoint)) throw AiException("endpoint-not-https")
+        val (url, headers) = when (config.provider) {
+            AiProvider.Gemini -> "$endpoint/models?pageSize=1000" to
+                mapOf("x-goog-api-key" to apiKey)
+            AiProvider.Claude -> "$endpoint/models?limit=1000" to
+                mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
+            AiProvider.OpenAi, AiProvider.OpenRouter, AiProvider.Custom ->
+                "$endpoint/models" to mapOf("Authorization" to "Bearer $apiKey")
+        }
+        return parseModelIds(config.provider, request(url, headers, null, apiKey))
+    }
+
+    /**
+     * Verifies key + model without spending a chat turn: the model
+     * list must load and contain the effective model. Returns the
+     * number of models the key can see. Blocking.
+     */
+    fun testConnection(config: AiConfig, apiKey: String): Int {
+        val models = listModels(config, apiKey)
+        val model = config.effectiveModel
+        if (models.isNotEmpty() && model !in models) {
+            throw AiException("model-not-found: $model")
+        }
+        return models.size
+    }
+
+    /** Model ids from each provider's /models response shape. */
+    internal fun parseModelIds(provider: AiProvider, responseText: String): List<String> {
+        val root = runCatching { Json.parseToJsonElement(responseText).jsonObject }
+            .getOrNull() ?: return emptyList()
+        val ids = when (provider) {
+            AiProvider.Gemini -> (root["models"] as? JsonArray)?.mapNotNull { entry ->
+                val obj = entry.jsonObject
+                val methods = (obj["supportedGenerationMethods"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                if (methods != null && "generateContent" !in methods) return@mapNotNull null
+                obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")
+            }
+            AiProvider.Claude, AiProvider.OpenAi,
+            AiProvider.OpenRouter, AiProvider.Custom ->
+                (root["data"] as? JsonArray)?.mapNotNull { entry ->
+                    entry.jsonObject["id"]?.jsonPrimitive?.contentOrNull
+                }
+        }
+        return ids.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /**
+     * One HTTP request; [body] null means GET. On a non-2xx the
+     * provider's own error message is surfaced (sanitized, key
+     * redacted, length-capped) instead of a bare status code — a
+     * Gemini 400 alone cannot distinguish an invalid key from a bad
+     * model or a malformed request.
+     */
+    private fun request(
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+        apiKey: String
+    ): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+            requestMethod = if (body == null) "GET" else "POST"
             connectTimeout = 30_000
             readTimeout = 90_000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
             headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         try {
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.use { input ->
@@ -125,15 +203,47 @@ object AiClient {
                 String(buffer, 0, read, Charsets.UTF_8)
             }.orEmpty()
             if (status !in 200..299) {
-                // Status only: provider error bodies can echo request
-                // details, and the key must never reach UI or logs.
-                throw AiException("http-$status")
+                throw AiException(providerErrorMessage(status, responseText, apiKey))
             }
-            return extractReply(config.provider, responseText)
-                ?: throw AiException("empty-reply")
+            return responseText
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * "http-400: API key not valid. Please pass a valid API key."
+     * Extracts error.message (Gemini/OpenAI/Claude all use it) plus a
+     * machine reason when present, redacts the key and anything that
+     * looks like one, and caps the length. Never returns the raw body.
+     */
+    internal fun providerErrorMessage(status: Int, responseText: String, apiKey: String): String {
+        val root = runCatching { Json.parseToJsonElement(responseText).jsonObject }.getOrNull()
+        val error = root?.get("error")?.jsonObject
+        val message = error?.get("message")?.jsonPrimitive?.contentOrNull
+            ?: root?.get("message")?.jsonPrimitive?.contentOrNull
+        val reason = (error?.get("details") as? JsonArray)
+            ?.firstNotNullOfOrNull { detail ->
+                detail.jsonObject["reason"]?.jsonPrimitive?.contentOrNull
+            }
+            ?: error?.get("status")?.jsonPrimitive?.contentOrNull
+            ?: error?.get("type")?.jsonPrimitive?.contentOrNull
+            ?: error?.get("code")?.jsonPrimitive?.contentOrNull
+        val parts = listOfNotNull(
+            message?.takeIf { it.isNotBlank() },
+            reason?.takeIf { it.isNotBlank() && message?.contains(it) != true }
+                ?.let { "($it)" }
+        )
+        if (parts.isEmpty()) return "http-$status"
+        var text = parts.joinToString(" ")
+        if (apiKey.isNotBlank()) text = text.replace(apiKey, "***")
+        text = text.replace(Regex("AIza[0-9A-Za-z_\\-]{10,}"), "***")
+            .replace(Regex("sk-[0-9A-Za-z_\\-]{10,}"), "***")
+            .replace(Regex("AQ\\.[0-9A-Za-z_\\-]{10,}"), "***")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(300)
+        return "http-$status: $text"
     }
 
     /** Pulls the assistant text out of each provider's response shape. */
