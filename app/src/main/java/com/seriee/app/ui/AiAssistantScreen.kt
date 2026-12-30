@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -391,7 +389,6 @@ private fun AiChatInput(busy: Boolean, onSend: (String) -> Unit) {
     }
 }
 
->>>>>>> 22a722c8 (fix(ai): tab tap closes setup panel, stable typing layout)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
