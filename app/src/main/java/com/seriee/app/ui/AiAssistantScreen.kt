@@ -55,8 +55,31 @@ import com.seriee.app.data.AiConfig
 import com.seriee.app.data.AiException
 import com.seriee.app.data.AiPlan
 import com.seriee.app.data.AiProvider
+import com.seriee.app.data.AiAttachment
+import com.seriee.app.data.AiSafetyMode
+import com.seriee.app.data.AiScreenContext
+import com.seriee.app.data.aiProviderSupports
+import com.seriee.app.data.auditLibrary
+import com.seriee.app.data.automationFromWords
 import com.seriee.app.data.buildAiSystemPrompt
+import com.seriee.app.data.dataHealthReport
+import com.seriee.app.data.designThemePlan
+import com.seriee.app.data.explainedRecommendations
 import com.seriee.app.data.parseAiPlan
+import com.seriee.app.data.smartImportPlan
+import com.seriee.app.data.statsInsights
+import com.seriee.app.data.watchPlannerPlan
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,7 +96,7 @@ import java.util.Date
  */
 private data class AiChatMessage(val fromUser: Boolean, val text: String)
 
-internal enum class AiTab { Chat, Plan, History }
+internal enum class AiTab { Chat, Plan, History, Tools }
 
 /**
  * Tab / setup visibility rules (Egi device report 2026-12-30): tapping
@@ -89,7 +112,11 @@ internal data class AiUiState(val tab: AiTab, val showSetup: Boolean) {
 }
 
 @Composable
-fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
+fun AiAssistantDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit,
+    screenContext: AiScreenContext = AiScreenContext()
+) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(vm.loadAiConfig()) }
@@ -115,6 +142,26 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     val errorTemplate = stringResource(R.string.ai_error)
     val appliedTemplate = stringResource(R.string.ai_plan_applied)
     val skippedTemplate = stringResource(R.string.ai_plan_skipped)
+    val mediaTooBig = stringResource(R.string.ai_media_too_big)
+    val mediaUnsupported = stringResource(R.string.ai_media_unsupported)
+    val context = LocalContext.current
+    var attachment by remember { mutableStateOf<AiAttachment?>(null) }
+    var memories by remember { mutableStateOf(vm.loadAiMemories()) }
+    var scheduled by remember { mutableStateOf(vm.loadAiScheduledTasks()) }
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { tts?.shutdown() }
+    }
+    fun speak(text: String) {
+        if (!config.voiceReply) return
+        val engine = tts ?: TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale.getDefault()
+                tts?.speak(text.take(500), TextToSpeech.QUEUE_FLUSH, null, "ai")
+            }
+        }.also { tts = it }
+        engine.speak(text.take(500), TextToSpeech.QUEUE_FLUSH, null, "ai")
+    }
 
     fun saveConfig(updated: AiConfig) {
         config = updated
@@ -124,7 +171,23 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     fun send(rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty() || busy) return
-        messages += AiChatMessage(true, text)
+        val attached = attachment
+        attachment = null
+        messages += AiChatMessage(
+            true,
+            text + if (attached != null) {
+                "\n[${attached.displayName.ifBlank { attached.mimeType }}]"
+            } else ""
+        )
+        if (attached != null &&
+            !aiProviderSupports(config.provider, attached.kind)
+        ) {
+            messages += AiChatMessage(
+                false,
+                mediaUnsupported.format(config.provider.label, attached.kind.name)
+            )
+            return
+        }
         if (!config.enabled || !hasKey || !config.privacyAck) {
             messages += AiChatMessage(false, setupNeeded)
             applyUiState(AiUiState(tab = AiTab.Chat, showSetup = true))
@@ -139,8 +202,12 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     AiClient.chat(
                         config = snapshotConfig,
                         apiKey = vm.loadAiApiKey(),
-                        systemPrompt = buildAiSystemPrompt(snapshotConfig, snapshotItems),
-                        userMessage = text
+                        systemPrompt = buildAiSystemPrompt(
+                            snapshotConfig, snapshotItems,
+                            screenContext, memories
+                        ),
+                        userMessage = text,
+                        attachment = attached
                     )
                 }
             }
@@ -148,6 +215,7 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
             reply.onSuccess { raw ->
                 val plan = parseAiPlan(raw)
                 messages += AiChatMessage(false, plan.message)
+                speak(plan.message)
                 if (plan.actions.isNotEmpty()) {
                     pendingPlan = plan
                     confirmArmed = false
@@ -157,6 +225,56 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                 val code = (error as? AiException)?.message ?: "network"
                 messages += AiChatMessage(false, errorTemplate.format(code))
             }
+        }
+    }
+
+    val mediaLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val mime = resolver.getType(uri) ?: "image/jpeg"
+                    val bytes = resolver.openInputStream(uri)?.use {
+                        it.readBytes()
+                    } ?: error("unreadable")
+                    if (bytes.size > AiAttachment.MAX_BYTES) {
+                        error("too-big")
+                    }
+                    AiAttachment(
+                        mimeType = mime,
+                        base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        displayName = uri.lastPathSegment.orEmpty()
+                    )
+                }
+            }
+            loaded.onSuccess { attachment = it }
+                .onFailure {
+                    messages += AiChatMessage(false, mediaTooBig)
+                }
+        }
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) send(spoken)
+        }
+    }
+    fun showLocalPlan(plan: AiPlan) {
+        messages += AiChatMessage(false, plan.message)
+        speak(plan.message)
+        if (plan.actions.isNotEmpty()) {
+            pendingPlan = plan
+            confirmArmed = false
+            selectTab(AiTab.Plan)
+        } else {
+            selectTab(AiTab.Chat)
         }
     }
 
@@ -222,6 +340,15 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                             onClick = { selectTab(AiTab.Plan) }
                         )
                         FilterChip(
+                            label = stringResource(R.string.ai_tab_tools),
+                            selected = uiState.tab == AiTab.Tools && !showSetup,
+                            onClick = {
+                                memories = vm.loadAiMemories()
+                                scheduled = vm.loadAiScheduledTasks()
+                                selectTab(AiTab.Tools)
+                            }
+                        )
+                        FilterChip(
                             label = stringResource(R.string.ai_tab_history),
                             selected = uiState.tab == AiTab.History && !showSetup,
                             onClick = {
@@ -281,7 +408,47 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                                     selectTab(AiTab.Chat)
                                 }
                             )
+                            AiTab.Tools -> AiToolsSection(
+                                vm = vm,
+                                memories = memories,
+                                scheduled = scheduled,
+                                onLocalPlan = ::showLocalPlan,
+                                onPrompt = { prompt ->
+                                    selectTab(AiTab.Chat)
+                                    send(prompt)
+                                },
+                                onDeleteMemory = { entry ->
+                                    memories = memories.filterNot { it.id == entry.id }
+                                    vm.saveAiMemories(memories)
+                                },
+                                onToggleTask = { task ->
+                                    scheduled = scheduled.map {
+                                        if (it.id == task.id) {
+                                            it.copy(enabled = !it.enabled)
+                                        } else it
+                                    }
+                                    vm.saveAiScheduledTasks(scheduled)
+                                },
+                                onDeleteTask = { task ->
+                                    scheduled = scheduled.filterNot { it.id == task.id }
+                                    vm.saveAiScheduledTasks(scheduled)
+                                },
+                                onRunDue = { task ->
+                                    scheduled = scheduled.map {
+                                        if (it.id == task.id) {
+                                            it.copy(
+                                                lastRunMillis =
+                                                    System.currentTimeMillis()
+                                            )
+                                        } else it
+                                    }
+                                    vm.saveAiScheduledTasks(scheduled)
+                                    selectTab(AiTab.Chat)
+                                    send(task.text)
+                                }
+                            )
                             AiTab.History -> AiHistorySection(
+
                                 audit = audit,
                                 onUndo = { entry ->
                                     vm.undoAiAudit(entry)
@@ -348,7 +515,46 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     }
 
                     if (uiState.showChatInput) {
-                        AiChatInput(busy = busy, onSend = ::send)
+                        Column {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            FilterChip(
+                                label = stringResource(R.string.ai_attach_media),
+                                selected = attachment != null,
+                                onClick = {
+                                    mediaLauncher.launch(
+                                        arrayOf("image/*", "video/*", "audio/*")
+                                    )
+                                }
+                            )
+                            FilterChip(
+                                label = stringResource(R.string.ai_voice_command),
+                                selected = false,
+                                onClick = {
+                                    val intent = Intent(
+                                        RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                                    ).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                        )
+                                    }
+                                    runCatching { voiceLauncher.launch(intent) }
+                                }
+                            )
+                            if (attachment != null) {
+                                FilterChip(
+                                    label = attachment!!.displayName
+                                        .ifBlank { attachment!!.mimeType } + " ✕",
+                                    selected = true,
+                                    onClick = { attachment = null }
+                                )
+                            }
+                        }
+                            AiChatInput(busy = busy, onSend = ::send)
+                        }
                     }
                 }
             }
@@ -577,6 +783,37 @@ private fun AiSetupSection(
                 onClick = { onConfig(config.copy(allowDelete = !config.allowDelete)) }
             )
         }
+        FieldLabel(stringResource(R.string.ai_safety_mode))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_safety_read),
+                selected = config.safetyMode == AiSafetyMode.ReadOnly,
+                onClick = {
+                    onConfig(config.copy(safetyMode = AiSafetyMode.ReadOnly))
+                }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_safety_suggest),
+                selected = config.safetyMode == AiSafetyMode.SuggestOnly,
+                onClick = {
+                    onConfig(config.copy(safetyMode = AiSafetyMode.SuggestOnly))
+                }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_safety_edit),
+                selected = config.safetyMode == AiSafetyMode.EditWithApproval,
+                onClick = {
+                    onConfig(
+                        config.copy(safetyMode = AiSafetyMode.EditWithApproval)
+                    )
+                }
+            )
+        }
+        FilterChip(
+            label = stringResource(R.string.ai_voice_reply),
+            selected = config.voiceReply,
+            onClick = { onConfig(config.copy(voiceReply = !config.voiceReply)) }
+        )
         Text(
             stringResource(R.string.ai_privacy_title),
             fontSize = 15.sp,
@@ -644,6 +881,10 @@ private fun AiPlanSection(
                     is AiAction.Delete -> R.string.ai_action_delete
                     is AiAction.Suggest -> R.string.ai_action_suggest
                     is AiAction.ListTitles -> R.string.ai_action_list
+                    is AiAction.Theme -> R.string.ai_action_theme
+                    is AiAction.Automation -> R.string.ai_action_automation
+                    is AiAction.Remember -> R.string.ai_action_remember
+                    is AiAction.Schedule -> R.string.ai_action_schedule
                 }
             )
             Box(
@@ -724,5 +965,236 @@ private fun AiHistorySection(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun AiToolsSection(
+    vm: SerieeViewModel,
+    memories: List<com.seriee.app.data.AiMemoryEntry>,
+    scheduled: List<com.seriee.app.data.AiScheduledTask>,
+    onLocalPlan: (AiPlan) -> Unit,
+    onPrompt: (String) -> Unit,
+    onDeleteMemory: (com.seriee.app.data.AiMemoryEntry) -> Unit,
+    onToggleTask: (com.seriee.app.data.AiScheduledTask) -> Unit,
+    onDeleteTask: (com.seriee.app.data.AiScheduledTask) -> Unit,
+    onRunDue: (com.seriee.app.data.AiScheduledTask) -> Unit
+) {
+    val p = LocalPalette.current
+    var importText by rememberSaveable { mutableStateOf("") }
+    var themeText by rememberSaveable { mutableStateOf("") }
+    var automationText by rememberSaveable { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            stringResource(R.string.ai_tools_hint),
+            fontSize = 13.sp,
+            color = p.muted
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_tool_audit),
+                selected = false,
+                onClick = { onLocalPlan(auditLibrary(vm.items).second) }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_tool_recommend),
+                selected = false,
+                onClick = { onLocalPlan(explainedRecommendations(vm.items)) }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_tool_planner),
+                selected = false,
+                onClick = { onLocalPlan(watchPlannerPlan(vm.items)) }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_tool_stats),
+                selected = false,
+                onClick = {
+                    onLocalPlan(AiPlan(message = statsInsights(vm.items)))
+                }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_tool_health),
+                selected = false,
+                onClick = {
+                    onLocalPlan(
+                        AiPlan(
+                            message = dataHealthReport(
+                                items = vm.items,
+                                lastBackupMillis = vm.loadLastBackupAt(),
+                                nowMillis = System.currentTimeMillis(),
+                                autoBackupEnabled = vm.autoBackupEnabled
+                            )
+                        )
+                    )
+                }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_tool_recap),
+                selected = false,
+                onClick = {
+                    onPrompt(
+                        "Recap what I have watched so far for the title in " +
+                            "context (or my current Watching titles), with " +
+                            "NO spoilers beyond my progress."
+                    )
+                }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_tool_translate),
+                selected = false,
+                onClick = {
+                    onPrompt(
+                        "Translate the title and synopsis of the title in " +
+                            "context into my language; keep names intact."
+                    )
+                }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_tool_media_detail),
+                selected = false,
+                onClick = {
+                    onPrompt(
+                        "Identify the attached media and propose its full " +
+                            "detail info (title, type, status, tags, " +
+                            "episodes, description) as an add action."
+                    )
+                }
+            )
+        }
+        FieldLabel(stringResource(R.string.ai_tool_import))
+        SField(
+            value = importText,
+            onChange = { importText = it },
+            placeholder = stringResource(R.string.ai_tool_import_hint),
+            label = stringResource(R.string.ai_tool_import)
+        )
+        FilterChip(
+            label = stringResource(R.string.ai_tool_import_run),
+            selected = false,
+            enabled = importText.isNotBlank(),
+            onClick = { onLocalPlan(smartImportPlan(importText)) }
+        )
+        FieldLabel(stringResource(R.string.ai_tool_theme))
+        SField(
+            value = themeText,
+            onChange = { themeText = it },
+            placeholder = stringResource(R.string.ai_tool_theme_hint),
+            label = stringResource(R.string.ai_tool_theme)
+        )
+        FilterChip(
+            label = stringResource(R.string.ai_tool_theme_run),
+            selected = false,
+            enabled = themeText.isNotBlank(),
+            onClick = { onLocalPlan(designThemePlan(themeText)) }
+        )
+        FieldLabel(stringResource(R.string.ai_tool_automation))
+        SField(
+            value = automationText,
+            onChange = { automationText = it },
+            placeholder = stringResource(R.string.ai_tool_automation_hint),
+            label = stringResource(R.string.ai_tool_automation)
+        )
+        FilterChip(
+            label = stringResource(R.string.ai_tool_automation_run),
+            selected = false,
+            enabled = automationText.isNotBlank(),
+            onClick = { onLocalPlan(automationFromWords(automationText)) }
+        )
+        Text(
+            stringResource(R.string.ai_memory_title),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text
+        )
+        if (memories.isEmpty()) {
+            Text(
+                stringResource(R.string.ai_memory_empty),
+                fontSize = 13.sp,
+                color = p.muted
+            )
+        }
+        memories.forEach { entry ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    entry.text,
+                    fontSize = 14.sp,
+                    color = p.text,
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    label = stringResource(R.string.ai_delete),
+                    selected = false,
+                    onClick = { onDeleteMemory(entry) }
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.ai_scheduled_title),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text
+        )
+        if (scheduled.isEmpty()) {
+            Text(
+                stringResource(R.string.ai_scheduled_empty),
+                fontSize = 13.sp,
+                color = p.muted
+            )
+        }
+        scheduled.forEach { task ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .themedSurface(SerieeShape.card, p.card)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(task.text, fontSize = 14.sp, color = p.text)
+                Text(
+                    stringResource(
+                        R.string.ai_scheduled_every,
+                        task.intervalDays
+                    ) + if (task.isDue(System.currentTimeMillis())) {
+                        " · " + stringResource(R.string.ai_scheduled_due)
+                    } else "",
+                    fontSize = 12.sp,
+                    color = p.muted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        label = stringResource(R.string.ai_scheduled_run),
+                        selected = false,
+                        onClick = { onRunDue(task) }
+                    )
+                    FilterChip(
+                        label = stringResource(
+                            if (task.enabled) R.string.ai_disable
+                            else R.string.ai_enable
+                        ),
+                        selected = task.enabled,
+                        onClick = { onToggleTask(task) }
+                    )
+                    FilterChip(
+                        label = stringResource(R.string.ai_delete),
+                        selected = false,
+                        onClick = { onDeleteTask(task) }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }

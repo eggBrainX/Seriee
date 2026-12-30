@@ -35,6 +35,18 @@ dialog is generated from the `changelog_*` strings in
   appears while Settings -> Automation -> **Use assistant** is on
   (searchable; tile and list modes; provider/key stay saved either
   way, and an already-enabled config keeps the button). Every
+- **AI mastery pack (all 16)**: attach image/poster/screenshot (video/
+  audio on Gemini) and the AI proposes full detail info as a plan;
+  screen context (tab + open title); on-device library audit with a
+  mass-fix plan; smart import from CSV/messy text; explained
+  recommendations from ratings; watch planner with reminder edits;
+  theme designer with preview + Undo; automation rules in plain
+  words; spoiler-safe recap; translation; statistics insights; voice
+  commands + spoken replies; preference memory (view/delete);
+  scheduled checks that report and still need approval to act; data
+  health/backup warnings; safety modes (read-only / suggest-only /
+  edit-with-approval) enforced at apply time. Media is sent only to
+  the chosen provider, never stored; key stays in SecretStore; every
   component follows the active theme.
 
 - **Read from image (expert OCR + batch share)**: big themed tile in Import

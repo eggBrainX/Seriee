@@ -45,7 +45,18 @@ object AiClient {
      * Sends one chat turn and returns the model's text reply.
      * Blocking — call from an IO dispatcher.
      */
-    fun chat(config: AiConfig, apiKey: String, systemPrompt: String, userMessage: String): String {
+    fun chat(
+        config: AiConfig,
+        apiKey: String,
+        systemPrompt: String,
+        userMessage: String,
+        attachment: AiAttachment? = null
+    ): String {
+        if (attachment != null &&
+            !aiProviderSupports(config.provider, attachment.kind)
+        ) {
+            throw AiException("media-unsupported-${attachment.kind.name.lowercase()}")
+        }
         val endpoint = config.effectiveEndpoint
         val model = config.effectiveModel
         if (apiKey.isBlank()) throw AiException("missing-key")
@@ -63,7 +74,17 @@ object AiClient {
                     putJsonArray("contents") {
                         add(buildJsonObject {
                             put("role", "user")
-                            putJsonArray("parts") { add(buildJsonObject { put("text", userMessage) }) }
+                            putJsonArray("parts") {
+                                add(buildJsonObject { put("text", userMessage) })
+                                if (attachment != null) {
+                                    add(buildJsonObject {
+                                        putJsonObject("inlineData") {
+                                            put("mimeType", attachment.mimeType)
+                                            put("data", attachment.base64)
+                                        }
+                                    })
+                                }
+                            }
                         })
                     }
                 }.toString()
@@ -78,7 +99,24 @@ object AiClient {
                     putJsonArray("messages") {
                         add(buildJsonObject {
                             put("role", "user")
-                            put("content", userMessage)
+                            if (attachment == null) {
+                                put("content", userMessage)
+                            } else {
+                                putJsonArray("content") {
+                                    add(buildJsonObject {
+                                        put("type", "image")
+                                        putJsonObject("source") {
+                                            put("type", "base64")
+                                            put("media_type", attachment.mimeType)
+                                            put("data", attachment.base64)
+                                        }
+                                    })
+                                    add(buildJsonObject {
+                                        put("type", "text")
+                                        put("text", userMessage)
+                                    })
+                                }
+                            }
                         })
                     }
                 }.toString()
@@ -95,7 +133,25 @@ object AiClient {
                         })
                         add(buildJsonObject {
                             put("role", "user")
-                            put("content", userMessage)
+                            if (attachment == null) {
+                                put("content", userMessage)
+                            } else {
+                                putJsonArray("content") {
+                                    add(buildJsonObject {
+                                        put("type", "text")
+                                        put("text", userMessage)
+                                    })
+                                    add(buildJsonObject {
+                                        put("type", "image_url")
+                                        putJsonObject("image_url") {
+                                            put(
+                                                "url",
+                                                "data:${attachment.mimeType};base64,${attachment.base64}"
+                                            )
+                                        }
+                                    })
+                                }
+                            }
                         })
                     }
                 }.toString()

@@ -2317,6 +2317,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun loadAiApiKey(): String = repo.loadAiApiKey()
     fun saveAiApiKey(key: String) = repo.saveAiApiKey(key)
     fun loadAiAudit(): List<AiAuditEntry> = repo.loadAiAudit()
+    fun loadAiMemories() = repo.loadAiMemories()
+    fun saveAiMemories(entries: List<com.seriee.app.data.AiMemoryEntry>) =
+        repo.saveAiMemories(entries)
+    fun loadAiScheduledTasks() = repo.loadAiScheduledTasks()
+    fun saveAiScheduledTasks(tasks: List<com.seriee.app.data.AiScheduledTask>) =
+        repo.saveAiScheduledTasks(tasks)
+    fun loadLastBackupAt(): Long = repo.loadLastBackupAt()
 
     /** Applies a user-approved AI plan and records its audit entry. */
     fun applyAiPlan(plan: AiPlan, config: AiConfig): AiApplyResult {
@@ -2334,13 +2341,64 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
             commit(result.items)
         }
-        repo.saveAiAudit(listOf(result.audit) + repo.loadAiAudit())
-        return result
+        // Side actions (theme/automation/memory/schedule) live outside
+        // the item list; apply them here so one approval covers the
+        // whole plan, and stamp the previous theme for Undo.
+        var audit = result.audit
+        if (config.safetyMode ==
+            com.seriee.app.data.AiSafetyMode.EditWithApproval
+        ) {
+            for (action in plan.actions) {
+                when (action) {
+                    is com.seriee.app.data.AiAction.Theme -> {
+                        val before = themeCode()
+                        if (applyThemeCode(action.code)) {
+                            audit = audit.copy(themeBefore = before)
+                        }
+                    }
+                    is com.seriee.app.data.AiAction.Automation ->
+                        com.seriee.app.data.AutomationRule.fromName(action.rule)
+                            ?.let { rule ->
+                                if (action.enabled &&
+                                    !automationConfig.masterEnabled
+                                ) {
+                                    setAutomationMasterEnabled(true)
+                                }
+                                setAutomationRuleEnabled(rule, action.enabled)
+                            }
+                    is com.seriee.app.data.AiAction.Remember ->
+                        repo.saveAiMemories(
+                            listOf(
+                                com.seriee.app.data.AiMemoryEntry(
+                                    id = java.util.UUID.randomUUID().toString(),
+                                    text = action.text,
+                                    atMillis = System.currentTimeMillis()
+                                )
+                            ) + repo.loadAiMemories()
+                        )
+                    is com.seriee.app.data.AiAction.Schedule ->
+                        repo.saveAiScheduledTasks(
+                            listOf(
+                                com.seriee.app.data.AiScheduledTask(
+                                    id = java.util.UUID.randomUUID().toString(),
+                                    text = action.text,
+                                    intervalDays = action.intervalDays,
+                                    lastRunMillis = System.currentTimeMillis()
+                                )
+                            ) + repo.loadAiScheduledTasks()
+                        )
+                    else -> Unit
+                }
+            }
+        }
+        repo.saveAiAudit(listOf(audit) + repo.loadAiAudit())
+        return result.copy(audit = audit)
     }
 
     /** Undoes one applied AI plan from the History tab. */
     fun undoAiAudit(entry: AiAuditEntry) {
         if (entry.undone) return
+        if (entry.themeBefore.isNotBlank()) applyThemeCode(entry.themeBefore)
         commit(undoAiPlan(items, entry))
         repo.saveAiAudit(
             repo.loadAiAudit().map {
