@@ -570,7 +570,7 @@
     <string name="about_justwatch_notice">Watch-provider data is provided by JustWatch.</string>
     <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists, MyAnimeList XML exports, public Trakt profiles, and your own Simkl lists. Posters and metadata remain the property of their respective rights holders.</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type, a Trakt import sends your public username and your own Client ID, and a Simkl import sends your own Client ID and token. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys and import credentials stay on-device and are excluded from system backups.</string>
+    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type, a Trakt import sends your public username and your own Client ID, and a Simkl import sends your own Client ID and token. The optional AI assistant sends your message, recent turns and attached media to the AI provider you chose with your own key, plus a library snapshot, screen context and remembered preferences only while sharing is on; scheduled checks run in the background and voice uses the device speech recognizer. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys and import credentials stay on-device and are excluded from system backups.</string>
     <string name="about_privacy_link">Read the privacy policy</string>
     <string name="about_license">License</string>
     <string name="about_license_value">Apache License 2.0</string>
@@ -909,6 +909,7 @@
         <item>@string/changelog_124</item>
         <item>@string/changelog_125</item>
         <item>@string/changelog_131</item>
+        <item>@string/changelog_139</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2280,7 +2281,7 @@
     <string name="ai_scope_edit">Allow edit/fix</string>
     <string name="ai_scope_delete">Allow delete</string>
     <string name="ai_privacy_title">What is sent</string>
-    <string name="ai_privacy_body">Your message goes to the provider you chose. If Share library snapshot is on, a compact list (title, type, status, rating, progress, tags) is included so the AI can find titles. Episode notes, file paths, poster URLs and your API key are never sent as content; the key only authenticates the request. Nothing is changed until you approve a plan.</string>
+    <string name="ai_privacy_body">Your message, recent chat turns and any media you attach go to the provider you chose (attachments are uploaded to that provider). If Share library snapshot is on, a compact list (title, type, status, rating, progress, tags), the screen context and your remembered preferences are included so the AI can find titles; if it is off, none of those are sent. Scheduled checks send their text to the provider when they run, and voice input is transcribed by your device speech recognizer, which may be an external service. Episode notes, file paths, poster URLs and your API key are never sent as content; the key only authenticates the request and is kept per provider. Audit history, memories and scheduled checks stay on this device only and are excluded from system backup. Nothing is changed until you approve a plan.</string>
     <string name="ai_privacy_ack">I understand</string>
     <string name="ai_chat_hint">Ask or give a command…</string>
     <string name="ai_send">Send</string>
@@ -2356,4 +2357,39 @@
     <string name="changelog_138">AI mastery: send media for detail info, screen context, library audit, smart import, explained recommendations, watch planner, theme designer, plain-words automation, spoiler-safe recap, translation, statistics, voice, preference memory, scheduled checks, data health and safety modes — every change still a plan you approve.</string>
     <string name="changelog_134">AI assistant: a sparkle button right of the bell opens a full-screen assistant with Chat, Plan and History tabs. Bring your own API key for Gemini, OpenAI, Claude, OpenRouter or a custom OpenAI-compatible endpoint — the key is stored encrypted on this device only, never in backups or logs. The AI can add, edit, fix, delete, suggest and list titles, but only as a structured plan you review and approve; destructive or mass plans need an extra confirmation, applied plans land in an audit history with Undo, and you control what is shared (library snapshot on/off, allow add/edit/delete, assistant on/off) after a clear privacy disclosure. Every component follows the active theme</string>
     <string name="changelog_133">Read from image, expert edition: a big themed tile in Import collection and the add form, and Seriee now appears in the share sheet as Read poster in Seriee for one image or a whole batch. Images queue sequentially (Image 1/N) with review per image — candidates with a confidence percent, add and next, skip, back, or add all confident matches in the rest of the queue; progress resumes after rotation or process death. OCR is still fully on-device but much stronger on posters: preprocessing (upscale, contrast, sharpen, binarized variant), overlapping crops, sideways passes for vertical titles, Japanese/Korean/Chinese script models beside Latin, tap-the-title-area re-reads, and fuzzy candidate scoring against AniList/TMDB/TVMaze/OMDb. Images live only in the app-private cache while a batch runs, then are deleted; every new component follows the active theme</string>
+    <string name="ai_scope_theme">Allow theme changes</string>
+    <string name="ai_scope_automation">Allow automation changes</string>
+    <string name="ai_scope_remember">Allow remembering preferences</string>
+    <string name="ai_scope_schedule">Allow scheduled checks</string>
+    <string name="ai_provider_key_hint">Keys are kept per provider: switching provider never sends another provider\'s key or endpoint, and each provider needs its own privacy acknowledgement.</string>
+    <string name="ai_plan_readonly_note">Read-only mode: plans are shown for information and cannot be applied. Switch safety mode in Provider &amp; key to apply changes.</string>
+    <string name="ai_plan_suggest_note">Suggest-only mode: this plan is a suggestion and cannot be applied. Switch safety mode in Provider &amp; key to apply changes.</string>
+    <string name="ai_plan_queued">A newer plan arrived and is queued behind the one you are reviewing; it will appear after you approve or reject this one.</string>
+    <string name="ai_history_retention">History keeps the last 30 applied plans on this device only (never in system backup). Undo refuses to overwrite edits you made after a plan.</string>
+    <string name="ai_history_clear">Clear history</string>
+    <string name="ai_undo_notes">Undo done, with notes: %1$s</string>
+    <string name="ai_undo_done">Plan undone.</string>
+    <string name="ai_attachment_loading">Loading attachment…</string>
+    <string name="ai_media_detail_needs_attachment">Attach an image, video or audio first, then tap Media → detail info.</string>
+    <string name="ai_voice_review">Heard: "%1$s" — review it in the input box, then tap Send.</string>
+    <string name="ai_voice_failed">Voice input was cancelled or no speech recognizer is available. Nothing was sent.</string>
+    <string name="ai_voice_prompt">Say a command for the assistant</string>
+    <string name="ai_scheduled_channel">AI scheduled checks</string>
+    <string name="ai_scheduled_notification_title">Scheduled AI check finished</string>
+    <string name="ai_scheduled_last_result">Last result: %1$s</string>
+    <string name="ai_scheduled_review_plan">A scheduled check proposed changes — review them in the Plan tab before anything is applied.</string>
+    <string name="ai_tools_busy">Working on-device…</string>
+    <string name="ai_error_missing_key">No API key saved for this provider yet.</string>
+    <string name="ai_error_missing_model">No model chosen for this provider yet.</string>
+    <string name="ai_error_endpoint">That endpoint is not allowed: use HTTPS (plain HTTP only for a loopback local model), without user info, query or fragment.</string>
+    <string name="ai_error_empty_reply">The provider returned an empty reply.</string>
+    <string name="ai_error_empty_models">The provider returned no model list, so the connection could not be verified.</string>
+    <string name="ai_error_model_not_found">That model is not available to this key: %1$s</string>
+    <string name="ai_error_redirect">The endpoint tried to redirect the request; it was refused so your key cannot be sent to another host.</string>
+    <string name="ai_error_too_large">The provider response was too large and was refused.</string>
+    <string name="ai_error_blocked">The provider blocked that request (safety filter or refusal).</string>
+    <string name="ai_error_truncated">The provider reply was cut off (output limit). Try a shorter request.</string>
+    <string name="ai_error_media_mime">That file type or size is not accepted by this provider (images: JPEG/PNG/WebP/GIF; Claude images max 5 MB).</string>
+    <string name="ai_error_network">Network error. Check the connection and endpoint.</string>
+    <string name="changelog_139">AI assistant security hardening: API keys, models, endpoints and privacy acknowledgement are now kept per provider, so switching provider can never send another provider\'s key to the wrong host, and redirects are refused. Plan previews show every field old → new (theme colours and automation impact included) before you approve; read-only and suggest-only modes truly cannot apply changes, and theme/automation/memory/schedule each have their own permission. Sharing off now really sends no library, context or memory. Non-Latin titles are no longer mistaken for duplicates, attachments are size-checked while loading, AI deletes keep posters for Undo, and Undo covers theme/automation/memory/scheduled checks without overwriting your later edits. Scheduled checks now run in the background and notify you, chat survives rotation, and every component follows the active theme</string>
 </resources>

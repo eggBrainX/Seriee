@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 13 December 2026**
+**Last updated: 30 December 2026**
 
 Seriee is a local-first Android app. There is no Seriee account, server, ads, or
 analytics, and the project does not receive your data.
@@ -60,6 +60,27 @@ blocked by the app. Each provider has its own privacy policy and terms.
   `api.simkl.com` and reads your lists once, when you tap import.
   Nothing is synced back, and there is no background polling.
 
+### AI assistant (optional, off by default, your own key)
+
+If you enable the assistant and save an API key for Gemini, OpenAI,
+Claude, OpenRouter or a custom OpenAI-compatible endpoint, your chat
+message, recent chat turns and any media you attach are sent to that
+provider. A compact library snapshot (title, type, status, rating,
+progress, tags), the screen context and your remembered preferences
+are included only while "Share library snapshot" is on; episode
+notes, file paths, poster URLs and the key itself are never sent as
+content. Keys are stored per provider in the encrypted secret store,
+endpoints must be HTTPS (plain HTTP only for a loopback local model),
+and redirects are refused so a key cannot be bounced to another host.
+Scheduled checks send their text to the provider when they run in the
+background and notify you; they never apply changes without your
+approval. Voice commands are transcribed by your device's speech
+recognizer, which may be an external service — Seriee itself does not
+request the microphone permission. AI audit history, remembered
+preferences and scheduled checks are kept on this device only,
+excluded from Android Auto Backup and device transfer, and can be
+cleared in the assistant.
+
 Other requests the app itself makes:
 
 - **Discover** asks AniList for trending/seasonal titles (no account data).
@@ -88,8 +109,10 @@ delivery, which may arrive slightly late. The optional app lock uses the
 system biometric prompt (fingerprint/face or device credential) — no
 separate runtime permission.
 
-The app does not request location, contacts, camera, microphone, or broad
-storage access. Files you pick are accessed through Android's system picker.
+The app does not request location, contacts, or broad storage access.
+Camera is requested only for the theme QR scanner, and the microphone
+is never requested directly (voice input uses the system speech
+recognizer, which handles its own permission). Files you pick are accessed through Android's system picker.
 
 ## Backups
 
@@ -103,8 +126,9 @@ storage access. Files you pick are accessed through Android's system picker.
 - **Android Auto Backup / device transfer** may include your library, watch
   history, and settings, but the secret store (API keys, AniList token,
   Trakt/Simkl credentials),
-  debug logs, and device-local trust settings (approved poster hosts,
-  app-lock flag) are explicitly excluded. You can disable system backup
+  debug logs, device-local trust settings (approved poster hosts,
+  app-lock flag) and AI audit/memory/scheduled data are explicitly
+  excluded. You can disable system backup
   in Android settings.
 
 ## Bug reports

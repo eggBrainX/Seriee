@@ -6,6 +6,30 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+- **AI assistant security hardening (hunt9)**: API keys, models,
+  endpoints and privacy acknowledgement are partitioned per provider
+  (switching provider can never send another provider's key or a
+  leftover custom endpoint to the wrong host) and HTTP redirects are
+  refused so credentials cannot be bounced cross-host. Plan previews
+  show every field old -> new — theme swatches/contrast and the full
+  automation impact included — with impact-based extra confirmation;
+  read-only/suggest-only modes cannot apply plans, theme/automation/
+  remember/schedule each have their own scope, and unknown/corrupt
+  config fails closed. Share-off sends no snapshot, context or
+  memory, and library/memory text is delimited as untrusted data.
+  Model/client parsing is type-safe, attachments are size-checked
+  while streaming, non-Latin titles are no longer duplicate-merged,
+  AI deletes preserve posters for Undo, and Undo covers theme,
+  automation, memories and scheduled checks without clobbering later
+  edits. Apply now mirrors manual edits (reminders, history/streak,
+  AniList push), reports only actions that actually happened, and
+  never audits no-ops. Scheduled checks run in the background via
+  alarms and notify (failures do not consume the schedule), chat
+  state survives rotation, test-connection no longer false-positives
+  on an empty model list, loopback local-model endpoints work, and
+  audit/memory/scheduled data moved to device-only storage with a
+  clear-history control. Every component follows the active theme.
+
 - **AI assistant connection fix**: provider errors surface the provider's
   own message (sanitized, API key redacted, length-capped) instead of a
   bare `http-400`, so an invalid key / wrong model / malformed request

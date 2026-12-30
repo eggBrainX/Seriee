@@ -562,7 +562,7 @@
     <string name="about_justwatch_notice">Data penyedia streaming disediakan oleh JustWatch.</string>
     <string name="about_other_sources">Metadata anime dari AniList, jadwal TV dari TVmaze, dan detail film/serial tambahan dari OMDb (data IMDb). Impor koleksi mendukung daftar AniList publik, ekspor XML MyAnimeList, profil Trakt publik, dan daftar Simkl Anda sendiri. Poster dan metadata tetap milik pemegang hak masing-masing.</string>
     <string name="about_privacy">Privasi</string>
-    <string name="about_privacy_body">Seriee hanya menyimpan pustaka Anda di perangkat ini. Pencarian metadata mengirim judul yang Anda ketik ke penyedia yang dipilih (AniList, TVmaze, TMDB, OMDb); impor AniList hanya mengirim nama pengguna yang Anda ketik, impor Trakt mengirim nama pengguna publik dan Client ID Anda sendiri, dan impor Simkl mengirim Client ID dan token Anda sendiri. Ekspor MyAnimeList diurai di perangkat. Tanpa analitik, iklan, atau akun. Kunci API dan kredensial impor tetap di perangkat dan tidak disertakan dalam cadangan sistem.</string>
+    <string name="about_privacy_body">Seriee menyimpan Library-mu hanya di HP ini. Pencarian metadata mengirim judul yang kamu ketik ke provider terpilih (AniList, TVmaze, TMDB, OMDb); import AniList hanya mengirim username yang kamu ketik, import Trakt mengirim username publik dan Client ID milikmu, dan import Simkl mengirim Client ID dan token milikmu. Asisten AI opsional mengirim pesanmu, giliran terakhir, dan media terlampir ke provider AI pilihanmu dengan key milikmu, plus ringkasan Library, konteks layar, dan preferensi yang diingat hanya saat berbagi aktif; pemeriksaan terjadwal berjalan di latar dan suara memakai pengenal suara HP. Ekspor MyAnimeList diproses di HP. Tanpa analitik, iklan, atau akun. API key dan kredensial import tinggal di HP dan dikecualikan dari backup sistem.</string>
     <string name="about_privacy_link">Baca kebijakan privasi</string>
     <string name="about_license">Lisensi</string>
     <string name="about_license_value">Apache License 2.0</string>
@@ -899,6 +899,7 @@
         <item>@string/changelog_124</item>
         <item>@string/changelog_125</item>
         <item>@string/changelog_131</item>
+        <item>@string/changelog_139</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2260,7 +2261,7 @@
     <string name="ai_scope_edit">Izinkan edit/perbaiki</string>
     <string name="ai_scope_delete">Izinkan hapus</string>
     <string name="ai_privacy_title">Yang dikirim</string>
-    <string name="ai_privacy_body">Pesanmu dikirim ke provider pilihanmu. Jika Bagikan ringkasan Library aktif, daftar ringkas (judul, tipe, status, rating, progress, tag) ikut dikirim agar AI bisa menemukan judul. Catatan episode, path file, URL poster dan API key-mu tidak pernah dikirim sebagai isi; key hanya untuk autentikasi. Tidak ada yang berubah sebelum kamu menyetujui rencana.</string>
+    <string name="ai_privacy_body">Pesanmu, giliran chat terakhir, dan media yang kamu lampirkan dikirim ke provider pilihanmu (lampiran diunggah ke provider itu). Jika Bagikan ringkasan Library aktif, daftar ringkas (judul, tipe, status, rating, progress, tag), konteks layar, dan preferensi yang diingat ikut dikirim agar AI bisa menemukan judul; jika mati, tidak ada yang dikirim. Pemeriksaan terjadwal mengirim teksnya ke provider saat berjalan, dan input suara ditranskrip pengenal suara HP-mu, yang bisa jadi layanan eksternal. Catatan episode, path file, URL poster, dan API key-mu tidak pernah dikirim sebagai isi; key hanya untuk autentikasi dan disimpan per provider. Riwayat audit, memori, dan pemeriksaan terjadwal hanya tinggal di HP ini dan dikecualikan dari backup sistem. Tidak ada yang berubah sebelum kamu menyetujui rencana.</string>
     <string name="ai_privacy_ack">Saya paham</string>
     <string name="ai_chat_hint">Tanya atau beri perintah…</string>
     <string name="ai_send">Kirim</string>
@@ -2336,4 +2337,39 @@
     <string name="changelog_138">AI menguasai Seriee: kirim media jadi detail info, konteks layar, audit Library, import pintar, rekomendasi beralasan, perencana nonton, desainer tema, otomasi bahasa biasa, rekap anti-spoiler, terjemahan, statistik, suara, memori preferensi, pemeriksaan terjadwal, kesehatan data dan mode aman — setiap perubahan tetap rencana yang kamu setujui.</string>
     <string name="changelog_134">Asisten AI: tombol bintang di kanan lonceng membuka asisten layar penuh dengan tab Chat, Rencana dan Riwayat. Pakai API key milikmu untuk Gemini, OpenAI, Claude, OpenRouter atau endpoint custom kompatibel OpenAI — key disimpan terenkripsi di HP ini saja, tidak masuk backup atau log. AI bisa menambah, mengedit, memperbaiki, menghapus, mengusulkan dan mendata judul, tetapi hanya sebagai rencana terstruktur yang kamu tinjau dan setujui; rencana destruktif atau massal perlu konfirmasi ekstra, rencana yang diterapkan masuk riwayat audit dengan Urungkan, dan kamu yang mengatur yang dibagikan (ringkasan Library on/off, izin tambah/edit/hapus, asisten on/off) setelah penjelasan privasi yang jelas. Semua komponen mengikuti tema aktif</string>
     <string name="changelog_133">Baca dari gambar edisi expert: tile besar mengikuti tema di Import collection dan form tambah, dan Seriee kini muncul di menu bagikan sebagai Baca poster di Seriee untuk satu gambar atau banyak sekaligus. Gambar antre berurutan (Gambar 1/N) dengan tinjauan per gambar — kandidat dengan persen keyakinan, tambah dan lanjut, lewati, kembali, atau tambah semua kecocokan yakin di sisa antrean; progres lanjut lagi setelah rotasi atau proses mati. OCR tetap sepenuhnya di HP tapi jauh lebih kuat untuk poster: pra-proses (perbesar, kontras, tajamkan, varian biner), potongan tumpang tindih, bacaan menyamping untuk judul vertikal, model aksara Jepang/Korea/Mandarin di samping Latin, ketuk area judul untuk membaca ulang, dan skor kandidat fuzzy ke AniList/TMDB/TVMaze/OMDb. Gambar hanya tinggal di cache privat aplikasi selama antrean berjalan, lalu dihapus; semua komponen baru mengikuti tema aktif</string>
+    <string name="ai_scope_theme">Izinkan ubah tema</string>
+    <string name="ai_scope_automation">Izinkan ubah otomasi</string>
+    <string name="ai_scope_remember">Izinkan mengingat preferensi</string>
+    <string name="ai_scope_schedule">Izinkan pemeriksaan terjadwal</string>
+    <string name="ai_provider_key_hint">Key disimpan per provider: ganti provider tidak akan pernah mengirim key atau endpoint provider lain, dan tiap provider butuh persetujuan privasinya sendiri.</string>
+    <string name="ai_plan_readonly_note">Mode hanya-baca: rencana ditampilkan sebagai info dan tidak bisa diterapkan. Ganti mode aman di Provider &amp; key untuk menerapkan perubahan.</string>
+    <string name="ai_plan_suggest_note">Mode hanya-saran: rencana ini hanya saran dan tidak bisa diterapkan. Ganti mode aman di Provider &amp; key untuk menerapkan perubahan.</string>
+    <string name="ai_plan_queued">Rencana baru datang dan antre di belakang rencana yang sedang kamu tinjau; rencana itu muncul setelah kamu menyetujui atau menolak yang ini.</string>
+    <string name="ai_history_retention">Riwayat menyimpan 30 rencana terakhir hanya di HP ini (tidak masuk backup sistem). Urungkan menolak menimpa edit yang kamu buat setelah rencana.</string>
+    <string name="ai_history_clear">Hapus riwayat</string>
+    <string name="ai_undo_notes">Urungkan selesai, dengan catatan: %1$s</string>
+    <string name="ai_undo_done">Rencana diurungkan.</string>
+    <string name="ai_attachment_loading">Memuat lampiran…</string>
+    <string name="ai_media_detail_needs_attachment">Lampirkan gambar, video, atau audio dulu, lalu ketuk Media → detail info.</string>
+    <string name="ai_voice_review">Terdengar: "%1$s" — periksa di kotak input, lalu ketuk Kirim.</string>
+    <string name="ai_voice_failed">Input suara dibatalkan atau tidak ada pengenal suara. Tidak ada yang terkirim.</string>
+    <string name="ai_voice_prompt">Ucapkan perintah untuk asisten</string>
+    <string name="ai_scheduled_channel">Pemeriksaan AI terjadwal</string>
+    <string name="ai_scheduled_notification_title">Pemeriksaan AI terjadwal selesai</string>
+    <string name="ai_scheduled_last_result">Hasil terakhir: %1$s</string>
+    <string name="ai_scheduled_review_plan">Pemeriksaan terjadwal mengusulkan perubahan — tinjau di tab Rencana sebelum apa pun diterapkan.</string>
+    <string name="ai_tools_busy">Bekerja di HP…</string>
+    <string name="ai_error_missing_key">Belum ada API key tersimpan untuk provider ini.</string>
+    <string name="ai_error_missing_model">Belum ada model dipilih untuk provider ini.</string>
+    <string name="ai_error_endpoint">Endpoint itu tidak diizinkan: pakai HTTPS (HTTP biasa hanya untuk model lokal loopback), tanpa user info, query, atau fragment.</string>
+    <string name="ai_error_empty_reply">Provider mengembalikan balasan kosong.</string>
+    <string name="ai_error_empty_models">Provider tidak mengembalikan daftar model, jadi koneksi tidak bisa diverifikasi.</string>
+    <string name="ai_error_model_not_found">Model itu tidak tersedia untuk key ini: %1$s</string>
+    <string name="ai_error_redirect">Endpoint mencoba mengalihkan request; ditolak agar key kamu tidak terkirim ke host lain.</string>
+    <string name="ai_error_too_large">Balasan provider terlalu besar dan ditolak.</string>
+    <string name="ai_error_blocked">Provider memblokir request itu (filter keamanan atau penolakan).</string>
+    <string name="ai_error_truncated">Balasan provider terpotong (batas output). Coba request yang lebih pendek.</string>
+    <string name="ai_error_media_mime">Tipe atau ukuran file itu tidak diterima provider ini (gambar: JPEG/PNG/WebP/GIF; gambar Claude maks 5 MB).</string>
+    <string name="ai_error_network">Error jaringan. Periksa koneksi dan endpoint.</string>
+    <string name="changelog_139">Pengamanan asisten AI: API key, model, endpoint, dan persetujuan privasi kini disimpan per provider, jadi ganti provider tidak akan pernah mengirim key provider lain ke host yang salah, dan redirect ditolak. Pratinjau rencana menunjukkan setiap field lama → baru (termasuk warna tema dan dampak otomasi) sebelum kamu menyetujui; mode hanya-baca dan hanya-saran benar-benar tidak bisa menerapkan perubahan, dan tema/otomasi/memori/terjadwal masing-masing punya izin sendiri. Berbagi mati kini benar-benar tidak mengirim Library, konteks, atau memori. Judul non-Latin tidak lagi disangka duplikat, lampiran dicek ukurannya saat dimuat, hapus via AI menjaga poster untuk Urungkan, dan Urungkan mencakup tema/otomasi/memori/pemeriksaan terjadwal tanpa menimpa edit terakhirmu. Pemeriksaan terjadwal kini berjalan di latar dan memberi notifikasi, chat bertahan saat rotasi, dan semua komponen mengikuti tema aktif</string>
 </resources>
