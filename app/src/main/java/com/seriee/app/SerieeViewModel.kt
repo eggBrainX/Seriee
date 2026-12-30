@@ -2298,8 +2298,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     // repository; plan application goes through commit() like every
     // other library mutation, so write-behind, reminders and widgets
     // stay consistent. The key is only ever read for a chat request.
+    // Reactive mirror of AiConfig.enabled so the top-bar sparkle
+    // button appears/disappears the moment the Settings "Use
+    // assistant" toggle (or the in-assistant toggle) flips. Default
+    // off: the button stays hidden until the user opts in (Egi,
+    // 2026-12-30); an existing enabled config keeps it visible.
+    private val _aiAssistantEnabled = mutableStateOf(repo.loadAiConfig().enabled)
+    val aiAssistantEnabled: Boolean get() = _aiAssistantEnabled.value
+
     fun loadAiConfig(): AiConfig = repo.loadAiConfig()
-    fun saveAiConfig(config: AiConfig) = repo.saveAiConfig(config)
+    fun saveAiConfig(config: AiConfig) {
+        repo.saveAiConfig(config)
+        _aiAssistantEnabled.value = config.enabled
+    }
+    fun setAiAssistantEnabled(enabled: Boolean) {
+        saveAiConfig(repo.loadAiConfig().copy(enabled = enabled))
+    }
     fun loadAiApiKey(): String = repo.loadAiApiKey()
     fun saveAiApiKey(key: String) = repo.saveAiApiKey(key)
     fun loadAiAudit(): List<AiAuditEntry> = repo.loadAiAudit()

@@ -31,7 +31,11 @@ dialog is generated from the `changelog_*` strings in
   state lives in the input row so keystrokes recompose only that row,
   and the message list has a remembered state, stable item keys and
   append-only auto-scroll. Provider chips wrap instead of overflowing.
-  Every component follows the active theme.
+  The sparkle button beside the bell is hidden by default and only
+  appears while Settings -> Automation -> **Use assistant** is on
+  (searchable; tile and list modes; provider/key stay saved either
+  way, and an already-enabled config keeps the button). Every
+  component follows the active theme.
 
 - **Read from image (expert OCR + batch share)**: big themed tile in Import
   collection and the add form; Seriee appears in the share sheet as "Read
