@@ -135,6 +135,25 @@ fun WatchTogetherDialog(
         "status" to stringResource(R.string.watch_together_change_status),
         "rewatch" to stringResource(R.string.watch_together_change_rewatch)
     )
+    // Detail-line formats are hoisted as resources (not read through
+    // LocalContext inside the non-composable buildList below) so they
+    // stay configuration-aware.
+    val detailRatingFormat = stringResource(R.string.watch_together_detail_rating)
+    val detailStatusFormat = stringResource(R.string.watch_together_detail_status)
+    val detailEpisodeRatingsFormat =
+        stringResource(R.string.watch_together_detail_episode_ratings)
+    val detailSeasonRatingsFormat =
+        stringResource(R.string.watch_together_detail_season_ratings)
+    val detailRewatchFormat = stringResource(R.string.watch_together_detail_rewatch)
+    val titleMatchNote = stringResource(R.string.watch_together_title_match_note)
+    val statusLabels = mapOf(
+        WatchStatus.Watching to stringResource(R.string.status_watching),
+        WatchStatus.Completed to stringResource(R.string.status_completed),
+        WatchStatus.PlanToWatch to stringResource(R.string.status_plan_to_watch),
+        WatchStatus.ComingSoon to stringResource(R.string.status_coming_soon),
+        WatchStatus.OnHold to stringResource(R.string.status_on_hold),
+        WatchStatus.Dropped to stringResource(R.string.status_dropped)
+    )
 
     fun packetText(): String = WatchTogetherSync.encode(
         WatchTogetherSync.packetFrom(
@@ -327,18 +346,18 @@ fun WatchTogetherDialog(
                                 val details = buildList {
                                     if (mergedItem.rating != localItem.rating) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_detail_rating,
+                                            detailRatingFormat.format(
                                                 localItem.rating, mergedItem.rating
                                             )
                                         )
                                     }
                                     if (mergedItem.status != localItem.status) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_detail_status,
-                                                context.getString(localItem.status.labelRes),
-                                                context.getString(mergedItem.status.labelRes)
+                                            detailStatusFormat.format(
+                                                statusLabels[localItem.status]
+                                                    ?: localItem.status.name,
+                                                statusLabels[mergedItem.status]
+                                                    ?: mergedItem.status.name
                                             )
                                         )
                                     }
@@ -346,8 +365,7 @@ fun WatchTogetherDialog(
                                         localItem.episodeRatings
                                     ) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_detail_episode_ratings,
+                                            detailEpisodeRatingsFormat.format(
                                                 localItem.episodeRatings.size,
                                                 mergedItem.episodeRatings.size
                                             )
@@ -357,8 +375,7 @@ fun WatchTogetherDialog(
                                         localItem.seasonRatings
                                     ) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_detail_season_ratings,
+                                            detailSeasonRatingsFormat.format(
                                                 localItem.seasonRatings.size,
                                                 mergedItem.seasonRatings.size
                                             )
@@ -368,8 +385,7 @@ fun WatchTogetherDialog(
                                         localItem.rewatchCount
                                     ) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_detail_rewatch,
+                                            detailRewatchFormat.format(
                                                 localItem.rewatchCount,
                                                 mergedItem.rewatchCount
                                             )
@@ -377,9 +393,7 @@ fun WatchTogetherDialog(
                                     }
                                     if (row.titleOnlyMatch) {
                                         add(
-                                            context.getString(
-                                                R.string.watch_together_title_match_note
-                                            )
+                                            titleMatchNote
                                         )
                                     }
                                 }
