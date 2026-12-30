@@ -2356,13 +2356,20 @@ internal fun SerieeRangeSlider(
     val thumbShape = RoundedCornerShape(50)
     // State-based overload is the one with custom thumb/track.
     // Keyed on the external value so Reset/Apply re-seed it.
-    val state = remember(value, valueRange, steps) {
+    val state = remember(valueRange, steps) {
         androidx.compose.material3.RangeSliderState(
-            activeRangeStart = value.start,
-            activeRangeEnd = value.endInclusive,
+            startValue = value.start,
+            endValue = value.endInclusive,
             steps = steps,
-            valueRange = valueRange,
+            trackRange = valueRange,
         )
+    }
+    // External changes (Reset / Apply / clear) re-seed the state.
+    LaunchedEffect(value) {
+        if (state.startValue != value.start) state.startValue = value.start
+        if (state.endValue != value.endInclusive) {
+            state.endValue = value.endInclusive
+        }
     }
     val thumb: @Composable (androidx.compose.material3.RangeSliderState) -> Unit = {
         Box(
@@ -2379,6 +2386,8 @@ internal fun SerieeRangeSlider(
     androidx.compose.material3.RangeSlider(
         state = state,
         onValueChange = { range ->
+            state.startValue = range.start
+            state.endValue = range.endInclusive
             onValueChange(range.start..range.endInclusive)
         },
         modifier = modifier,
@@ -2390,12 +2399,12 @@ internal fun SerieeRangeSlider(
         startThumb = thumb,
         endThumb = thumb,
         track = { sliderState ->
-            val span = (sliderState.valueRange.endInclusive -
-                sliderState.valueRange.start).coerceAtLeast(0.0001f)
-            val startFraction = ((sliderState.activeRangeStart -
-                sliderState.valueRange.start) / span).coerceIn(0f, 1f)
-            val endFraction = ((sliderState.activeRangeEnd -
-                sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+            val span = (sliderState.trackRange.endInclusive -
+                sliderState.trackRange.start).coerceAtLeast(0.0001f)
+            val startFraction = ((sliderState.startValue -
+                sliderState.trackRange.start) / span).coerceIn(0f, 1f)
+            val endFraction = ((sliderState.endValue -
+                sliderState.trackRange.start) / span).coerceIn(0f, 1f)
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
