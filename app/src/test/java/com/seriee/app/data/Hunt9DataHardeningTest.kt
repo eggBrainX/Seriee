@@ -118,7 +118,7 @@ class Hunt9DataHardeningTest {
     fun `watch together tie keeps local rating and preview shows merged`() {
         val local = MediaItem(
             id = "a", title = "Moonlit Harbor", type = MediaType.Series,
-            status = WatchStatus.Watching, currentEp = 5, totalEp = 12,
+            status = WatchStatus.Watching, poster = "", currentEp = 5, totalEp = 12,
             rating = 4, updatedAt = 1_000L,
             seasons = listOf(Season(1, 5, 12)),
             source = "AniList", sourceId = "42"
