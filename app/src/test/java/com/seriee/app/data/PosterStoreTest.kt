@@ -340,9 +340,9 @@ class PosterStoreTest {
         assertFalse(stripped.containsAscii("xmpmeta"))
         assertTrue(stripped.containsAscii("VP8X"))
         assertTrue(stripped.containsAscii("VP8 "))
-        // VP8X flags: EXIF/XMP cleared, ICC kept. Flags byte is the first
-        // VP8X data byte: RIFF(12) + chunk header(8) = offset 20.
-        assertEquals(0x20, stripped[20].toInt() and 0xFF)
+        // VP8X flags: ICC/EXIF/XMP all cleared (hunt9 L8). Flags byte
+        // is the first VP8X data byte: RIFF(12) + header(8) = offset 20.
+        assertEquals(0x00, stripped[20].toInt() and 0xFF)
         // RIFF size matches the new file size.
         val declared = (stripped[4].toInt() and 0xFF) or ((stripped[5].toInt() and 0xFF) shl 8) or
             ((stripped[6].toInt() and 0xFF) shl 16) or ((stripped[7].toInt() and 0xFF) shl 24)

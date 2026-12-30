@@ -237,7 +237,8 @@ class ImportMapperTest {
             )
         ).single()
 
-        assertEquals("mal-h2147361794-487463490", item.id)
+        // SHA-256 fallback id (hunt9 L1): mal-h + 16 hex chars.
+        assertTrue(item.id.matches(Regex("mal-h[0-9a-f]{16}")))
     }
 
     private fun sourcedItem(

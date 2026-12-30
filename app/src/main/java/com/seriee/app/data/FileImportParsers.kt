@@ -622,7 +622,14 @@ object FileImportParsers {
             val watched = progress?.groupValues?.get(1)?.toIntOrNull() ?: 0
             var total = progress?.groupValues?.get(2)?.toIntOrNull() ?: 0
             val movie = Regex("""(?i)>\s*movie\s*<""").containsMatchIn(scope)
-            val status = mdlStatus(statusText, watched, total)
+            val status = if (total > 0 && watched >= total &&
+                !statusText.contains("dropped", true) &&
+                !statusText.contains("on hold", true)
+            ) {
+                WatchStatus.Completed
+            } else {
+                mdlStatus(statusText, watched, total)
+            }
             if (movie) {
                 total = 1
             } else if (total <= 0) {

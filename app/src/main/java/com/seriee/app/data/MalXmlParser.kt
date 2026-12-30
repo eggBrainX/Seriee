@@ -222,7 +222,6 @@ object MalXmlParser {
                     val contentEnd = if (end < 0) text.length else end
                     for (c in text.substring(i + 9, contentEnd)) {
                         when (c) {
-                            '&' -> out.append("&amp;")
                             '<' -> out.append("&lt;")
                             '>' -> out.append("&gt;")
                             else -> out.append(c)

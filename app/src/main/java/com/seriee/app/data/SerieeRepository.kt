@@ -1290,7 +1290,10 @@ class SerieeRepository(context: Context) {
      * backstop and is idempotent for already-stamped input.
      */
     private fun stampAgainstCurrent(items: List<MediaItem>): List<MediaItem> {
-        val previous = pendingItems ?: ws.itemsCache ?: return items
+        // First save of a process: stamp against the stored rows, not
+        // nothing — otherwise a cleared rating gets no tombstone.
+        val previous = pendingItems ?: ws.itemsCache
+            ?: scanItemRows(dao.items()).items
         // Index by id: a firstOrNull scan per item made every save O(n²).
         val previousById = previous.distinctBy { it.id }.associateBy { it.id }
         return items.distinctBy { it.id }.map { item ->
@@ -1311,14 +1314,18 @@ class SerieeRepository(context: Context) {
      */
     private fun writeItems(items: List<MediaItem>) {
         storageFailureInjectorForTest?.invoke("writeItems")
-        val previous = ws.itemsCache
+        val firstWrite = ws.itemsCache == null
+        // Diff/stamp base is the stored library even on the first
+        // write; only row deletion is suppressed then (partial caller
+        // list), never the tombstone stamping or the cache fill.
+        val previous = ws.itemsCache ?: scanItemRows(dao.items()).items
         // Stamp deletion tombstones (issue #387) against the last known
         // snapshot, so clearing a rating/tag/note is remembered and a
         // later merge-restore of an older backup cannot resurrect it.
         // The first write of a process has no diff base and stamps
         // nothing; tombstones already on the items pass through.
         // Indexed by id — a per-item scan made every save O(n²).
-        val previousById = previous?.distinctBy { it.id }?.associateBy { it.id }
+        val previousById = previous.distinctBy { it.id }.associateBy { it.id }
         val unique = items.distinctBy { it.id }.map { item ->
             val before = previousById?.get(item.id)
             if (before == null || before == item) item
@@ -1332,9 +1339,9 @@ class SerieeRepository(context: Context) {
         // items renumber around them, so no two rows share a position
         // and ORDER BY position stays deterministic.
         val reservedPositions: Set<Int> =
-            if (previous == null || protectedIds.isNotEmpty()) {
+            if (firstWrite || protectedIds.isNotEmpty()) {
                 dao.itemSummaries()
-                    .filter { it.id !in uniqueIds && (previous == null || it.id in protectedIds) }
+                    .filter { it.id !in uniqueIds && (firstWrite || it.id in protectedIds) }
                     .map { it.position }
                     .toSet()
             } else {
@@ -1347,7 +1354,7 @@ class SerieeRepository(context: Context) {
             positions[i] = nextPosition++
         }
         db.runInTransaction {
-            if (previous == null) {
+            if (firstWrite) {
                 // First write before any load: the caller may hold only a
                 // partial list (a widget, a single-title edit), so unseen
                 // Room rows are NOT deleted — only a save based on a
@@ -1370,7 +1377,7 @@ class SerieeRepository(context: Context) {
                 for (indexed in unique.withIndex()) {
                     val (i, item) = indexed
                     when {
-                        previousById?.get(item.id) != item -> contentChanged += indexed
+                        previousById[item.id] != item -> contentChanged += indexed
                         // With reserved (protected) positions in play the
                         // stored position may collide or sit on a reserved
                         // slot even when the index did not move, so every
@@ -1385,19 +1392,23 @@ class SerieeRepository(context: Context) {
                 for ((i, item) in positionOnly) {
                     dao.updateItemPosition(item.id, positions[i])
                 }
-                val removed = ((previousById?.keys ?: emptySet()) - uniqueIds)
+                val removed = (previousById.keys - uniqueIds)
                     .filterNot { it in protectedIds }
                 if (removed.isNotEmpty()) deleteItemsChunked(removed)
             }
         }
         // Writing a parsed item over a corrupt row heals that row.
         protectedIds.removeAll(uniqueIds)
-        // First write before any load (previous == null): [unique] may
-        // be a partial caller list, so it must NOT become the cache —
-        // loadItems would then serve the partial list as the whole
-        // library, and a restore rollback could delete unseen rows
-        // (hunt9 L7). Leave the cache empty; the next load scans Room.
-        if (previous != null) ws.itemsCache = unique
+        // First write before any load: [unique] may be a partial
+        // caller list, so it must NOT become the cache alone —
+        // loadItems would serve the partial list as the whole library
+        // (hunt9 L7). Cache the merged library instead: written items
+        // plus every unseen stored row, in stored order.
+        ws.itemsCache = if (firstWrite) {
+            unique + previous.filter { it.id !in uniqueIds }
+        } else {
+            unique
+        }
         // The library is healthy now; only a quarantined copy (or a
         // protected corrupt row) awaiting the user's decision still
         // counts as an issue.

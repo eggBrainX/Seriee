@@ -362,7 +362,8 @@ object ImportMapper {
             sourceTrusted = when {
                 local.source.isNotBlank() && local.sourceId.isNotBlank() ->
                     local.sourceTrusted ||
-                        (imported.source.equals(local.source, ignoreCase = true) &&
+                        (linkageConfirmed &&
+                            imported.source.equals(local.source, ignoreCase = true) &&
                             imported.sourceId == local.sourceId)
                 local.source.isBlank() && local.sourceId.isBlank() ->
                     linkageConfirmed &&

@@ -49,12 +49,12 @@ class SharedListTest {
         val items = listOf(
             item("1", "In", lists = listOf("Faves")).copy(poster = "posters/local.jpg"),
             item("2", "Out", lists = listOf("Other")),
-            item("3", "Also in", lists = listOf("faves")).copy(poster = "https://img/a.jpg"),
+            item("3", "Also in", lists = listOf("faves")).copy(poster = "https://s4.anilist.co/a.jpg"),
         )
         val payload = SharedList.payloadFor("Faves", items)
         assertEquals(listOf("In", "Also in"), payload.entries.map { it.title })
         assertEquals("", payload.entries[0].poster)
-        assertEquals("https://img/a.jpg", payload.entries[1].poster)
+        assertEquals("https://s4.anilist.co/a.jpg", payload.entries[1].poster)
     }
 
     @Test
