@@ -45,14 +45,22 @@ object AppShortcuts {
     /** Destination strings the shortcuts publish; MainActivity allowlists the same set. */
     val destinations: Set<String> = specs.map { it.dest }.toSet()
 
-    fun publish(context: Context) {
-        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context) &&
-            ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) == 0
-        ) {
-            return
+    @Volatile private var lastPublishedKey: String? = null
+
+    fun reportUsed(context: Context, dest: String) {
+        specs.firstOrNull { it.dest == dest }?.let {
+            runCatching { ShortcutManagerCompat.reportShortcutUsed(context, it.id) }
         }
+    }
+
+    fun publish(context: Context) {
+        val max = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
+        if (max <= 0) return
         val token = SerieeRepository(context).widgetLaunchToken()
-        val shortcuts = specs.map { spec ->
+        val locale = java.util.Locale.getDefault().toLanguageTag()
+        val key = "$token|$max|$locale"
+        if (key == lastPublishedKey) return
+        val shortcuts = specs.take(max).map { spec ->
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = Uri.parse("seriee://dest/${spec.dest}")
@@ -71,6 +79,13 @@ object AppShortcuts {
                 .setIntent(intent)
                 .build()
         }
-        ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+        if (runCatching {
+                ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+            }.getOrDefault(false)
+        ) {
+            lastPublishedKey = key
+            // Refresh pinned copies' labels/intents too.
+            runCatching { ShortcutManagerCompat.updateShortcuts(context, shortcuts) }
+        }
     }
 }

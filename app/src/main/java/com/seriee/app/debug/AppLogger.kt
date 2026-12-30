@@ -282,7 +282,7 @@ object AppLogger {
                 clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, context.getString(R.string.debug_share_title)))
+            context.startActivity(com.seriee.app.shareChooser(intent, context.getString(R.string.debug_share_title)))
         }.onFailure { err ->
             e("AppLogger", "Failed to share log file", err)
             Toast.makeText(context, context.getString(R.string.debug_share_failed), Toast.LENGTH_SHORT).show()
@@ -338,7 +338,7 @@ object AppLogger {
                 clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, context.getString(R.string.report_bug_subject)))
+            context.startActivity(com.seriee.app.shareChooser(intent, context.getString(R.string.report_bug_subject)))
         }.onFailure { err ->
             e("AppLogger", "Failed to share bug report", err)
             Toast.makeText(context, context.getString(R.string.report_bug_failed), Toast.LENGTH_SHORT).show()

@@ -22,11 +22,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val episode = intent.getIntExtra(EXTRA_EPISODE, 0)
         val season = intent.getIntExtra(EXTRA_SEASON, 0)
         val snoozeMs = intent.getLongExtra(EXTRA_SNOOZE_MS, 0L)
+        val snoozeMode = intent.getStringExtra(EXTRA_SNOOZE_MODE)
+        val isSnoozedRefire = intent.getBooleanExtra(EXTRA_SNOOZED_REFIRE, false)
         val appContext = context.applicationContext
         val pending = goAsync()
         Thread {
             try {
-                handle(appContext, id, episode, season, snoozeMs)
+                handle(appContext, id, episode, season, snoozeMs, snoozeMode, isSnoozedRefire)
             } catch (err: Throwable) {
                 AppLogger.w("Reminder", "Failed to handle reminder for $id", err)
             } finally {
@@ -35,21 +37,33 @@ class ReminderReceiver : BroadcastReceiver() {
         }.start()
     }
 
-    private fun handle(context: Context, id: String, episode: Int, season: Int = 0, snoozeMs: Long = 0L) {
-        if (snoozeMs > 0) {
+    private fun handle(
+        context: Context, id: String, episode: Int, season: Int = 0,
+        snoozeMs: Long = 0L, snoozeMode: String? = null,
+        isSnoozedRefire: Boolean = false,
+    ) {
+        if (snoozeMs > 0 || snoozeMode != null) {
             // Snooze action: dismiss now, re-notify after the delay via a
             // one-shot alarm that carries no snooze extra of its own chain
             // limit (the re-fired notification offers snooze again).
             androidx.core.app.NotificationManagerCompat.from(context)
-                .cancel(reminderNotificationId(REMINDER_NS_AIRING, id))
-            ReminderScheduler.scheduleSnooze(context, id, episode, season, snoozeMs)
+                .cancel(
+                    reminderNotificationTag(REMINDER_NS_AIRING, id),
+                    reminderNotificationId(REMINDER_NS_AIRING, id),
+                )
+            // "Tomorrow 08:00" is computed at tap time, not frozen when
+            // the notification was posted (hunt10 M2).
+            val delay = if (snoozeMode == SNOOZE_TOMORROW) snoozeTomorrowMs() else snoozeMs
+            ReminderScheduler.scheduleSnooze(context, id, episode, season, delay)
             return
         }
         // Hunt5 D-M4: this one-shot alarm has fired — invalidate its
         // armed-cache entry up front (as the stale receiver does), or
         // a later sweep with the same target skips re-arming an alarm
         // that was already consumed.
-        ReminderScheduler.onReminderFired(context, id)
+        // A snoozed re-fire must not invalidate the main alarm's armed
+        // cache/persisted id (hunt10 M2).
+        if (!isSnoozedRefire) ReminderScheduler.onReminderFired(context, id)
         val repo = SerieeRepository(context)
         val item = repo.loadItem(id)
         // Ghost-alarm guard (issue #153): the title may have been deleted,
@@ -99,6 +113,8 @@ class ReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(content.title)
             .setContentText(content.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.text))
+            .setGroup(REMINDER_GROUP)
             .setVisibility(content.visibility)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -107,12 +123,23 @@ class ReminderReceiver : BroadcastReceiver() {
             .addAction(0, context.getString(R.string.reminder_snooze_1h),
                 snoozePendingIntent(context, item.id, episode, season, 60L * 60 * 1000))
             .addAction(0, context.getString(R.string.reminder_snooze_tomorrow),
-                snoozePendingIntent(context, item.id, episode, season, snoozeTomorrowMs()))
+                snoozePendingIntent(context, item.id, episode, season, 0L, SNOOZE_TOMORROW))
             .build()
 
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) {
+            AppLogger.w("Reminder", "Notifications disabled; airing reminder not posted")
+            return
+        }
+        val channel = manager.getNotificationChannel(ReminderScheduler.CHANNEL_ID)
+        if (channel != null &&
+            channel.importance == android.app.NotificationManager.IMPORTANCE_NONE
+        ) return
         try {
-            NotificationManagerCompat.from(context)
-                .notify(reminderNotificationId(REMINDER_NS_AIRING, item.id), notification)
+            manager.notify(
+                reminderNotificationTag(REMINDER_NS_AIRING, item.id),
+                reminderNotificationId(REMINDER_NS_AIRING, item.id), notification,
+            )
         } catch (e: SecurityException) {
             // Notification permission might be revoked
         }
@@ -129,6 +156,13 @@ class ReminderReceiver : BroadcastReceiver() {
      * future target is known either, the scheduler cancels as before.
      */
     private fun rearmNext(context: Context, repo: SerieeRepository, item: MediaItem) {
+        // Arm the locally-known next target FIRST (hunt10 H1): the
+        // network refresh below can outlive the goAsync window, and a
+        // killed process must not leave the chain unarmed. A changed
+        // refresh simply re-arms over this.
+        runCatching {
+            repo.loadItem(item.id)?.let { ReminderScheduler.scheduleReminder(context, it) }
+        }.onFailure { err -> AppLogger.w("Reminder", "Local re-arm failed", err) }
         val metadataRepo = MetadataRepository()
         val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
         val result = runCatching { runBlocking { refresher.refresh(listOf(item)) } }
@@ -155,16 +189,19 @@ class ReminderReceiver : BroadcastReceiver() {
 
     private fun snoozePendingIntent(
         context: Context, id: String, episode: Int, season: Int, delayMs: Long,
+        mode: String? = null,
     ): android.app.PendingIntent {
+        val key = mode ?: delayMs.toString()
         val intent = Intent(context, ReminderReceiver::class.java).apply {
-            data = android.net.Uri.parse("seriee://reminder/snooze/${android.net.Uri.encode(id)}/$delayMs")
+            data = android.net.Uri.parse("seriee://reminder/snooze/${android.net.Uri.encode(id)}/$key")
             putExtra(EXTRA_ID, id)
             putExtra(EXTRA_EPISODE, episode)
             putExtra(EXTRA_SEASON, season)
             putExtra(EXTRA_SNOOZE_MS, delayMs)
+            if (mode != null) putExtra(EXTRA_SNOOZE_MODE, mode)
         }
         return android.app.PendingIntent.getBroadcast(
-            context, ("snooze:$id:$delayMs").hashCode(), intent,
+            context, ("snooze:$id:$key").hashCode(), intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -182,5 +219,8 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_EPISODE = "extra_episode"
         const val EXTRA_SEASON = "extra_season"
         const val EXTRA_SNOOZE_MS = "extra_snooze_ms"
+        const val EXTRA_SNOOZE_MODE = "extra_snooze_mode"
+        const val EXTRA_SNOOZED_REFIRE = "extra_snoozed_refire"
+        const val SNOOZE_TOMORROW = "tomorrow"
     }
 }

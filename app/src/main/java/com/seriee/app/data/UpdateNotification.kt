@@ -88,7 +88,7 @@ object UpdateNotification {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify("seriee-update", NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the post.
         }
@@ -107,7 +107,7 @@ object UpdateNotification {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify("seriee-update", NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the post.
         }
@@ -115,7 +115,7 @@ object UpdateNotification {
 
     fun cancel(context: Context) {
         runCatching {
-            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+            NotificationManagerCompat.from(context).cancel("seriee-update", NOTIFICATION_ID)
         }
     }
 }

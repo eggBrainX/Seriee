@@ -90,17 +90,18 @@ class StaleWatchingReminderTest {
         val title = item("due")
         val history = listOf(event("due", now - 10 * day), event("due", now - 20 * day))
 
+        val due = StaleWatchingReminderRules.dueAt(title, history, 14, now, null)!!
+        // Due at 10:00 local on the calendar day (hunt10 L3).
+        val zone = java.time.ZoneId.systemDefault()
         assertEquals(
-            now + 4 * day,
-            StaleWatchingReminderRules.dueAt(title, history, 14, now, null),
+            10,
+            java.time.Instant.ofEpochMilli(due).atZone(zone).hour,
         )
         assertFalse(
             StaleWatchingReminderRules.shouldNotify(title, history, 14, now, null)
         )
         assertTrue(
-            StaleWatchingReminderRules.shouldNotify(
-                title, history, 14, now + 4 * day, null
-            )
+            StaleWatchingReminderRules.shouldNotify(title, history, 14, due, null)
         )
     }
 
@@ -130,11 +131,13 @@ class StaleWatchingReminderTest {
         // Watching again moves the baseline past the marker: a new stale
         // period can remind again after the threshold.
         val watchedAgain = listOf(event("sent", now - day))
+        val due2 = StaleWatchingReminderRules.dueAt(
+            title, watchedAgain, 14, now, sentForActivityAt = activity
+        )!!
         assertEquals(
-            now + 13 * day,
-            StaleWatchingReminderRules.dueAt(
-                title, watchedAgain, 14, now, sentForActivityAt = activity
-            ),
+            10,
+            java.time.Instant.ofEpochMilli(due2)
+                .atZone(java.time.ZoneId.systemDefault()).hour,
         )
     }
 

@@ -101,7 +101,7 @@ fun openVideoUri(context: Context, uriString: String, pkg: String?): Boolean {
     }
     try {
         if (pkg == null) {
-            val chooser = Intent.createChooser(intent, context.getString(R.string.open_with)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val chooser = com.seriee.app.shareChooser(intent, context.getString(R.string.open_with)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
         } else {
             context.startActivity(intent)

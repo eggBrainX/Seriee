@@ -1,5 +1,6 @@
 package com.seriee.app
 
+import android.content.Intent
 import java.io.File
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -21,6 +22,11 @@ import java.util.Locale
  * than [PRUNE_AGE_MS] old, so exports do not linger on-device forever
  * while a recipient still has a reasonable window to read theirs.
  */
+/** Chooser with grant flag on the chooser itself (a11y L7). */
+internal fun shareChooser(intent: Intent, title: CharSequence?): Intent =
+    Intent.createChooser(intent, title)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
 internal object ShareFiles {
 
     /** How long a shared file is kept before a later share prunes it. */

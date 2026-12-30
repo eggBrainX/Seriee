@@ -10,6 +10,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
@@ -117,6 +119,10 @@ interface SerieeDao {
      */
     @Query("UPDATE media_items SET position = :position WHERE id = :id")
     fun updateItemPosition(id: String, position: Int)
+
+    /** Batched CASE position update (a11y M4): one statement per chunk. */
+    @RawQuery
+    fun updateItemPositions(query: SupportSQLiteQuery): Int
 
     /**
      * One DELETE with one bound variable per id: callers must chunk large

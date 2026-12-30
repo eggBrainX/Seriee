@@ -183,7 +183,7 @@ fun WatchJournalView(
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching {
-                                context.startActivity(Intent.createChooser(send, exportChooser))
+                                context.startActivity(com.seriee.app.shareChooser(send, exportChooser))
                             }
                         }
                     }

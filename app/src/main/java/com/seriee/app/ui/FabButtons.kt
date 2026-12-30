@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -58,6 +59,17 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+/** Idle delight animations park in battery saver too (a11y L9). */
+@Composable
+private fun fabAnimationsActive(): Boolean {
+    val context = LocalContext.current
+    val powerSave = remember(context) {
+        (context.getSystemService(android.content.Context.POWER_SERVICE)
+            as? android.os.PowerManager)?.isPowerSaveMode == true
+    }
+    return LocalAnimationsActive.current && !powerSave
+}
 
 /** A replacement animation cancels this step, not the long-lived idle loop. */
 internal suspend fun continueAfterAnimationCancellation(block: suspend () -> Unit) {
@@ -119,7 +131,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
         )
     }
-    val animationsActive = LocalAnimationsActive.current
+    val animationsActive = fabAnimationsActive()
     LaunchedEffect(reduceMotion, animationsActive) {
         if (reduceMotion || !animationsActive) {
             rotation.snapTo(0f)
@@ -162,7 +174,7 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
-    val animationsActive = LocalAnimationsActive.current
+    val animationsActive = fabAnimationsActive()
     val t = rememberInfiniteTransition(label = "neonGlow")
     val glowState = if (reduceMotion || !animationsActive) {
         remember { mutableStateOf(1f) }
@@ -224,7 +236,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
         flip.snapTo(0f)
         flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
     }
-    val animationsActive = LocalAnimationsActive.current
+    val animationsActive = fabAnimationsActive()
     LaunchedEffect(reduceMotion, animationsActive) {
         if (reduceMotion || !animationsActive) {
             flip.snapTo(0f)
@@ -283,7 +295,7 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
         )
     }
-    val animationsActive = LocalAnimationsActive.current
+    val animationsActive = fabAnimationsActive()
     LaunchedEffect(reduceMotion, animationsActive) {
         if (reduceMotion || !animationsActive) {
             clap.snapTo(-26f)

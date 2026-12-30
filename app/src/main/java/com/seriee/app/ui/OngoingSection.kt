@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -267,11 +268,11 @@ private fun OngoingToggle(text: String, checked: Boolean, onChange: (Boolean) ->
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Switch) { onChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .semantics { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, fontSize = 14.sp, color = p.text, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

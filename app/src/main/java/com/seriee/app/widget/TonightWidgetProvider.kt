@@ -99,7 +99,7 @@ class TonightWidgetProvider : SerieeWidgetBase() {
             if (row.canMarkWatched) {
                 views.setImageViewBitmap(incBgIds[i], incBitmap)
                 views.setTextColor(incTextIds[i], palette.onPrimary.toArgb())
-                views.setOnClickPendingIntent(incIds[i], incrementPendingIntent(context, row.item.id))
+                views.setOnClickPendingIntent(incIds[i], incrementPendingIntent(context, row.item.id, row.season, row.episode))
                 views.setContentDescription(
                     incIds[i],
                     context.getString(R.string.widget_increment_description, row.item.title),

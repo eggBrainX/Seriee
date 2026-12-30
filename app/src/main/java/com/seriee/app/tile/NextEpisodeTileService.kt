@@ -87,6 +87,9 @@ object NextEpisodeTileLogic {
         displayedLocked -> recomputedId
         else -> null
     }
+
+    /** Initial state before first refresh: nothing displayed yet. */
+    fun initialDisplayedLocked(): Boolean = false
 }
 
 /**
@@ -125,7 +128,9 @@ class NextEpisodeTileService : TileService() {
         executor.execute {
             try {
                 val repo = SerieeRepository(this)
-                if (repo.loadAppLock()) {
+                if (repo.loadAppLock() &&
+                    !com.seriee.app.feature.settings.SettingsStateHolder.sessionUnlocked
+                ) {
                     openAppForUnlock()
                     return@execute
                 }
@@ -149,13 +154,26 @@ class NextEpisodeTileService : TileService() {
                     openAppForUnlock()
                     return@execute
                 }
-                val result = SerieeWidgetProvider.incrementFromWidget(this, targetId)
+                val result = SerieeWidgetProvider.incrementFromWidget(
+                    this, targetId, displayedSeason, displayedEpisode,
+                    allowSessionUnlocked = true,
+                )
                 if (result == null) {
-                    // Displayed title no longer advanceable; refresh
-                    // the subtitle rather than guessing another title.
                     requestListeningState(
                         this, ComponentName(this, NextEpisodeTileService::class.java),
                     )
+                    // Feedback instead of a silent dead tap (hunt10 L5),
+                    // rechecking lock on the main thread.
+                    mainHandler.post {
+                        Toast.makeText(
+                            this,
+                            getString(
+                                if (isLocked) R.string.tile_locked
+                                else R.string.tile_nothing_to_continue
+                            ),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                     return@execute
                 }
                 SerieeWidgetProvider.notifyChanged(this)
@@ -175,7 +193,8 @@ class NextEpisodeTileService : TileService() {
                         )
                     }
                     mainHandler.post {
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        val safe = if (isLocked) getString(R.string.tile_locked) else message
+                        Toast.makeText(this, safe, Toast.LENGTH_SHORT).show()
                     }
                 }
                 requestListeningState(this, ComponentName(this, NextEpisodeTileService::class.java))
@@ -192,26 +211,32 @@ class NextEpisodeTileService : TileService() {
             // Device lock redacts exactly like the app lock (#462): QS
             // is reachable from the lockscreen, so the subtitle must
             // not name the next episode there.
-            val locked = repo.loadAppLock() || isLocked
+            val locked = (repo.loadAppLock() &&
+                !com.seriee.app.feature.settings.SettingsStateHolder.sessionUnlocked) || isLocked
             val candidate = if (locked) {
                 null
             } else {
                 NextEpisodeTileLogic.candidate(repo.loadItems(), repo.loadHistory())
             }
             mainHandler.post {
-                // Remember exactly what the subtitle is about to name
-                // so a tap advances that title (hunt5 D-M9).
-                displayedCandidateId = candidate?.id
-                displayedLocked = locked
+                // Recheck device lock on main (hunt10 L5): it may have
+                // locked while the executor ran.
+                val lockedNow = locked || isLocked
+                val shown = if (lockedNow) null else candidate
+                displayedCandidateId = shown?.id
+                displayedLocked = lockedNow
+                val nextEp = shown?.let { NextEpisodeTileLogic.nextEpisode(it) }
+                displayedSeason = nextEp?.first ?: -1
+                displayedEpisode = nextEp?.second ?: -1
                 tile.label = getString(R.string.tile_next_episode)
                 when {
-                    locked -> {
+                    lockedNow -> {
                         tile.state = Tile.STATE_INACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             tile.subtitle = getString(R.string.tile_locked)
                         }
                     }
-                    candidate == null -> {
+                    shown == null -> {
                         tile.state = Tile.STATE_INACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             tile.subtitle = getString(R.string.tile_nothing_to_continue)
@@ -220,16 +245,16 @@ class NextEpisodeTileService : TileService() {
                     else -> {
                         tile.state = Tile.STATE_ACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val next = NextEpisodeTileLogic.nextEpisode(candidate)
+                            val next = NextEpisodeTileLogic.nextEpisode(shown)
                             tile.subtitle = if (next != null) {
                                 getString(
                                     R.string.tile_next_episode_subtitle,
-                                    candidate.title,
+                                    shown.title.take(120),
                                     next.first,
                                     next.second,
                                 )
                             } else {
-                                candidate.title
+                                shown.title.take(120)
                             }
                         }
                     }
@@ -274,9 +299,14 @@ class NextEpisodeTileService : TileService() {
         @Volatile
         var displayedCandidateId: String? = null
 
-        /** True while the subtitle shows the locked state. */
+        /** True while the subtitle shows the locked state. Initially
+         *  false: no subtitle has been shown, so a tap before the first
+         *  refresh must not advance an unseen title (hunt9 #20). */
         @Volatile
-        var displayedLocked: Boolean = true
+        var displayedLocked: Boolean = false
+
+        @Volatile var displayedSeason: Int = -1
+        @Volatile var displayedEpisode: Int = -1
         val executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "seriee-tile").apply { isDaemon = true }
         }

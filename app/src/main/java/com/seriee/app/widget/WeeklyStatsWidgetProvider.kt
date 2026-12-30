@@ -33,7 +33,7 @@ class WeeklyStatsWidgetProvider : SerieeWidgetBase() {
         val stats = WidgetData.weeklyStats(
             snapshot.items, snapshot.history, System.currentTimeMillis(), snapshot.streakDays,
         )
-        val empty = stats.totalEpisodes == 0
+        val empty = stats.totalEpisodes == 0 && stats.streakDays == 0
         setEmpty(views, empty, R.id.widget_empty, R.id.stats_content)
         if (empty) {
             views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
@@ -63,6 +63,11 @@ class WeeklyStatsWidgetProvider : SerieeWidgetBase() {
         views.setImageViewBitmap(
             R.id.stats_chart,
             drawChart(context, stats.dailyCounts, palette),
+        )
+        views.setContentDescription(
+            R.id.stats_chart,
+            context.getString(R.string.widget_stats_title) + ": " +
+                stats.dailyCounts.joinToString(", "),
         )
         views.setOnClickPendingIntent(R.id.stats_content, openAppPendingIntent(context, dest = "stats"))
         return views
@@ -96,10 +101,8 @@ class WeeklyStatsWidgetProvider : SerieeWidgetBase() {
         canvas.drawRect(0f, chartHeight, width.toFloat(), chartHeight + 2f, paint)
 
         val symbols = DateFormatSymbols(Locale.getDefault())
-        val dayOrder = intArrayOf(
-            Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY,
-            Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY,
-        )
+        val firstCalDay = Calendar.getInstance(Locale.getDefault()).firstDayOfWeek
+        val dayOrder = IntArray(7) { ((firstCalDay - 1 + it) % 7) + 1 }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.muted.toArgb()
             textAlign = Paint.Align.CENTER

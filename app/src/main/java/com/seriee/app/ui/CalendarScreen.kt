@@ -115,11 +115,15 @@ internal fun filterCalendarEntries(
     CalendarFilter.PremiereFinale -> entries.filter { it.isPremiereOrFinale() }
 }
 
-/** Monday-first month grid dates covering [month] in whole weeks. */
-internal fun monthGridDates(month: YearMonth): List<LocalDate> {
+/** Locale-first-day month grid dates covering [month] in whole weeks. */
+internal fun monthGridDates(
+    month: YearMonth,
+    firstDay: DayOfWeek = java.time.temporal.WeekFields.of(Locale.getDefault()).firstDayOfWeek,
+): List<LocalDate> {
     val first = month.atDay(1)
-    val start = first.minusDays((first.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
-    val cells = if ((first.dayOfWeek.value - 1) + month.lengthOfMonth() > 35) 42 else 35
+    val offset = (first.dayOfWeek.value - firstDay.value + 7) % 7
+    val start = first.minusDays(offset.toLong())
+    val cells = if (offset + month.lengthOfMonth() > 35) 42 else 35
     return (0 until cells).map { start.plusDays(it.toLong()) }
 }
 
@@ -802,7 +806,10 @@ private fun MonthGrid(
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            DayOfWeek.entries.forEach { day ->
+            val firstDay = java.time.temporal.WeekFields.of(
+                LocalConfiguration.current.locales[0]
+            ).firstDayOfWeek
+            (0 until 7).map { firstDay.plus(it.toLong()) }.forEach { day ->
                 Text(
                     day.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]),
                     fontSize = 11.sp,

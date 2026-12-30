@@ -10,6 +10,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1017,13 +1018,13 @@ private fun PrivacyToggle(label: String, checked: Boolean, onChange: (Boolean) -
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Switch) { onChange(!checked) }
-            .semantics { selected = checked }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .semantics { contentDescription = label }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = p.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -1192,7 +1193,7 @@ private suspend fun shareListFile(context: Context, listName: String, chunks: Li
             clipData = ClipData.newUri(context.contentResolver, "Seriee list", uri)
         }
         context.startActivity(
-            Intent.createChooser(intent, context.getString(R.string.shared_list_share_file))
+            com.seriee.app.shareChooser(intent, context.getString(R.string.shared_list_share_file))
         )
     }
 }

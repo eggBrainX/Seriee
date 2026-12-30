@@ -103,7 +103,7 @@ object OngoingSeasonRules {
         if (overrideDay != null && overrideMinute != null) {
             return WeeklySchedule(
                 DayOfWeek.of(overrideDay.coerceIn(1, 7)),
-                LocalTime.of((overrideMinute / 60).coerceIn(0, 23), overrideMinute % 60),
+                LocalTime.of((overrideMinute / 60).coerceIn(0, 23), (overrideMinute % 60).coerceIn(0, 59)),
                 manual = true,
             )
         }
@@ -132,7 +132,12 @@ object OngoingSeasonRules {
             ?: ReleaseSchedules.exactReleaseDate(item) ?: return null
         var next = applyOverride(item, base, zone)
         var guard = 0
-        while (next <= now && guard++ < 260) next += WEEK_MS
+        // Calendar weeks, not absolute 168h: across DST the local slot
+        // (weekday + wall time) must stay put (hunt10 M10).
+        while (next <= now && guard++ < 260) {
+            next = Instant.ofEpochMilli(next).atZone(zone).plusWeeks(1)
+                .toInstant().toEpochMilli()
+        }
         return next.takeIf { it > now }
     }
 
@@ -143,7 +148,7 @@ object OngoingSeasonRules {
         val targetDay = DayOfWeek.of(day.coerceIn(1, 7))
         val shift = (targetDay.value - dt.dayOfWeek.value + 7) % 7
         return dt.plusDays(shift.toLong())
-            .withHour((minute / 60).coerceIn(0, 23)).withMinute(minute % 60)
+            .withHour((minute / 60).coerceIn(0, 23)).withMinute((minute % 60).coerceIn(0, 59))
             .withSecond(0).withNano(0).toInstant().toEpochMilli()
     }
 
@@ -151,9 +156,16 @@ object OngoingSeasonRules {
     fun reminderMoment(timing: ReminderTiming, airAt: Long, zone: ZoneId): Long = when (timing) {
         ReminderTiming.AtRelease -> airAt
         ReminderTiming.OneHourBefore -> airAt - 60L * 60 * 1000
-        ReminderTiming.DayBefore -> airAt - 24L * 60 * 60 * 1000
-        ReminderTiming.MorningOf -> Instant.ofEpochMilli(airAt).atZone(zone)
-            .toLocalDate().atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        // Calendar day before at the same local time (DST-safe), not -24h.
+        ReminderTiming.DayBefore -> Instant.ofEpochMilli(airAt).atZone(zone)
+            .minusDays(1).toInstant().toEpochMilli()
+        ReminderTiming.MorningOf -> {
+            val morning = Instant.ofEpochMilli(airAt).atZone(zone)
+                .toLocalDate().atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+            // Early-morning airing: 08:00 would be after the episode.
+            // Clamp to one hour before air so it still precedes it.
+            if (morning < airAt) morning else airAt - 60L * 60 * 1000
+        }
     }
 
     /**

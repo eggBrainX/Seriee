@@ -19,7 +19,7 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         if (placed.isNotEmpty()) return
         // No countdown widget left: drop the noted target so the
         // shared alarm returns to plain midnight.
-        SerieeWidgetProvider.noteCountdownTarget(0L)
+        SerieeWidgetProvider.clearCountdownTarget()
         super.onDisabled(context)
         // Hunt5 D-L8: re-arm now instead of leaving the alarm at the
         // old countdown/hourly target until it next fires. When other
@@ -48,7 +48,7 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         // shared scheduleRefresh callers run before render, so without
         // this the alarm stayed at midnight and the hours readout
         // never ticked. Under a day the alarm also fires hourly.
-        SerieeWidgetProvider.noteCountdownTarget(data?.targetAt ?: 0L)
+        if (data != null) SerieeWidgetProvider.noteCountdownTarget(data.targetAt)
         SerieeWidgetProvider.scheduleRefresh(context)
         setEmpty(views, data == null, R.id.widget_empty, R.id.countdown_content)
         if (data == null) {

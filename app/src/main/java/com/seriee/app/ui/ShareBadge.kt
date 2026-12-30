@@ -38,7 +38,7 @@ suspend fun shareBadgeCard(context: Context, badges: List<EarnedBadge>) {
     }
     withContext(Dispatchers.Main) {
         context.startActivity(
-            Intent.createChooser(intent, context.getString(R.string.challenges_share_badges))
+            com.seriee.app.shareChooser(intent, context.getString(R.string.challenges_share_badges))
         )
     }
 }

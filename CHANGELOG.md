@@ -47,6 +47,22 @@ dialog is generated from the `changelog_*` strings in
   previews show exact rating/status/seeded values; large
   preview/plan/apply work runs off the main thread. Every new component
   follows the active theme.
+- **Widgets/notifications/calendar/a11y/perf hardening (hunt10 PR-E)**:
+  widget/tile +1 carries the displayed episode with in-flight and
+  journal guards; app-lock blanks widgets synchronously; reminders
+  arm locally before network refresh, snooze computes at tap with a
+  plain-alarm fallback, scheduler check-then-arm is locked, and
+  notifications use identity tags with BigText/group. ICS UIDs are
+  hashed with SEQUENCE/LAST-MODIFIED, control characters stripped,
+  weekly occurrences and all-day releases exported, SAF writes use
+  `wt`. Airing Today/Tonight include premiere/projection/override;
+  poster decode and RemoteViews bitmaps are capped; boot sweep is
+  batched with widget refresh first; DST/morning/stale timing fixed;
+  shortcuts capped/deduped; locale week start; tile lock rechecks.
+  Secrets load off the main thread, system reduce-motion is honoured,
+  splash hides underlying semantics, sliders/switches/charts/headings
+  are named, and commit/settings/share/pager/QR/FAB perf is improved.
+  Every component follows the active theme.
 - **AI assistant connection fix**: provider errors surface the provider's
   own message (sanitized, API key redacted, length-capped) instead of a
   bare `http-400`, so an invalid key / wrong model / malformed request

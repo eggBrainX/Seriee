@@ -68,6 +68,10 @@ class WeeklyGoalWidgetProvider : SerieeWidgetBase() {
                 context.getString(R.string.widget_goal_done)
             },
         )
+        views.setContentDescription(
+            R.id.goal_ring,
+            context.getString(R.string.widget_goal_progress, progress.done, progress.goal),
+        )
         views.setOnClickPendingIntent(R.id.goal_content, openAppPendingIntent(context, dest = "stats"))
         return views
     }

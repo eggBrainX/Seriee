@@ -1,5 +1,8 @@
 package com.seriee.app.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -84,7 +87,12 @@ fun WatchRecommendedCard(
     val p = LocalPalette.current
     val context = LocalContext.current
     val repo = remember(context) { SerieeRepository(context) }
-    var feedback by remember { mutableStateOf(repo.loadRecommendationFeedback()) }
+    var feedback by remember {
+        mutableStateOf(com.seriee.app.data.RecommendationFeedback())
+    }
+    LaunchedEffect(repo) {
+        feedback = withContext(Dispatchers.IO) { repo.loadRecommendationFeedback() }
+    }
     var lastAction by remember { mutableStateOf<LastRecommendationAction?>(null) }
 
     val result = remember(list, candidates, feedback) {
@@ -343,9 +351,15 @@ fun UnfinishedReminderCard(
     val repo = remember(context) { SerieeRepository(context) }
     // Re-read on library changes so toggling the setting in Settings is
     // honoured when the user comes back to Progress.
-    val enabled = remember(list) { repo.loadStaleWatchingReminderEnabled() }
+    var enabled by remember { mutableStateOf(false) }
     var dismissals by remember {
-        mutableStateOf(repo.loadUnfinishedDismissals())
+        mutableStateOf<Map<String, UnfinishedDismissal>>(emptyMap())
+    }
+    LaunchedEffect(repo, list) {
+        val (e, d) = withContext(Dispatchers.IO) {
+            repo.loadStaleWatchingReminderEnabled() to repo.loadUnfinishedDismissals()
+        }
+        enabled = e; dismissals = d
     }
     if (!enabled) return
     val unfinished = remember(list, history, now, dismissals) {

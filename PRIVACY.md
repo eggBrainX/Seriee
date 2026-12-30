@@ -160,3 +160,10 @@ release notes.
 
 Open an issue at <https://github.com/eggBrainX/Seriee/issues> or use the
 repository's Security tab for private reports.
+
+## Deep links and shares
+
+Web pages and other apps can open Seriee's `seriee://quick-add` link or share
+text/images to Seriee. This only pre-fills the add form (or queues poster OCR)
+for your confirmation; it never adds, changes, or sends anything by itself,
+and it is deferred while the app lock is on.

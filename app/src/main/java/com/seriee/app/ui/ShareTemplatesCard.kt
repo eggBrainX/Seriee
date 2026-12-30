@@ -134,7 +134,7 @@ private suspend fun shareTemplateBitmap(
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(
+        val chooser = com.seriee.app.shareChooser(
             intent, context.getString(R.string.share_card_share)
         ).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         withContext(Dispatchers.Main) { context.startActivity(chooser) }

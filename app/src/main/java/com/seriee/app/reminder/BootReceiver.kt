@@ -36,6 +36,9 @@ class BootReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val repo = SerieeRepository.shared(appContext)
+                // Widget refresh first (hunt10 M9): a long sweep must not
+                // starve the home screen if the process is killed midway.
+                runCatching { SerieeWidgetProvider.notifyChanged(appContext) }
                 val items = repo.loadItems()
                 // Hunt5 D-M5: sweep EVERY title, not only reminder-
                 // enabled ones. On the exact-alarm-permission path old
@@ -45,6 +48,7 @@ class BootReceiver : BroadcastReceiver() {
                 // Deleted titles are unreachable from the list, so
                 // cancel their persisted armed ids explicitly.
                 val now = System.currentTimeMillis()
+                ReminderScheduler.withArmedBatch(appContext) {
                 items.forEach { item ->
                     ReminderScheduler.scheduleReminder(appContext, item)
                     // Catch-up: an episode that aired while the device was
@@ -69,6 +73,7 @@ class BootReceiver : BroadcastReceiver() {
                 ReminderScheduler.cancelOrphanedReminders(
                     appContext, items.mapTo(HashSet()) { it.id },
                 )
+                }
                 // Stale continue-watching alarms (#432) do not survive
                 // reboot/update either; re-arm from stored history.
                 StaleWatchingReminderScheduler.scheduleAll(

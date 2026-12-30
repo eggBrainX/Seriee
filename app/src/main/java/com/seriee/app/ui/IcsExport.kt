@@ -47,7 +47,11 @@ internal data class CalendarEventCandidate(
     /** Epoch millis the episode airs / the title releases. */
     val at: Long,
     /** True when [at] is the release date rather than a next-episode airing. */
-    val isRelease: Boolean
+    val isRelease: Boolean,
+    /** Episode number for projected weekly occurrences; null = item's next. */
+    val episodeOverride: Int? = null,
+    /** Date-only release: export as all-day VALUE=DATE (hunt10 L2). */
+    val allDay: Boolean = false,
 )
 
 /**
@@ -83,11 +87,29 @@ internal fun upcomingCalendarEvents(
         val at = listOfNotNull(projected, item.nextAirAt, exactRelease)
             .filter { it >= nowMillis }
             .minOrNull() ?: return@mapNotNull null
-        CalendarEventCandidate(
-            item = item,
-            at = at,
-            isRelease = at == exactRelease && at != item.nextAirAt
-        )
+        val isRelease = at == exactRelease && at != item.nextAirAt
+        // Date-only release at local midnight -> all-day.
+        val allDay = isRelease && java.time.Instant.ofEpochMilli(at).atZone(zone)
+            .toLocalTime() == java.time.LocalTime.MIDNIGHT
+        CalendarEventCandidate(item, at, isRelease, allDay = allDay)
+    }.flatMap { candidate ->
+        // Weekly shows: next 8 projected occurrences so next month in
+        // Calendar/ICS is not empty (hunt10 L2), bounded by season total.
+        if (candidate.isRelease || candidate.item.nextEpisode == null) {
+            listOf(candidate)
+        } else {
+            val zoneId = zone
+            (0 until 8).mapNotNull { week ->
+                val ep = (candidate.item.nextEpisode ?: 0) + week
+                val seasonTotal = candidate.item.effectiveSeasons
+                    .firstOrNull { it.number == (candidate.item.nextEpisodeSeason ?: candidate.item.season) }
+                    ?.totalEp ?: 0
+                if (seasonTotal > 0 && ep > seasonTotal) return@mapNotNull null
+                val at = java.time.Instant.ofEpochMilli(candidate.at).atZone(zoneId)
+                    .plusWeeks(week.toLong()).toInstant().toEpochMilli()
+                candidate.copy(at = at, episodeOverride = ep)
+            }.ifEmpty { listOf(candidate) }
+        }
     }.sortedWith(compareBy({ it.at }, { it.item.title.lowercase(Locale.ROOT) }))
 
 /** Localized fragments the ICS builder needs, resolved by the UI layer. */
@@ -112,16 +134,19 @@ internal data class IcsLabels(
  */
 internal fun icsUid(candidate: CalendarEventCandidate): String {
     val item = candidate.item
-    val safeId = item.id.map { c ->
-        if (c.isLetterOrDigit() || c == '.' || c == '_' || c == '-') c else '-'
-    }.joinToString("").ifBlank { "title" }
+    // Hash the full id (hunt10 M5): folding punctuation made a/b, a:b,
+    // "a b" and a-b collide; non-ASCII/long ids also broke strict parsers.
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(item.id.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }.take(32)
+    val episode = candidate.episodeOverride ?: item.nextEpisode
     val suffix = when {
         candidate.isRelease -> "release"
-        item.nextEpisode != null ->
-            "s${item.nextEpisodeSeason ?: item.season.coerceAtLeast(1)}e${item.nextEpisode}"
+        episode != null ->
+            "s${item.nextEpisodeSeason ?: item.season.coerceAtLeast(1)}e$episode"
         else -> "next"
     }
-    return "seriee-$safeId-$suffix@seriee.app"
+    return "seriee-$digest-$suffix@seriee.app"
 }
 
 /** Event length: real runtime metadata when known, else a 30-minute slot. */
@@ -132,8 +157,11 @@ internal fun icsSummary(candidate: CalendarEventCandidate, labels: IcsLabels): S
     val item = candidate.item
     val detail = when {
         candidate.isRelease -> labels.releaseLabel
-        item.nextEpisode != null -> {
-            val episode = String.format(Locale.getDefault(), labels.episodeTemplate, item.nextEpisode)
+        (candidate.episodeOverride ?: item.nextEpisode) != null -> {
+            val episode = String.format(
+                Locale.getDefault(), labels.episodeTemplate,
+                candidate.episodeOverride ?: item.nextEpisode,
+            )
             val season = item.nextEpisodeSeason?.let {
                 " " + String.format(Locale.getDefault(), labels.seasonSuffixTemplate, it)
             } ?: ""
@@ -153,15 +181,28 @@ internal fun icsUtc(millis: Long): String =
 
 /** RFC 5545 TEXT escaping: backslash, semicolon, comma, newlines. */
 internal fun escapeIcsText(value: String): String = buildString(value.length) {
-    for (c in value) {
-        when (c) {
-            '\\' -> append("\\\\")
-            ';' -> append("\\;")
-            ',' -> append("\\,")
-            '\n' -> append("\\n")
-            '\r' -> Unit // folded into the \n of CRLF pairs / dropped alone
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        when {
+            c == '\\' -> append("\\\\")
+            c == ';' -> append("\\;")
+            c == ',' -> append("\\,")
+            c == '\n' -> append("\\n")
+            c == '\r' -> Unit
+            c == '\t' -> append(c)
+            // C0 controls + DEL are forbidden in RFC5545 TEXT (hunt10 M5).
+            c.code < 0x20 || c.code == 0x7F -> Unit
+            // Lone surrogates dropped; valid pairs kept together.
+            c.isHighSurrogate() -> {
+                if (i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+                    append(c); append(value[i + 1]); i++
+                }
+            }
+            c.isLowSurrogate() -> Unit
             else -> append(c)
         }
+        i++
     }
 }
 
@@ -215,17 +256,28 @@ internal fun buildAiringIcs(
     )
     for (candidate in candidates) {
         val item = candidate.item
-        val summary = icsSummary(candidate, labels)
+        if (candidate.at < System.currentTimeMillis() - 60_000L) return false
+    val summary = icsSummary(candidate, labels)
         val description = String.format(
             Locale.getDefault(),
             labels.descriptionTemplate,
             labels.statusLabel(item.status)
         )
-        lines += "BEGIN:VEVENT"
+                lines += "BEGIN:VEVENT"
         lines += "UID:${icsUid(candidate)}"
         lines += "DTSTAMP:${icsUtc(nowMillis)}"
-        lines += "DTSTART:${icsUtc(candidate.at)}"
-        lines += "DTEND:${icsUtc(candidate.at + icsDurationMinutes(item) * 60_000L)}"
+        // SEQUENCE/LAST-MODIFIED so re-export updates win (hunt10 M5).
+        lines += "SEQUENCE:${(nowMillis / 1000L).coerceAtLeast(1)}"
+        lines += "LAST-MODIFIED:${icsUtc(nowMillis)}"
+        if (candidate.allDay) {
+            val date = Instant.ofEpochMilli(candidate.at).atZone(ZoneId.systemDefault()).toLocalDate()
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US)
+            lines += "DTSTART;VALUE=DATE:${date.format(fmt)}"
+            lines += "DTEND;VALUE=DATE:${date.plusDays(1).format(fmt)}"
+        } else {
+            lines += "DTSTART:${icsUtc(candidate.at)}"
+            lines += "DTEND:${icsUtc(candidate.at + icsDurationMinutes(item) * 60_000L)}"
+        }
         lines += "SUMMARY:${escapeIcsText(summary)}"
         lines += "DESCRIPTION:${escapeIcsText(description)}"
         if (includeReminder) {
@@ -253,7 +305,7 @@ internal suspend fun writeAiringIcs(
         val bytes = buildAiringIcs(
             candidates, System.currentTimeMillis(), includeReminder, labels
         ).toByteArray(Charsets.UTF_8)
-        context.contentResolver.openOutputStream(uri)?.use { out ->
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(bytes)
         } ?: error(context.getString(R.string.error_open_output))
         candidates.size
@@ -282,14 +334,15 @@ internal suspend fun shareAiringIcs(
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/calendar"
+        type = "application/ics"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TEXT, context.getString(R.string.calendar_export_share_text))
         clipData = ClipData.newUri(context.contentResolver, file.name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(
-        Intent.createChooser(intent, context.getString(R.string.calendar_export_share))
+        com.seriee.app.shareChooser(intent, context.getString(R.string.calendar_export_share))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     )
 }.onFailure { if (it is CancellationException) throw it }
 
@@ -322,6 +375,17 @@ internal fun addEventToCalendar(
         putExtra(
             CalendarContract.Events.AVAILABILITY,
             CalendarContract.Events.AVAILABILITY_BUSY
+        )
+        if (candidate.allDay) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+        // 15-minute reminder, matching the .ics VALARM (hunt10 L8).
+        putExtra(
+            "reminders",
+            arrayListOf(
+                android.content.ContentValues().apply {
+                    put(CalendarContract.Reminders.MINUTES, 15)
+                    put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                },
+            ),
         )
     }
     return try {

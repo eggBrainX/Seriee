@@ -42,6 +42,10 @@ class BacklogWidgetProvider : SerieeWidgetBase() {
             R.id.backlog_evenings,
             context.getString(R.string.widget_backlog_evenings, backlog.evenings),
         )
+        views.setContentDescription(
+            R.id.backlog_content,
+            context.getString(R.string.widget_backlog_line, backlog.unwatchedEpisodes, backlog.estimatedHours),
+        )
         views.setOnClickPendingIntent(R.id.backlog_content, openAppPendingIntent(context))
         return views
     }

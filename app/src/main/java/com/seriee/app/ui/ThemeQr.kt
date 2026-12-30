@@ -463,7 +463,7 @@ internal fun ThemeShareQrDialog(code: String, onDismiss: () -> Unit) {
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         runCatching {
-                            context.startActivity(Intent.createChooser(intent, shareTitle))
+                            context.startActivity(com.seriee.app.shareChooser(intent, shareTitle))
                         }
                     }
                 }
@@ -740,7 +740,26 @@ internal fun ThemeQrScanDialog(
                             .themedSurface(RoundedCornerShape(10.dp), p.primary)
                             .clickable(role = Role.Button) {
                                 if (denied) {
-                                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                                    val activity = context as? android.app.Activity
+                                    val canAsk = activity?.shouldShowRequestPermissionRationale(
+                                        Manifest.permission.CAMERA
+                                    ) == true
+                                    if (canAsk) {
+                                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                                    } else {
+                                        // Permanent denial: Settings deep link (L6).
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings
+                                                        .ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    android.net.Uri.parse(
+                                                        "package:${context.packageName}"
+                                                    ),
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
                                 } else {
                                     cameraState = QrCameraState.Preparing
                                     cameraAttempt++
@@ -824,13 +843,26 @@ private fun QrCameraPreview(
                 }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setResolutionSelector(
+                        androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                androidx.camera.core.resolutionselector.ResolutionStrategy(
+                                    android.util.Size(1280, 720),
+                                    androidx.camera.core.resolutionselector.ResolutionStrategy
+                                        .FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                                )
+                            ).build()
+                    )
                     .build()
                 camera.provider = provider
                 camera.analysis = analysis
                 camera.useCases = listOf(preview, analysis)
+                var lastDecodeAtMs = 0L
                 analysis.setAnalyzer(executor) { proxy ->
                     try {
-                        if (!delivered) {
+                        val nowMs = System.currentTimeMillis()
+                        if (!delivered && nowMs - lastDecodeAtMs >= 100L) {
+                            lastDecodeAtMs = nowMs
                             val payload = decodeImageProxy(proxy)
                             if (payload != null &&
                                 (payload != lastRejected ||
@@ -856,7 +888,6 @@ private fun QrCameraPreview(
                     }
                 }
                 val bound = runCatching {
-                    provider.unbindAll()
                     provider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,

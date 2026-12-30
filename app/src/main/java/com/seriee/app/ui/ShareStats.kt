@@ -34,7 +34,7 @@ suspend fun shareStatsCard(context: Context, insights: Insights) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     withContext(Dispatchers.Main) {
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.insights_share_button)))
+        context.startActivity(com.seriee.app.shareChooser(intent, context.getString(R.string.insights_share_button)))
     }
 }
 
@@ -136,7 +136,7 @@ suspend fun shareWrappedCard(
     }
     withContext(Dispatchers.Main) {
         context.startActivity(
-            Intent.createChooser(intent, context.getString(R.string.wrapped_share_image))
+            com.seriee.app.shareChooser(intent, context.getString(R.string.wrapped_share_image))
         )
     }
 }

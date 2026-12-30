@@ -60,6 +60,10 @@ internal class SettingsStateHolder(
     private val scope: CoroutineScope,
     private val onThemeChanged: () -> Unit,
 ) {
+    companion object {
+        /** True while this process session is unlocked (tile L5). */
+        @Volatile var sessionUnlocked: Boolean = false
+    }
 
     private val _themeMode = mutableStateOf(repo.loadThemeMode())
     val themeMode: AppThemeMode get() = _themeMode.value
@@ -134,6 +138,7 @@ internal class SettingsStateHolder(
 
     fun setAppUnlocked(value: Boolean) {
         _appUnlocked.value = value
+        sessionUnlocked = value
     }
 
     fun markAppBackgrounded() {
@@ -316,9 +321,9 @@ internal class SettingsStateHolder(
 
     private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
     val uiScalePercent: Int get() = _uiScalePercent.value
-    private val _tmdbKey = mutableStateOf(repo.loadTmdbKey())
+    private val _tmdbKey = mutableStateOf("")
     val tmdbKey: String get() = _tmdbKey.value
-    private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
+    private val _omdbKey = mutableStateOf("")
     val omdbKey: String get() = _omdbKey.value
 
     /** True when the encrypted secret store was unavailable and keys are
@@ -328,7 +333,7 @@ internal class SettingsStateHolder(
 
 
     // F3: AniList sync token + outbound progress push.
-    private val _anilistToken = mutableStateOf(repo.loadAniListToken())
+    private val _anilistToken = mutableStateOf("")
     val anilistToken: String get() = _anilistToken.value
 
     fun setAniListToken(value: String) {
@@ -359,7 +364,7 @@ internal class SettingsStateHolder(
     }
 
     // Trakt/Simkl import credentials (issue #402), same secret store.
-    private val _traktClientId = mutableStateOf(repo.loadTraktClientId())
+    private val _traktClientId = mutableStateOf("")
     val traktClientId: String get() = _traktClientId.value
 
     fun setTraktClientId(value: String) {
@@ -367,7 +372,7 @@ internal class SettingsStateHolder(
         repo.saveTraktClientId(value.trim())
     }
 
-    private val _simklClientId = mutableStateOf(repo.loadSimklClientId())
+    private val _simklClientId = mutableStateOf("")
     val simklClientId: String get() = _simklClientId.value
 
     fun setSimklClientId(value: String) {
@@ -375,12 +380,31 @@ internal class SettingsStateHolder(
         repo.saveSimklClientId(value.trim())
     }
 
-    private val _simklToken = mutableStateOf(repo.loadSimklToken())
+    private val _simklToken = mutableStateOf("")
     val simklToken: String get() = _simklToken.value
 
     fun setSimklToken(value: String) {
         _simklToken.value = value.trim()
         repo.saveSimklToken(value.trim())
+    }
+
+    init {
+        // Secrets off the main thread (a11y/perf H1): SecretStore does a
+        // Keystore lookup + blocking DataStore read + decrypt; paying it
+        // in the holder constructor stalled cold start before first frame.
+        scope.launch(Dispatchers.IO) {
+            val tmdb = repo.loadTmdbKey(); val omdb = repo.loadOmdbKey()
+            val anilist = repo.loadAniListToken(); val trakt = repo.loadTraktClientId()
+            val simklId = repo.loadSimklClientId(); val simkl = repo.loadSimklToken()
+            withContext(Dispatchers.Main) {
+                if (_tmdbKey.value.isEmpty()) _tmdbKey.value = tmdb
+                if (_omdbKey.value.isEmpty()) _omdbKey.value = omdb
+                if (_anilistToken.value.isEmpty()) _anilistToken.value = anilist
+                if (_traktClientId.value.isEmpty()) _traktClientId.value = trakt
+                if (_simklClientId.value.isEmpty()) _simklClientId.value = simklId
+                if (_simklToken.value.isEmpty()) _simklToken.value = simkl
+            }
+        }
     }
 
     fun setThemeMode(value: AppThemeMode) {
@@ -724,6 +748,7 @@ internal class SettingsStateHolder(
             // row under the toggle could be reached. The lock then applies
             // from the next backgrounding / cold start as configured.
             _appUnlocked.value = true
+            sessionUnlocked = true
             backgroundedAt = 0L
         }
         _appLockEnabled.value = value
@@ -752,7 +777,20 @@ internal class SettingsStateHolder(
         // waiting for the next data change or daily cycle, and turning it
         // off restores it.
         val app = app
-        scope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
+        if (value) {
+            // Blank synchronously-ish (hunt10 H3): run the render on IO
+            // but block this toggle until it lands, so a kill right
+            // after cannot leave titles on the home screen.
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    SerieeWidgetProvider.notifyChanged(app) { done.countDown() }
+                    done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            }
+        } else {
+            scope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
+        }
     }
 
     /** Cancels already-posted reminder notifications (see [setAppLockEnabled]). */

@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.CircularProgressIndicator
@@ -1039,7 +1039,9 @@ fun SectionHeader(
  */
 /** Scale factor capping a label's effective size past font scale 1.3 (#386). */
 internal fun cappedLabelScale(fontScale: Float): Float =
-    if (fontScale > 1.3f) 1.3f / fontScale else 1f
+    // Raised 1.3 -> 1.6 (a11y M10): large-text users keep more of
+    // their setting; labels ellipsize rather than hard-clip.
+    if (fontScale > 1.6f) 1.6f / fontScale else 1f
 
 fun Modifier.focusRing(color: Color, shape: Shape): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
@@ -1244,7 +1246,7 @@ fun SettingRow(
             Spacer(Modifier.width(4.dp))
         }
         if (showChevron && !loading) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(18.dp))
         }
     }
 }

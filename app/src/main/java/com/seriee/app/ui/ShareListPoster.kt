@@ -189,7 +189,7 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
                         // Hunt4 H: a huge EXTRA_TEXT (now capped) or a
                         // missing receiver must toast, not crash.
                         runCatching {
-                            context.startActivity(Intent.createChooser(intent, chooserTitle))
+                            context.startActivity(com.seriee.app.shareChooser(intent, chooserTitle))
                         }.onSuccess { onDismiss() }
                             .onFailure {
                                 Toast.makeText(context, shareFailed, Toast.LENGTH_LONG).show()
@@ -250,7 +250,7 @@ private suspend fun shareListPosterImage(
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     withContext(Dispatchers.Main) {
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        context.startActivity(com.seriee.app.shareChooser(intent, chooserTitle))
     }
 }
 

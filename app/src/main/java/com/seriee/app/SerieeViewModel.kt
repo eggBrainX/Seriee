@@ -1419,7 +1419,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // A no-op commit (same list) needs neither a poster-directory scan
         // nor a widget re-render; a poster-unchanged edit still refreshes
         // widgets but skips the prune.
-        if (uniqueItems != base) {
+        val changed = uniqueItems.size != base.size ||
+            uniqueItems.indices.any { uniqueItems[it] !== base[it] && uniqueItems[it] != base[it] }
+        if (changed) {
             scheduleMaintenance(
                 prunePosters = posters != lastPrunedPosters,
                 refreshWidgets = true,

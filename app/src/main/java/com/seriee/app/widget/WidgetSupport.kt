@@ -129,7 +129,11 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
             // Hunt5 D-L2: a burst inside the guard window (e.g. a spoof
             // consumed it) must not drop this update — render once the
             // window closes instead of never.
+            if (!WidgetUpdateGuard.tryScheduleTrailing(javaClass.name)) {
+                pending?.finish(); return
+            }
             Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.clearTrailing(javaClass.name)
                 WidgetUpdateGuard.noteRun(javaClass.name)
                 enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
             }, waitMs)
@@ -159,7 +163,11 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         if (waitMs > 0L) {
             // Trailing render (hunt5 D-L2): a resize inside the guard
             // window still renders once the window closes.
+            if (!WidgetUpdateGuard.tryScheduleTrailing(javaClass.name + "#options")) {
+                pending?.finish(); return
+            }
             Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.clearTrailing(javaClass.name + "#options")
                 WidgetUpdateGuard.noteRun(javaClass.name + "#options")
                 enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
             }, waitMs)
@@ -170,7 +178,12 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        SerieeWidgetProvider.scheduleRefresh(context)
+        // Spoofed onEnabled with nothing placed must not arm the alarm.
+        val placed = runCatching {
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, javaClass)).isNotEmpty()
+        }.getOrDefault(false)
+        if (placed) SerieeWidgetProvider.scheduleRefresh(context)
     }
 
     override fun onDisabled(context: Context) {
@@ -200,6 +213,7 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         // only after the batch carrying these ids has rendered.
         val coalescer = WidgetEnqueueCoalescer.forKey(javaClass.name)
         val first = coalescer.offer(appWidgetIds, onComplete) ?: return
+        try {
         widgetExecutor.execute {
             var batch: IntArray? = first
             while (batch != null) {
@@ -212,6 +226,12 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
                 callbacks.forEach { runCatching { it() } }
                 batch = next
             }
+        }
+        } catch (err: Throwable) {
+            // Executor rejected: unstick the coalescer (hunt10 L7).
+            val (_, callbacks) = coalescer.nextBatch()
+            callbacks.forEach { runCatching { it() } }
+            AppLogger.w("Widget", "Widget update enqueue failed", err)
         }
     }
 
@@ -247,6 +267,11 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         for (id in appWidgetIds) {
             // Hunt4 H: one bad id must not cancel its siblings.
             runCatching {
+                appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
+            }.recoverCatching { err ->
+                // One retry (hunt10 M11): a transient binder/host failure
+                // must not freeze the widget on stale (or unblanked) data.
+                AppLogger.w("Widget", "Render retry ${javaClass.simpleName} id=$id", err)
                 appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
             }.onFailure { err ->
                 AppLogger.w("Widget", "Failed to render ${javaClass.simpleName} id=$id", err)
@@ -304,7 +329,7 @@ internal fun paintSurface(
     maxH: Float = 260f,
 ) {
     val density = context.resources.displayMetrics.density
-    val renderDensity = density.coerceIn(1f, 1.25f)
+    val renderDensity = density.coerceIn(0.85f, 1f)
     fun px(value: Float): Int = (value * renderDensity).toInt().coerceAtLeast(2)
     val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
     val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, minW.toInt())
@@ -363,7 +388,7 @@ internal fun accentBitmap(palette: SeriePalette, widthPx: Int, heightPx: Int, de
 }
 
 internal fun renderDensity(context: Context): Float =
-    context.resources.displayMetrics.density.coerceIn(1f, 1.25f)
+    context.resources.displayMetrics.density.coerceIn(0.85f, 1f)
 
 internal fun dpPx(context: Context, dp: Float): Int =
     (dp * renderDensity(context)).toInt().coerceAtLeast(2)
@@ -422,11 +447,18 @@ internal fun detailPendingIntent(context: Context, itemId: String): PendingInten
 }
 
 /** Same +1 flow as the main widget: the non-exported [WidgetIncrementReceiver]. */
-internal fun incrementPendingIntent(context: Context, itemId: String): PendingIntent {
+internal fun incrementPendingIntent(
+    context: Context, itemId: String,
+    expectedSeason: Int = -1, expectedEpisode: Int = -1,
+): PendingIntent {
     val intent = Intent(context, WidgetIncrementReceiver::class.java).apply {
         action = SerieeWidgetProvider.ACTION_INCREMENT
         data = itemUri(itemId)
         putExtra(SerieeWidgetProvider.EXTRA_ITEM_ID, itemId)
+        // The episode this row displayed (hunt10 H2): a stale/double tap
+        // must not advance a different episode than the user saw.
+        putExtra(SerieeWidgetProvider.EXTRA_EXPECTED_SEASON, expectedSeason)
+        putExtra(SerieeWidgetProvider.EXTRA_EXPECTED_EPISODE, expectedEpisode)
     }
     return PendingIntent.getBroadcast(
         context,
@@ -434,6 +466,11 @@ internal fun incrementPendingIntent(context: Context, itemId: String): PendingIn
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+}
+
+internal fun incrementPendingIntent(context: Context, item: MediaItem): PendingIntent {
+    val next = com.seriee.app.data.EpisodeProgressRules.increment(item)
+    return incrementPendingIntent(context, item.id, next?.season ?: -1, next?.episode ?: -1)
 }
 
 // ---------------------------------------------------------------------
@@ -471,7 +508,11 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Undecodable poster" }
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= widthPx && bounds.outHeight / (sample * 2) >= heightPx) {
+    // Cap EACH dimension (hunt10 M8): && let a 30000x200 panorama decode
+    // full-size. Sample until both fit ~2x target, bounded iterations.
+    while (sample < 64 &&
+        (bounds.outWidth / sample > widthPx * 2 || bounds.outHeight / sample > heightPx * 2)
+    ) {
         sample *= 2
     }
     val raw = BitmapFactory.decodeFile(
@@ -574,6 +615,7 @@ internal object WidgetFanout {
     fun notifyChanged(context: Context, onComplete: (() -> Unit)? = null) {
         if (!coalescer.request(onComplete)) return
         val appContext = context.applicationContext
+        try {
         val manager = AppWidgetManager.getInstance(appContext)
         widgetExecutor.execute {
             var owed = true
@@ -613,6 +655,11 @@ internal object WidgetFanout {
             callbacks.forEach { runCatching { it() } }
             owed = again
             }
+        }
+        } catch (err: Throwable) {
+            val (_, callbacks) = coalescer.finishBatch()
+            callbacks.forEach { runCatching { it() } }
+            AppLogger.w("Widget", "Widget fan-out enqueue failed", err)
         }
     }
 }
@@ -752,7 +799,19 @@ internal fun placedWidgetIds(
 }
 
 internal object WidgetUpdateGuard {
-    private const val MIN_INTERVAL_MS = 5_000L
+    // 30s (hunt10 M1): spoofed APPWIDGET_UPDATE/OPTIONS bursts can force
+    // at most 2 renders/min/provider; legitimate data changes go through
+    // notifyChanged, which is not guard-limited.
+    private const val MIN_INTERVAL_MS = 30_000L
+    private val trailingScheduled = mutableSetOf<String>()
+
+    /** True once per window for a trailing render; further spoofs drop. */
+    @Synchronized
+    fun tryScheduleTrailing(providerName: String): Boolean =
+        trailingScheduled.add(providerName)
+
+    @Synchronized
+    fun clearTrailing(providerName: String) { trailingScheduled.remove(providerName) }
     private val lastRunMs = mutableMapOf<String, Long>()
 
     /** True at most once per [MIN_INTERVAL_MS] per provider class. */

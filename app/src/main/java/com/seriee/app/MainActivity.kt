@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +71,17 @@ import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
 import kotlinx.coroutines.delay
+
+internal fun systemReduceMotion(context: Context): Boolean {
+    val scale = runCatching {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        )
+    }.getOrDefault(1f)
+    return scale == 0f ||
+        !android.animation.ValueAnimator.areAnimatorsEnabled()
+}
 
 class MainActivity : AppCompatActivity() {
 
@@ -113,7 +125,7 @@ class MainActivity : AppCompatActivity() {
                     ShareQuickAddRequest(
                         source = fields[0],
                         sourceId = fields[1],
-                        titleHint = fields[2],
+                        titleHint = fields[2].take(200),
                         typeHint = fields[3].takeIf { it.isNotEmpty() }
                             ?.let { runCatching { MediaType.valueOf(it) }.getOrNull() },
                         url = fields[4],
@@ -214,7 +226,7 @@ class MainActivity : AppCompatActivity() {
                 customHighContrast = vm.customHighContrast,
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
-                reduceMotion = vm.reduceMotion,
+                reduceMotion = vm.reduceMotion || systemReduceMotion(this@MainActivity),
                 dataSaver = vm.dataSaver,
                 batterySaverAmoled = vm.batterySaverAmoled,
                 posterAccent = vm.posterAccentColor,
@@ -284,7 +296,7 @@ class MainActivity : AppCompatActivity() {
                     LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null,
                     LocalDensity provides uiDensity,
                     LocalHapticFeedback provides gatedHaptic,
-                    LocalReduceMotion provides vm.reduceMotion
+                    LocalReduceMotion provides (vm.reduceMotion || systemReduceMotion(this@MainActivity))
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                         // Startup failure ends the splash (hunt8 D10):
@@ -345,9 +357,17 @@ class MainActivity : AppCompatActivity() {
                         // The self-test scene renders underneath everything
                         // (splash / first screen covers it) and removes
                         // itself once the verdict is stored.
-                        if (!lensTested) {
+                        if (!lensTested && vm.themeStyle == AppThemeStyle.Liquid) {
                             LensSelfTest { pass -> vm.setLensProbe(pass, lensProbeKey) }
                         }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(
+                                    if (!splashDone || !vm.isLoaded) {
+                                        Modifier.clearAndSetSemantics { }
+                                    } else Modifier
+                                )
+                        ) {
                         Crossfade(targetState = vm.showWelcome, animationSpec = motionSpec(tween(300)), label = "welcome") { welcome ->
                             if (!vm.isLoaded) {
                                 // Library is still being read off the main thread;
@@ -371,6 +391,7 @@ class MainActivity : AppCompatActivity() {
                                     lockAutoPromptReady = splashDone && vm.isLoaded,
                                 )
                             }
+                        }
                         }
                         AnimatedVisibility(
                             // Never reveal the UI before the data is in.
@@ -476,17 +497,22 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return null
         return when (intent.action) {
             Intent.ACTION_SEND -> {
-                if (intent.type?.startsWith("text/") != true) return null
+                val type = intent.type
+                if (type != null && !type.startsWith("text/")) return null
+                val clipText = intent.clipData?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString()
                 ShareQuickAdd.parse(
-                    intent.getStringExtra(Intent.EXTRA_TEXT),
-                    intent.getStringExtra(Intent.EXTRA_SUBJECT),
+                    (intent.getStringExtra(Intent.EXTRA_TEXT) ?: clipText)?.take(10_000),
+                    intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(200),
                 )
             }
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return null
                 if (data.scheme != "seriee" || data.host != "quick-add") return null
-                val url = data.getQueryParameter("url") ?: return null
-                ShareQuickAdd.parse(url, data.getQueryParameter("title"))
+                // Exact path only (a11y L8): /anything must not trigger.
+                if (!data.path.isNullOrEmpty() && data.path != "/") return null
+                val url = data.getQueryParameter("url")?.take(2_000) ?: return null
+                ShareQuickAdd.parse(url, data.getQueryParameter("title")?.take(200))
             }
             else -> null
         }
@@ -501,16 +527,23 @@ class MainActivity : AppCompatActivity() {
      */
     private fun ocrImagesFrom(intent: Intent?): List<Uri> {
         if (intent == null) return emptyList()
-        if (intent.type?.startsWith("image/") != true) return emptyList()
+        val type = intent.type
+        if (type != null && !type.startsWith("image/") &&
+            type != "application/octet-stream"
+        ) return emptyList()
+        val clipUris = intent.clipData?.let { clip ->
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        }.orEmpty()
         return when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            )
+            ).ifEmpty { clipUris.take(1) }
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    ?.filterNotNull()?.take(30) ?: emptyList()
+                (intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    ?.filterNotNull()?.take(30) ?: emptyList())
+                    .ifEmpty { clipUris.take(30) }
             }
             else -> emptyList()
         }
@@ -521,6 +554,7 @@ class MainActivity : AppCompatActivity() {
         if (!isTrustedWidgetIntent(intent)) return null
         return intent?.getStringExtra(EXTRA_WIDGET_DEST)
             ?.takeIf { it in WIDGET_DESTINATIONS }
+            ?.also { com.seriee.app.shortcut.AppShortcuts.reportUsed(this, it) }
     }
 
     override fun onResume() {

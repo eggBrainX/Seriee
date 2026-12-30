@@ -35,15 +35,18 @@ object ShareQuickAdd {
      * plain-text title.
      */
     fun parse(text: String?, subject: String? = null): ShareQuickAddRequest? {
-        val body = text.orEmpty().trim()
+        // Cap before regex work (a11y M7): a near-Binder-limit blob must
+        // not jank startup; title hints are capped everywhere.
+        val cappedSubject = subject?.take(200)
+        val body = text.orEmpty().take(10_000).trim()
         val urls = URL_REGEX.findAll(body).map { it.value.trimEnd(*TRAILING_PUNCT) }.toList()
         for (url in urls) {
-            parseUrl(url, subject)?.let { return it }
+            parseUrl(url, cappedSubject)?.let { return it }
         }
         // No recognised link: a short plain-text share ("Frieren") is a
         // title hint; a long blob or an unrecognised URL alone is not.
         val plain = body.replace(URL_REGEX, " ").replace(Regex("""\s+"""), " ").trim()
-        val hint = subject?.trim()?.takeIf { it.isNotEmpty() } ?: plain
+        val hint = cappedSubject?.trim()?.takeIf { it.isNotEmpty() } ?: plain
         if (hint.isEmpty() || hint.length > 120 || hint.contains("://")) return null
         return ShareQuickAddRequest(titleHint = cleanTitle(hint))
     }

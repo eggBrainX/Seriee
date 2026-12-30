@@ -622,7 +622,7 @@ class WidgetDataTest {
     fun calendarMonth_december2026() {
         val airing = item("a", nextAirAt = ts(LocalDate.of(2026, 12, 5)))
         val otherMonth = item("b", nextAirAt = ts(LocalDate.of(2027, 1, 5)))
-        val month = WidgetData.calendarMonth(listOf(airing, otherMonth), now, zone)
+        val month = WidgetData.calendarMonth(listOf(airing, otherMonth), now, zone, java.time.DayOfWeek.MONDAY)
         assertEquals(2026, month.year)
         assertEquals(12, month.month)
         assertEquals(31, month.daysInMonth)
