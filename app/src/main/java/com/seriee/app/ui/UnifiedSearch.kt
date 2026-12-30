@@ -52,6 +52,7 @@ import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.MetadataResult
+import com.seriee.app.data.SearchOutcome
 import com.seriee.app.data.findLibraryItem
 import kotlinx.coroutines.delay
 
@@ -64,14 +65,34 @@ internal enum class UnifiedSearchType { All, Anime, Movie, Series }
  * rest of the app uses for AniList linkage. An AniList movie counts as
  * Anime, not Movie, so the chips stay mutually exclusive.
  */
-internal fun unifiedSearchTypeOf(source: String, type: MediaType): UnifiedSearchType = when {
+internal fun unifiedSearchTypeOf(
+    source: String,
+    type: MediaType,
+    tags: List<String> = emptyList(),
+): UnifiedSearchType = when {
     source.equals("AniList", ignoreCase = true) -> UnifiedSearchType.Anime
+    // TMDB/TVMaze/OMDb anime carries Animation/Anime genres
+    // (hunt9 #19): classify by tags, not source alone.
+    tags.any {
+        val tag = it.trim().lowercase(java.util.Locale.ROOT)
+        tag == "anime" || tag == "animation"
+    } -> UnifiedSearchType.Anime
     type == MediaType.Movie -> UnifiedSearchType.Movie
     else -> UnifiedSearchType.Series
 }
 
-internal fun UnifiedSearchType.matches(source: String, type: MediaType): Boolean =
-    this == UnifiedSearchType.All || this == unifiedSearchTypeOf(source, type)
+internal fun UnifiedSearchType.matches(
+    source: String,
+    type: MediaType,
+    tags: List<String> = emptyList(),
+): Boolean =
+    this == UnifiedSearchType.All || this == unifiedSearchTypeOf(source, type, tags)
+
+/** Diacritic-folded lowercase: "pokemon" matches "Pokémon". */
+internal fun foldSearchText(raw: String): String =
+    java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(java.util.Locale.ROOT)
 
 /** The two result sections of unified search, library first. */
 internal data class UnifiedSearchResults(
@@ -99,32 +120,33 @@ internal fun mergeUnifiedSearch(
     externalResults: List<MetadataResult>,
     type: UnifiedSearchType
 ): UnifiedSearchResults {
-    val needle = query.trim().lowercase()
+    val needle = foldSearchText(query.trim())
     if (needle.isEmpty()) return UnifiedSearchResults(emptyList(), emptyList())
 
     val library = libraryItems
         .filter { item ->
-            type.matches(item.source, item.type) &&
-                (item.title.lowercase().contains(needle) ||
-                    item.altTitles.any { it.lowercase().contains(needle) })
+            type.matches(item.source, item.type, item.tags) &&
+                (foldSearchText(item.title).contains(needle) ||
+                    item.altTitles.any { foldSearchText(it).contains(needle) })
         }
         .sortedWith(
             compareBy<MediaItem> {
+                val title = foldSearchText(it.title)
                 when {
-                    it.title.lowercase() == needle -> 0
-                    it.title.lowercase().startsWith(needle) -> 1
+                    title == needle -> 0
+                    title.startsWith(needle) -> 1
                     else -> 2
                 }
-            }.thenBy { it.title.lowercase() }
+            }.thenBy { foldSearchText(it.title) }
         )
 
     val seen = HashSet<String>()
     val external = externalResults.filter { result ->
-        type.matches(result.source, result.type) &&
+        type.matches(result.source, result.type, result.tags + result.communityTags) &&
             findLibraryItem(libraryItems, result) == null &&
             seen.add(
-                "${result.source.lowercase()}|${result.sourceId}|" +
-                    "${result.type}|${result.title.lowercase()}"
+                "${result.source.lowercase(java.util.Locale.ROOT)}|${result.sourceId}|" +
+                    "${result.type}|${foldSearchText(result.title)}"
             )
     }
 
@@ -141,7 +163,7 @@ internal fun mergeUnifiedSearch(
 @Composable
 internal fun UnifiedSearchDialog(
     libraryItems: List<MediaItem>,
-    onSearchExternal: suspend (String) -> Result<List<MetadataResult>>,
+    onSearchExternal: suspend (String) -> SearchOutcome,
     onOpenLibraryItem: (MediaItem) -> Unit,
     onAddExternal: (MetadataResult) -> Unit,
     onDismiss: () -> Unit
@@ -150,8 +172,9 @@ internal fun UnifiedSearchDialog(
     var query by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf(UnifiedSearchType.All) }
     var external by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
+    var externalQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var failedSources by remember { mutableStateOf<List<String>>(emptyList()) }
     // Rows added from this sheet stay visible with a check until the
     // library snapshot catches up and the merge moves them up top.
     var addedKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -165,26 +188,29 @@ internal fun UnifiedSearchDialog(
     // local) library section answers.
     LaunchedEffect(query) {
         val trimmed = query.trim()
+        // Clear stale rows + mark loading immediately (hunt9 #19):
+        // previous query's results must never show/add under a new one.
+        external = emptyList()
+        externalQuery = trimmed
+        failedSources = emptyList()
         if (trimmed.length < 2) {
-            external = emptyList()
             loading = false
-            failed = false
             return@LaunchedEffect
         }
-        delay(400)
         loading = true
-        failed = false
-        onSearchExternal(trimmed)
-            .onSuccess { external = it }
-            .onFailure {
-                external = emptyList()
-                failed = true
-            }
-        loading = false
+        delay(400)
+        val outcome = onSearchExternal(trimmed)
+        if (externalQuery == trimmed) {
+            external = outcome.results
+            failedSources = outcome.failedSources
+            loading = false
+        }
     }
 
-    val results = remember(query, libraryItems, external, type) {
-        mergeUnifiedSearch(query, libraryItems, external, type)
+    val currentExternal =
+        if (externalQuery == query.trim()) external else emptyList()
+    val results = remember(query, libraryItems, currentExternal, type) {
+        mergeUnifiedSearch(query, libraryItems, currentExternal, type)
     }
     val trimmed = query.trim()
 
@@ -346,10 +372,15 @@ internal fun UnifiedSearchDialog(
                                         )
                                     }
                                 }
-                            } else if (failed) {
+                            } else if (failedSources.isNotEmpty() &&
+                                results.external.isEmpty()
+                            ) {
                                 item {
                                     Text(
-                                        stringResource(R.string.unified_search_failed),
+                                        stringResource(
+                                            R.string.unified_search_failed_sources,
+                                            failedSources.joinToString(", ")
+                                        ),
                                         fontSize = 13.sp,
                                         color = p.muted,
                                         modifier = Modifier.padding(vertical = 12.dp)
@@ -369,18 +400,39 @@ internal fun UnifiedSearchDialog(
                                     )
                                 }
                             }
+                            if (failedSources.isNotEmpty() &&
+                                results.external.isNotEmpty()
+                            ) {
+                                item {
+                                    Text(
+                                        stringResource(
+                                            R.string.unified_search_partial_failed,
+                                            failedSources.joinToString(", ")
+                                        ),
+                                        fontSize = 13.sp,
+                                        color = p.muted,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
                             items(
                                 results.external,
-                                key = { "ext-${it.source}-${it.sourceId}-${it.title}" }
+                                key = {
+                                    "ext-${it.source}-${it.sourceId}-${it.type}-${it.title}"
+                                }
                             ) { result ->
-                                val key = "${result.source}|${result.sourceId}|${result.title}"
+                                val key =
+                                    "${result.source}|${result.sourceId}|${result.type}|${result.title}"
                                 val added = key in addedKeys
                                 UnifiedSearchRow(
                                     posterUrl = result.posterUrl,
                                     title = result.title,
                                     subtitle = listOf(
                                         stringResource(
-                                            when (unifiedSearchTypeOf(result.source, result.type)) {
+                                            when (unifiedSearchTypeOf(
+                                                result.source, result.type,
+                                                result.tags + result.communityTags
+                                            )) {
                                                 UnifiedSearchType.Anime ->
                                                     R.string.unified_search_type_anime
                                                 UnifiedSearchType.Movie -> R.string.type_movie

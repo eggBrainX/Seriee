@@ -85,9 +85,29 @@ internal class ComingSoonRefetcher(
         // earlier titles' updates (the caller only commits at the
         // end), while never re-reading would clobber edits made
         // while this (potentially long, sequential-network) batch runs.
+        // Hunt9 #6: remember only the schedule fields this batch
+        // applied, merged onto the freshest copy each iteration —
+        // replacing the whole item clobbered edits (rating, reminder
+        // toggle, title) made to an already-applied title while a
+        // later title was fetching.
         val appliedById = mutableMapOf<String, MediaItem>()
+        fun mergeApplied(fresh: MediaItem): MediaItem {
+            val applied = appliedById[fresh.id] ?: return fresh
+            return fresh.copy(
+                schedulePrecision = applied.schedulePrecision,
+                releaseDate = applied.releaseDate,
+                releaseYear = applied.releaseYear,
+                releaseMonth = applied.releaseMonth,
+                scheduleManual = applied.scheduleManual,
+                scheduleCheckedAt = maxOf(fresh.scheduleCheckedAt, applied.scheduleCheckedAt),
+                // Reminder: batch may arm a newly dated title, but a
+                // mid-batch explicit opt-out always wins.
+                reminderEnabled = if (fresh.reminderOptOut) false
+                    else fresh.reminderEnabled || applied.reminderEnabled,
+            )
+        }
         candidates.forEachIndexed { index, candidate ->
-            working = currentItems().map { appliedById[it.id] ?: it }
+            working = currentItems().map { mergeApplied(it) }
             val current = working.firstOrNull { it.id == candidate.id }
             if (current == null || !ReleaseSchedules.needsRefetch(current)) {
                 // Deleted, or given an exact date while the batch ran.
@@ -160,6 +180,64 @@ internal class ComingSoonRefetcher(
             }
             onProgress(index + 1, candidates.size, entries.toList())
         }
-        return ScheduleRefetchOutcome(working, entries, pending, newlyDated)
+        // Final merge onto the freshest library: titles deleted
+        // mid-batch stay deleted and are not notified (hunt9 #6).
+        val finalItems = currentItems().map { mergeApplied(it) }
+        val finalIds = finalItems.mapTo(HashSet()) { it.id }
+        return ScheduleRefetchOutcome(
+            finalItems, entries, pending,
+            newlyDated.filter { it.id in finalIds }
+                .map { dated -> finalItems.first { it.id == dated.id } },
+        )
+    }
+}
+
+/**
+ * Shared schedule fetch for the ViewModel batch and the daily
+ * background receiver (hunt9 #16): linked source first, exact-title
+ * search fallback. A fallback search where a source failed and no
+ * match was found is [ScheduleFetch.Failed], never NoSource — the
+ * old path stamped "no source" for 24h on a transient failure.
+ */
+internal object ScheduleFetcher {
+    suspend fun fetch(
+        item: MediaItem,
+        metadataRepo: MetadataRepository,
+        tmdbKey: String?,
+        omdbKey: String?,
+    ): ScheduleFetch {
+        if (item.source.isNotBlank() && item.sourceId.isNotBlank()) {
+            val linked = metadataRepo.fetchReleaseSchedule(
+                item, tmdbKey = tmdbKey, omdbKey = omdbKey
+            )
+            if (linked !is ScheduleFetch.NoSource) return linked
+        }
+        val outcome = metadataRepo.searchWithOutcome(
+            item.title, tmdbKey = tmdbKey, omdbKey = omdbKey
+        )
+        fun normalize(value: String) =
+            value.trim().replace(Regex("\\s+"), " ")
+                .lowercase(java.util.Locale.ROOT)
+        val names = (listOf(item.title) + item.altTitles)
+            .map { normalize(it) }.toSet()
+        val match = outcome.results.firstOrNull { result ->
+            result.type == item.type &&
+                (normalize(result.title) in names ||
+                    result.altTitles.any { normalize(it) in names }) &&
+                (ReleaseSchedules.releaseYear(item) == null ||
+                    result.releaseSchedule().year == null ||
+                    result.releaseSchedule().year ==
+                        ReleaseSchedules.releaseYear(item) ||
+                    result.year.toIntOrNull() ==
+                        ReleaseSchedules.releaseYear(item))
+        }
+        if (match == null) {
+            return if (outcome.failedSources.isNotEmpty()) {
+                ScheduleFetch.Failed
+            } else {
+                ScheduleFetch.NoSource
+            }
+        }
+        return ScheduleFetch.Found(match.releaseSchedule(), match.source)
     }
 }

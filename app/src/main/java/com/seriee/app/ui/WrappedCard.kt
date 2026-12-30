@@ -69,9 +69,12 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
         if (years.isNotEmpty() && selectedYear !in years) selectedYear = years.first()
     }
     val year = if (selectedYear in years) selectedYear else years.first()
-    val wrapped = remember(items, history, year) {
-        YearWrappedCalculator.calculate(items, history, year)
-    }
+    // Off-composition (hunt10 L7): heavy history walks must not run
+    // on the main thread during composition.
+    val (wrappedOrNull, wrappedPending) = rememberBackgroundComputed(
+        "wrapped", listOf(items, history, year)
+    ) { YearWrappedCalculator.calculate(items, history, year) }
+    val wrapped = wrappedOrNull
     val context = LocalContext.current
     val shareTextChooserTitle = stringResource(R.string.wrapped_share_text)
     val scope = rememberCoroutineScope()
@@ -98,7 +101,14 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
                 }
             }
 
-            if (wrapped.isEmpty) {
+            if (wrapped == null || wrappedPending && wrapped.isEmpty) {
+                Text(
+                    stringResource(R.string.fetch_loading),
+                    fontFamily = mono,
+                    fontSize = 13.sp,
+                    color = p.muted
+                )
+            } else if (wrapped.isEmpty) {
                 Text(
                     stringResource(R.string.wrapped_empty, year),
                     fontFamily = mono,

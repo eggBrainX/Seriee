@@ -63,6 +63,9 @@ data class CustomThemeExtras(
     ).any { it != null }
 
     fun toJson(): String = org.json.JSONObject().apply {
+        // NaN/Infinity must never reach JSONObject.put (it throws).
+        fun finite(v: Float, fallback: Float) =
+            if (v.isFinite()) v else fallback
         // Must not be named `put`: a local `put(String, Long?)` would shadow
         // JSONObject.put and call itself forever (StackOverflowError).
         fun putColor(key: String, v: Long?) { if (v != null) put(key, v) }
@@ -72,9 +75,9 @@ data class CustomThemeExtras(
         putColor("reminder", reminder); putColor("star", star)
         imagePath?.let { put("imagePath", it) }
         put("imageEnabled", imageEnabled)
-        put("imageDim", imageDim.toDouble())
-        put("imageBlur", imageBlur.toDouble())
-        put("surfaceOpacity", surfaceOpacity.toDouble())
+        put("imageDim", finite(imageDim, 0.35f).toDouble())
+        put("imageBlur", finite(imageBlur, 0f).toDouble())
+        put("surfaceOpacity", finite(surfaceOpacity, 0.72f).toDouble())
     }.toString()
 
     companion object {
@@ -88,10 +91,23 @@ data class CustomThemeExtras(
                 val o = org.json.JSONObject(raw)
                 // Same alpha guard as theme codes: a restored backup must
                 // not resurrect near-invisible text/surfaces either.
-                fun color(key: String): Long? =
-                    if (o.has(key)) clampThemeAlpha(
-                        o.getLong(key) and 0xFFFFFFFFL, minAlphaForExtra(key)
-                    ) else null
+                // Per-field tolerance (hunt10 L5): one wrong-typed
+                // colour drops that field, not the whole extras
+                // object (image path included).
+                fun color(key: String): Long? {
+                    if (!o.has(key) || o.isNull(key)) return null
+                    val raw = when (val v = o.opt(key)) {
+                        is Number -> v.toLong()
+                        else -> return null
+                    }
+                    return clampThemeAlpha(
+                        raw and 0xFFFFFFFFL, minAlphaForExtra(key)
+                    )
+                }
+                fun tuning(key: String, fallback: Float, range: ClosedFloatingPointRange<Float>): Float {
+                    val v = o.optDouble(key, fallback.toDouble())
+                    return if (v.isFinite()) v.toFloat().coerceIn(range) else fallback
+                }
                 val d = CustomThemeExtras()
                 CustomThemeExtras(
                     text = color("text"), muted = color("muted"), card = color("card"),
@@ -101,9 +117,9 @@ data class CustomThemeExtras(
                     reminder = color("reminder"), star = color("star"),
                     imagePath = o.optString("imagePath", "").ifBlank { null },
                     imageEnabled = o.optBoolean("imageEnabled", d.imageEnabled),
-                    imageDim = o.optDouble("imageDim", d.imageDim.toDouble()).toFloat().coerceIn(0f, 0.85f),
-                    imageBlur = o.optDouble("imageBlur", d.imageBlur.toDouble()).toFloat().coerceIn(0f, 25f),
-                    surfaceOpacity = o.optDouble("surfaceOpacity", d.surfaceOpacity.toDouble()).toFloat().coerceIn(0.25f, 1f)
+                    imageDim = tuning("imageDim", d.imageDim, 0f..0.85f),
+                    imageBlur = tuning("imageBlur", d.imageBlur, 0f..25f),
+                    surfaceOpacity = tuning("surfaceOpacity", d.surfaceOpacity, 0.25f..1f)
                 )
             }.getOrDefault(CustomThemeExtras())
         }
@@ -176,9 +192,12 @@ object ThemePresetCodec {
             "glass" to if (preset.glass) "1" else "0",
             "contrast" to if (preset.highContrast) "1" else "0",
             "flat" to if (preset.reduceTransparency) "1" else "0",
-            "neo" to preset.neoTone,
-            "metro" to preset.metroAccent,
-            "cyber" to preset.cyberAccent
+            // Validate names on encode too: an invalid stored name
+            // containing ;/= must not produce an undecodable code
+            // or inject fields (hunt10 L5).
+            "neo" to (canonicalName(preset.neoTone, NEO_TONES) ?: "Yellow"),
+            "metro" to (canonicalName(preset.metroAccent, METRO_ACCENTS) ?: "Cyan"),
+            "cyber" to (canonicalName(preset.cyberAccent, CYBER_ACCENTS) ?: "Cyan")
         )
         preset.posterAccent?.let { fields["pa"] = if (it) "1" else "0" }
         preset.animatedPoster?.let { fields["ap"] = if (it) "1" else "0" }
@@ -192,9 +211,17 @@ object ThemePresetCodec {
             "t_warning" to x.warning, "t_danger" to x.danger, "t_info" to x.info,
             "t_reminder" to x.reminder, "t_star" to x.star
         ).forEach { (k, v) -> if (v != null) fields[k] = hex(v) }
-        fields["i_dim"] = "%.2f".format(java.util.Locale.US, x.imageDim)
-        fields["i_blur"] = "%.1f".format(java.util.Locale.US, x.imageBlur)
-        fields["i_op"] = "%.2f".format(java.util.Locale.US, x.surfaceOpacity)
+        fun finite(v: Float, fallback: Float) =
+            if (v.isFinite()) v else fallback
+        fields["i_dim"] = "%.2f".format(
+            java.util.Locale.US, finite(x.imageDim, 0.35f).coerceIn(0f, 0.85f)
+        )
+        fields["i_blur"] = "%.1f".format(
+            java.util.Locale.US, finite(x.imageBlur, 0f).coerceIn(0f, 25f)
+        )
+        fields["i_op"] = "%.2f".format(
+            java.util.Locale.US, finite(x.surfaceOpacity, 0.72f).coerceIn(0.25f, 1f)
+        )
         return "$PREFIX;" + fields.entries.joinToString(";") { "${it.key}=${it.value}" }
     }
 
@@ -406,19 +433,35 @@ internal fun clampThemeAlpha(value: Long, minAlpha: Int): Long {
  * replaced file is revalidated while steady-state reads stay a stat.
  */
 private object BackdropFileValidity {
-    private var key: String? = null
-    private var valid: Boolean = false
+    // Bounded multi-entry cache (hunt10 L5): alternating paths no
+    // longer re-decode bounds on every palette resolve. Key includes
+    // a header hash so a same-length/same-mtime replacement is
+    // revalidated.
+    private val cache = LinkedHashMap<String, Boolean>()
 
     @Synchronized
     fun isDecodable(path: String): Boolean {
         val file = java.io.File(path)
         if (!file.isFile) return false
-        val candidate = "$path|${file.length()}|${file.lastModified()}"
-        if (candidate == key) return valid
+        val headerHash = runCatching {
+            file.inputStream().use { stream ->
+                val buf = ByteArray(64)
+                var read = 0
+                while (read < buf.size) {
+                    val n = stream.read(buf, read, buf.size - read)
+                    if (n < 0) break
+                    read += n
+                }
+                buf.copyOf(read).contentHashCode()
+            }
+        }.getOrDefault(0)
+        val candidate =
+            "$path|${file.length()}|${file.lastModified()}|$headerHash"
+        cache[candidate]?.let { return it }
         // Magic bytes first: a corrupt/truncated file is rejected even
         // where a decoder is lenient, and the check stays pure Kotlin.
         val magicOk = hasImageMagic(file)
-        valid = if (!magicOk) {
+        val valid = if (!magicOk) {
             false
         } else {
             // Bounds decode confirms the header is not lying. It returns
@@ -433,7 +476,8 @@ private object BackdropFileValidity {
                 bounds.outWidth > 0 && bounds.outHeight > 0
             }.getOrDefault(true)
         }
-        key = candidate
+        cache[candidate] = valid
+        while (cache.size > 8) cache.remove(cache.keys.first())
         return valid
     }
 }
@@ -444,8 +488,17 @@ internal fun isDecodableBackdropFile(path: String): Boolean =
 /** True when [file] starts with a known image signature (JPEG/PNG/WebP/GIF/BMP/HEIF-AVIF). */
 internal fun hasImageMagic(file: java.io.File): Boolean {
     val header = ByteArray(12)
+    // A single read() may return short; loop until full or EOF.
     val read = runCatching {
-        file.inputStream().use { it.read(header) }
+        file.inputStream().use { stream ->
+            var total = 0
+            while (total < header.size) {
+                val n = stream.read(header, total, header.size - total)
+                if (n < 0) break
+                total += n
+            }
+            total
+        }
     }.getOrDefault(-1)
     if (read < 3) return false
     fun byteAt(index: Int): Int = header[index].toInt() and 0xFF

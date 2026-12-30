@@ -53,6 +53,11 @@
             android:name=".reminder.AiScheduledReceiver"
             android:exported="false" />
 
+        <!-- Daily background Coming Soon date check (hunt9 #16). -->
+        <receiver
+            android:name=".reminder.ComingSoonPeriodicReceiver"
+            android:exported="false" />
+
         <!-- Protected system broadcasts only, so non-exported still receives
              them; re-arms reminders + widget refresh (issue #152). -->
         <receiver
@@ -62,6 +67,8 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
 

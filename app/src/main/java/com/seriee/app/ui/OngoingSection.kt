@@ -66,6 +66,9 @@ internal fun OngoingSection(
     val schedule = OngoingSeasonRules.weeklySchedule(item, zone)
     var dayMenu by remember(item.id) { mutableStateOf(false) }
 
+    val ongoingAiredA11y = stringResource(
+        R.string.ongoing_season_aired_a11y, active.number, aired
+    )
     Spacer(Modifier.height(16.dp))
     Text(
         stringResource(R.string.ongoing_section),
@@ -85,7 +88,7 @@ internal fun OngoingSection(
             ) + if (badges.isEmpty()) "" else " · " + badges.joinToString(" · "),
         fontSize = 14.sp, color = p.text,
         modifier = Modifier.semantics {
-            contentDescription = "Season ${active.number}, $aired aired"
+            contentDescription = ongoingAiredA11y
         },
     )
     if (catchUp > 0) {
@@ -98,11 +101,23 @@ internal fun OngoingSection(
         )
     }
     val nextAir = OngoingSeasonRules.projectedNextAir(item, now, zone)
-    if (nextAir != null && item.nextEpisode != null) {
+    // Projected weekly date belongs to aired+1, not the stale stored
+    // nextEpisode (hunt9 #17); a future stored airtime keeps its own.
+    val projectedSeason = OngoingSeasonRules.reminderSeason(item) ?: active
+    val projectedEpisode = if (item.nextAirAt != null && item.nextAirAt > now) {
+        item.nextEpisode
+    } else {
+        (OngoingSeasonRules.airedCount(item, projectedSeason, now) + 1)
+            .takeIf { projectedSeason.totalEp <= 0 || it <= projectedSeason.totalEp }
+    }
+    if (nextAir != null && projectedEpisode != null) {
         Text(
             stringResource(
                 R.string.ongoing_next_episode,
-                item.nextEpisodeSeason ?: active.number, item.nextEpisode,
+                if (item.nextAirAt != null && item.nextAirAt > now) {
+                    item.nextEpisodeSeason ?: active.number
+                } else projectedSeason.number,
+                projectedEpisode,
                 ReminderScheduler.formatReleaseDate(
                     androidx.compose.ui.platform.LocalContext.current, nextAir
                 ),
@@ -123,7 +138,10 @@ internal fun OngoingSection(
             fontSize = 13.sp, color = p.muted,
         )
     }
-    val stats = remember(item.id, history, now) { OngoingSeasonRules.stats(item, history, now, zone) }
+    val stats = remember(
+        item.id, history, now, item.scheduleOverrideDay,
+        item.scheduleOverrideMinute, item.nextAirAt, item.lastAiredAt,
+    ) { OngoingSeasonRules.stats(item, history, now, zone) }
     if (stats.sampled > 0) {
         Text(
             stringResource(R.string.ongoing_stats, stats.dayHPercent, stats.weeklyStreak),
@@ -148,7 +166,9 @@ internal fun OngoingSection(
                 }
             )
             OngoingChip(label, selected = item.reminderTiming == timing) {
-                onUpdate(item.copy(reminderTiming = timing, reminderEnabled = true))
+                // Timing choice must not silently re-enable an
+                // opted-out reminder (hunt9 #17).
+                onUpdate(item.copy(reminderTiming = timing))
             }
         }
     }
@@ -166,14 +186,14 @@ internal fun OngoingSection(
         ) { onUpdate(item.copy(reminderSeason = null)) }
         item.effectiveSeasons.forEach { season ->
             OngoingChip("S${season.number}", selected = item.reminderSeason == season.number) {
-                onUpdate(item.copy(reminderSeason = season.number, reminderEnabled = true))
+                onUpdate(item.copy(reminderSeason = season.number))
             }
         }
     }
 
     OngoingToggle(
         stringResource(R.string.ongoing_follow_next), item.followNextSeason,
-    ) { onUpdate(item.copy(followNextSeason = it, reminderEnabled = item.reminderEnabled || it)) }
+    ) { onUpdate(item.copy(followNextSeason = it)) }
     OngoingToggle(
         stringResource(R.string.ongoing_spoiler_guard), item.spoilerGuardUnaired,
     ) { onUpdate(item.copy(spoilerGuardUnaired = it)) }

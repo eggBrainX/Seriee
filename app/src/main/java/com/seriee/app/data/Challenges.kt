@@ -68,10 +68,12 @@ object Challenges {
         items: List<MediaItem>,
         history: List<WatchEvent>,
         month: YearMonth,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Long = System.currentTimeMillis()
     ): List<ChallengeProgress> {
         val byId = items.associateBy { it.id }
-        val dated = history.mapNotNull { event ->
+        // Hunt10 M1: future-dated events earn nothing yet.
+        val dated = history.filter { it.watchedAt in 1..now }.mapNotNull { event ->
             val date = runCatching {
                 Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
             }.getOrNull()?.takeIf { it.year in 1..9999 } ?: return@mapNotNull null
@@ -92,7 +94,9 @@ object Challenges {
                 if (season.totalEp <= 0) return@mapNotNull null
                 val total = season.totalEp
                 if (season.currentEp >= total && event.episode >= total) {
-                    event.itemId to event.season
+                    // Dedupe on the coerced season (0 and 1 are the
+                    // same season).
+                    event.itemId to event.season.coerceAtLeast(1)
                 } else null
             }
             .distinct().size
@@ -102,7 +106,10 @@ object Challenges {
                 .map { it.trim().lowercase(Locale.ROOT) }
                 .filter { it.isNotEmpty() }
                 .toSet()
-        val newGenres = (tagsOf(inMonth) - tagsOf(beforeMonth)).size
+        // Hunt10 M4: in the first retained month every genre is
+        // trivially "new" — that is not an achievement.
+        val newGenres = if (beforeMonth.isEmpty()) 0
+            else (tagsOf(inMonth) - tagsOf(beforeMonth)).size
 
         val watchDays = inMonth.map { it.first }.distinct().sorted()
         var longestStreak = 0
@@ -114,21 +121,19 @@ object Challenges {
             previous = day
         }
 
-        // A streak run crossing the month boundary reaches the target in
-        // the later month, not the one it started in: credit the month
-        // where the run hits the target (the in-month segment alone
-        // could never reach 7 on either side of the boundary).
-        var creditedStreak = 0
+        // Hunt10 M4: progress is the longest run touching this
+        // month, counting the segment carried in from last month —
+        // a 13-day run crossing the boundary shows 13 (capped by
+        // target display), not just its in-month tail.
         run = 0
         previous = null
         for (day in dated.map { it.first }.distinct().sorted()) {
             run = if (previous != null && day == previous.plusDays(1)) run + 1 else 1
-            if (run == ChallengeId.Streak7.target && YearMonth.from(day) == month) {
-                creditedStreak = run
+            if (YearMonth.from(day) == month && run > longestStreak) {
+                longestStreak = run
             }
             previous = day
         }
-        if (creditedStreak > longestStreak) longestStreak = creditedStreak
 
         val ratedWatched = inMonth
             .map { it.second.itemId }
@@ -142,7 +147,9 @@ object Challenges {
 
         val episodes = inMonth
             .filter { it.second.type == MediaType.Series }
-            .sumOf { it.second.count.coerceAtLeast(0) }
+            // Corrupt counts drop, never amplify — same rule as
+            // every other aggregator's positive-count handling.
+            .sumOf { it.second.count.takeIf { c -> c > 0 } ?: 0 }
 
         val values = mapOf(
             ChallengeId.FinishSeason to finishedSeasons,
@@ -168,9 +175,10 @@ object Challenges {
         items: List<MediaItem>,
         history: List<WatchEvent>,
         currentMonth: YearMonth,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Long = System.currentTimeMillis()
     ): List<EarnedBadge> {
-        val months = history
+        val months = history.filter { it.watchedAt in 1..now }
             .mapNotNull { event ->
                 runCatching {
                     YearMonth.from(Instant.ofEpochMilli(event.watchedAt).atZone(zone))
@@ -181,7 +189,7 @@ object Challenges {
             .filter { it <= currentMonth }
             .sortedDescending()
             .flatMap { month ->
-                progressForMonth(items, history, month, zone)
+                progressForMonth(items, history, month, zone, now)
                     .filter { it.done }
                     .map { EarnedBadge(it.id, month) }
             }

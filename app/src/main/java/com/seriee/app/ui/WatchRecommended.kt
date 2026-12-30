@@ -65,8 +65,11 @@ private sealed interface LastRecommendationAction {
     val candidate: MetadataResult
     data class Skipped(override val candidate: MetadataResult) :
         LastRecommendationAction
-    data class Added(override val candidate: MetadataResult) :
-        LastRecommendationAction
+    data class Added(
+        override val candidate: MetadataResult,
+        /** Library ids matching the candidate BEFORE the add. */
+        val preExistingIds: Set<String>,
+    ) : LastRecommendationAction
 }
 
 /**
@@ -107,10 +110,23 @@ fun WatchRecommendedCard(
     }
 
     fun add(candidate: MetadataResult) {
+        // Hunt10 H2: remember what already matched before adding, so
+        // Undo can never delete a pre-existing entry, and feedback
+        // boost is recorded only when the add actually creates one.
+        val preExisting = list.filter {
+            it.source == candidate.source &&
+                it.sourceId == candidate.sourceId &&
+                it.type == candidate.type &&
+                candidate.sourceId.isNotBlank()
+        }.map { it.id }.toSet()
         onAddFromMetadata(candidate)
-        feedback = feedback.withAdd(candidate)
-        repo.saveRecommendationFeedback(feedback)
-        lastAction = LastRecommendationAction.Added(candidate)
+        if (preExisting.isEmpty()) {
+            feedback = feedback.withAdd(candidate)
+            repo.saveRecommendationFeedback(feedback)
+            lastAction = LastRecommendationAction.Added(candidate, preExisting)
+        } else {
+            lastAction = null
+        }
     }
 
     fun undo() {
@@ -125,15 +141,34 @@ fun WatchRecommendedCard(
                 // Plan-to-Watch/Coming-Soon entry we created; if the user
                 // already started or moved it, deleting would lose data.
                 val added = list.firstOrNull {
-                    it.source == action.candidate.source &&
+                    it.id !in action.preExistingIds &&
+                        it.source == action.candidate.source &&
                         it.sourceId == action.candidate.sourceId &&
+                        it.type == action.candidate.type &&
                         action.candidate.sourceId.isNotBlank()
                 }
-                if (added != null &&
+                // Untouched means NO user edits at all — rating, tags,
+                // notes, lists, poster, reminder, pin (hunt10 H2).
+                val untouched = added != null &&
                     added.watchedEpisodes == 0 &&
                     (added.status == WatchStatus.PlanToWatch ||
-                        added.status == WatchStatus.ComingSoon)
-                ) {
+                        added.status == WatchStatus.ComingSoon) &&
+                    added.rating == 0 &&
+                    added.episodeRatings.isEmpty() &&
+                    added.episodeNotes.isEmpty() &&
+                    added.seasonRatings.isEmpty() &&
+                    added.lists.isEmpty() &&
+                    added.shareComment.isBlank() &&
+                    !added.pinned &&
+                    !added.reminderOptOut &&
+                    added.tags.all { tag ->
+                        action.candidate.tags.any {
+                            it.equals(tag, ignoreCase = true)
+                        }
+                    } &&
+                    (added.poster.isBlank() ||
+                        added.poster == action.candidate.posterUrl)
+                if (untouched) {
                     onRemoveFromMetadata(action.candidate)
                     feedback = feedback.withoutAdd(action.candidate)
                     repo.saveRecommendationFeedback(feedback)

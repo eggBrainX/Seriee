@@ -611,7 +611,7 @@ private fun SeasonalChartSection(
     onRequestRemove: (MetadataResult) -> Unit
 ) {
     val p = LocalPalette.current
-    val current = remember { SeasonalSelection.current() }
+    val current = remember(selection) { SeasonalSelection.current() }
     // The selection whose results last finished loading. While a
     // different selection is loading, whatever is in [results] cannot
     // be shown under the new season/year header — it may still be the

@@ -63,7 +63,12 @@ object AiringRules {
             airing = info.airing,
             airingStarted = info.airingStarted,
             nextEpisode = info.nextEpisode,
-            nextEpisodeSeason = info.nextEpisodeSeason,
+            // AniList fetchAiring cannot know the local season number;
+            // a null here must not erase the stored season (hunt9 #3),
+            // or activeSeason falls back to S1 and S2 episode numbers
+            // are applied to S1 totals. Only a source that actually
+            // reports a season (TVMaze) replaces it.
+            nextEpisodeSeason = info.nextEpisodeSeason ?: item.nextEpisodeSeason,
             nextAirAt = info.nextAirAt,
             lastAiredEpisode = info.lastAiredEpisode
                 ?: (if (justAired) item.nextEpisode else null)
@@ -90,6 +95,16 @@ object AiringRules {
     fun repairComingSoon(item: MediaItem, now: Long): MediaItem? {
         if (item.status != WatchStatus.ComingSoon) return null
         if (!item.airing || item.airingCheckedAt <= 0) return null
+        // Hunt9 #2: airing=true alone is not evidence the premiere
+        // happened — TVMaze "Running" / AniList RELEASING titles can
+        // have episode 1 still in the future. Repair only once the
+        // source says something aired, or the next airtime itself is
+        // already past; otherwise the title flips to Watching before
+        // its premiere and loses its premiere reminder.
+        val premierePassed = item.airingStarted ||
+            (item.nextAirAt != null && item.nextAirAt <= now) ||
+            item.lastAiredAt != null
+        if (!premierePassed) return null
         // Month-year/TBA titles repair too: airing=true means the
         // source says it is releasing now, whatever precision the
         // stored schedule had. The stale check below reads a missing

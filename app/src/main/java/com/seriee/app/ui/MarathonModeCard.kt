@@ -75,7 +75,12 @@ fun MarathonModeCard(
     // A plan whose title was deleted simply reads as "no marathon" here;
     // the next start overwrites it. Nothing is auto-cleared so a restore
     // that brings the title back also revives the countdown.
-    val today = remember(now) { LocalDate.now() }
+    // Derive from the ticking `now`, not the wall clock at
+    // recomposition, so timezone travel cannot show yesterday.
+    val today = remember(now) {
+        java.time.Instant.ofEpochMilli(now)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    }
     val status = if (plan != null && item != null) {
         remember(plan, item, today) { MarathonMode.status(plan, item, today) }
     } else null

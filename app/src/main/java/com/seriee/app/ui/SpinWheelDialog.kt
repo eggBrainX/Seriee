@@ -104,11 +104,12 @@ private val SpinFiltersSaver = mapSaver<SpinFilters>(
             statuses = (saved["statuses"] as? String).orEmpty().split(',')
                 .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }
                 .toSet(),
-            tag = saved["tag"] as String?,
+            tag = saved["tag"] as? String,
             type = (saved["type"] as? String)?.let {
                 runCatching { MediaType.valueOf(it) }.getOrNull()
             },
-            maxDurationMin = saved["maxDurationMin"] as Int?,
+            maxDurationMin = (saved["maxDurationMin"] as? Number)?.toInt()
+                ?.takeIf { it in 1..1440 },
             excludeRecent = saved["excludeRecent"] as? Boolean ?: true,
         )
     },
@@ -151,7 +152,11 @@ fun SpinWheelDialog(
     val spinPrefs = remember {
         context.getSharedPreferences("spin_wheel", android.content.Context.MODE_PRIVATE)
     }
-    val persisted = remember { decodeSpinState(spinPrefs.getString("state", null)) }
+    val persisted = remember {
+        decodeSpinState(
+            runCatching { spinPrefs.getString("state", null) }.getOrNull()
+        )
+    }
     var filters by rememberSaveable(stateSaver = SpinFiltersSaver) {
         mutableStateOf(persisted?.filters ?: SpinFilters())
     }
@@ -174,7 +179,13 @@ fun SpinWheelDialog(
         spinCandidates(items, filters, recentIds)
     }
     var segmentIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    val segments = segmentIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
+    // Frozen segment snapshot while spinning / showing a result
+    // (hunt10 M12): live library writes must not redraw the wheel
+    // under the pointer mid-animation.
+    var lockedSegments by remember { mutableStateOf<List<MediaItem>?>(null) }
+    val liveSegments = segmentIds.distinct()
+        .mapNotNull { id -> items.firstOrNull { it.id == id } }
+    val segments = lockedSegments ?: liveSegments
     // Saveable so the preview effects below stay locked out after a
     // mid-spin recreation until the restore effect lands the winner.
     var spinning by rememberSaveable { mutableStateOf(false) }
@@ -228,6 +239,7 @@ fun SpinWheelDialog(
             return@LaunchedEffect
         }
         if (!spinning) {
+            lockedSegments = null
             segmentIds = spinPreviewSegments(spinCandidates(items, filters, recentIds)).map { it.id }
             resultId = null
             pendingWinnerId = null
@@ -237,6 +249,7 @@ fun SpinWheelDialog(
     }
     LaunchedEffect(items) {
         if (!spinning && resultId == null) {
+            lockedSegments = null
             segmentIds = spinPreviewSegments(spinCandidates(items, filters, recentIds)).map { it.id }
         }
     }
@@ -250,6 +263,7 @@ fun SpinWheelDialog(
         val winnerIndex = pickSpinWinnerIndex(pool.size, Random.Default)
         val (wheel, winnerSegment) = spinWheelSegments(pool, winnerIndex, Random.Default)
         segmentIds = wheel.map { it.id }
+        lockedSegments = wheel
         resultId = null
         spinning = true
         val target = spinTargetRotation(
@@ -266,6 +280,9 @@ fun SpinWheelDialog(
         pendingTarget = target
         wheelRotation = target
         scope.launch {
+            // Normalise accumulated rotation so Float precision does
+            // not degrade after many spins.
+            rotation.snapTo(rotation.value.mod(360f))
             if (reduceMotion) {
                 rotation.snapTo(target)
             } else {
@@ -279,6 +296,7 @@ fun SpinWheelDialog(
             }
             val winner = pool[winnerIndex]
             resultId = winner.id
+            wheelRotation = target.mod(360f)
             pendingWinnerId = null
             recentIds.remove(winner.id)
             recentIds.add(0, winner.id)

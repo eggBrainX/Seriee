@@ -17,6 +17,8 @@
     <string name="unified_search_hint">Ketik untuk mencari di pustaka. Sumber eksternal (AniList, TVMaze, TMDB, OMDb bila tersedia) dicari mulai 2 karakter.</string>
     <string name="unified_search_loading">Mencari di sumber eksternal…</string>
     <string name="unified_search_failed">Pencarian eksternal gagal. Periksa koneksi lalu coba lagi.</string>
+    <string name="unified_search_failed_sources">Pencarian gagal di %1$s. Periksa koneksi lalu coba lagi.</string>
+    <string name="unified_search_partial_failed">Sebagian sumber gagal (%1$s) — menampilkan hasil sebagian.</string>
     <string name="unified_search_no_results">Tidak ada hasil untuk "%1$s"</string>
     <string name="unified_search_add">Tambah %1$s ke pustaka</string>
     <string name="unified_search_added">Ditambahkan</string>
@@ -56,10 +58,10 @@
     <string name="unfinished_later">Nanti</string>
     <string name="unfinished_dismiss">Tutup</string>
     <string name="unfinished_more">+%1$d judul lain yang berhenti</string>
-    <string name="season_winter">Winter</string>
-    <string name="season_spring">Spring</string>
-    <string name="season_summer">Summer</string>
-    <string name="season_fall">Fall</string>
+    <string name="season_winter">Musim Dingin</string>
+    <string name="season_spring">Musim Semi</string>
+    <string name="season_summer">Musim Panas</string>
+    <string name="season_fall">Musim Gugur</string>
     <string name="chart_sort_popularity">Populer</string>
     <string name="chart_sort_score">Skor</string>
     <string name="chart_sort_airing">Segera tayang</string>
@@ -90,7 +92,7 @@
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>
-    <string name="theme">Look &amp; Feel</string>
+    <string name="theme">Tampilan &amp; Nuansa</string>
     <string name="language">Bahasa</string>
     <string name="more_options">Opsi lainnya</string>
 
@@ -162,8 +164,8 @@
     <string name="library_view_button_desc">Tampilan: %1$s. Ketuk untuk mengganti tampilan, tekan lama untuk memilih tampilan.</string>
     <string name="library_view_picker_title">Tampilan Library</string>
     <string name="library_tool_in_library">Toolbar Library</string>
-    <string name="library_tools">Tools</string>
-    <string name="library_tools_title">Tools Library</string>
+    <string name="library_tools">Alat</string>
+    <string name="library_tools_title">Alat Pustaka</string>
     <string name="library_tool_countdown_desc">Pilih judul hitung mundur</string>
     <string name="library_tool_import_desc">Dari file / layanan</string>
     <string name="library_tool_scan_desc">Cari file episode lokal</string>
@@ -193,7 +195,7 @@
     <string name="discard">Buang</string>
     <string name="keep_editing">Lanjut mengedit</string>
     <string name="add_to_seriee">Tambah ke Seriee</string>
-    <string name="edit_media">Edit Media</string>
+    <string name="edit_media">Ubah Media</string>
     <string name="title_label">Judul Film / Serial *</string>
     <string name="title_placeholder">Contoh: Arcane</string>
     <string name="type_label">Tipe</string>
@@ -329,6 +331,16 @@
     <string name="no_schedule">Belum ada jadwal</string>
     <string name="already_aired">Sudah tayang</string>
     <string name="airs_in_days">Tayang dalam %1$d hari lagi</string>
+    <string name="reminder_episode_upcoming_title">Episode %1$d tayang %2$s</string>
+    <string name="reminder_upcoming_title">%1$s tayang %2$s</string>
+    <string name="reminder_upcoming_body">%1$s \"%2$s\" tayang %3$s.</string>
+    <string name="ongoing_season_aired_a11y">Season %1$d, %2$d sudah tayang</string>
+    <plurals name="airs_in_days_plural">
+        <item quantity="other">Tayang dalam %1$d hari</item>
+    </plurals>
+    <plurals name="stale_reminder_body_plural">
+        <item quantity="other">Jeda %1$d hari • %2$d/%3$d episode. Lanjutkan lagi kapan kamu siap.</item>
+    </plurals>
     <string name="airs_in_hours">Tayang dalam %1$d jam lagi</string>
     <string name="airs_in_minutes">Tayang dalam %1$d menit lagi</string>
     <string name="airs_soon">Segera tayang</string>
@@ -419,7 +431,7 @@
     <string name="update_notes_new">Baru</string>
     <string name="update_notes_fixes">Perbaikan</string>
     <string name="update_notes_other">Lainnya</string>
-    <string name="update_download_install">Download &amp; install</string>
+    <string name="update_download_install">Unduh &amp; pasang</string>
     <string name="update_skip_version">Lewati versi ini</string>
     <string name="update_downloading_title">Mengunduh pembaruan</string>
     <string name="update_in_progress">Berlangsung</string>
@@ -577,7 +589,7 @@
     <!-- Widget layar utama -->
     <string name="widget_description">Progres Sedang Ditonton dan tombol cepat +1 episode</string>
     <string name="widget_empty">Belum ada tayangan Sedang Ditonton</string>
-    <string name="widget_watching_count">%1$d watching</string>
+    <string name="widget_watching_count">%1$d ditonton</string>
     <string name="airing_episode_short">Ep %1$d · %2$s</string>
     <string name="airing_episode_only">Ep %1$d</string>
     <string name="airing_episode_from_schedule">Ep %1$d · dari jadwal tayang</string>
@@ -785,7 +797,7 @@
     <string name="sort_year">Tahun rilis</string>
     <string name="sort_episodes">Jumlah episode</string>
     <string name="type_anime">Anime</string>
-    <string name="library_header_title">Library</string>
+    <string name="library_header_title">Pustaka</string>
     <string name="library_header_counts">%1$d judul · %2$d sedang tayang</string>
     <string name="library_filters">Filter</string>
     <string name="library_filters_active">Filter (%1$d)</string>
@@ -901,6 +913,7 @@
         <item>@string/changelog_131</item>
         <item>@string/changelog_139</item>
         <item>@string/changelog_141</item>
+        <item>@string/changelog_142</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2395,4 +2408,5 @@
     <string name="changelog_139">Pengamanan asisten AI: API key, model, endpoint, dan persetujuan privasi kini disimpan per provider, jadi ganti provider tidak akan pernah mengirim key provider lain ke host yang salah, dan redirect ditolak. Pratinjau rencana menunjukkan setiap field lama → baru (termasuk warna tema dan dampak otomasi) sebelum kamu menyetujui; mode hanya-baca dan hanya-saran benar-benar tidak bisa menerapkan perubahan, dan tema/otomasi/memori/terjadwal masing-masing punya izin sendiri. Berbagi mati kini benar-benar tidak mengirim Library, konteks, atau memori. Judul non-Latin tidak lagi disangka duplikat, lampiran dicek ukurannya saat dimuat, hapus via AI menjaga poster untuk Urungkan, dan Urungkan mencakup tema/otomasi/memori/pemeriksaan terjadwal tanpa menimpa edit terakhirmu. Pemeriksaan terjadwal kini berjalan di latar dan memberi notifikasi, chat bertahan saat rotasi, dan semua komponen mengikuti tema aktif</string>
     <string name="changelog_143">Penguatan widget, pengingat, kalender dan aksesibilitas: +1 di widget dan tile sekarang menandai tepat episode yang ditampilkan (ketukan ganda dan basi diabaikan), mengaktifkan kunci aplikasi langsung mengosongkan widget, rantai pengingat dipasang ulang secara lokal sebelum refresh jaringan, snooze besok dihitung saat diketuk, dan notifikasi tidak lagi saling menimpa. Airing Today dan Tonight mencakup premiere, proyeksi mingguan dan override jadwal; ekspor kalender membawa kemunculan mingguan, rilis sepanjang hari dan event yang aman diperbarui. TalkBack mendapat slider dan switch bernama, deskripsi grafik dan heading, Remove animations sistem dihormati, dan cold start, pager, pemindaian QR serta penyimpanan pengaturan lebih ringan. Semua komponen mengikuti tema aktif</string>
     <string name="changelog_140">Perbaikan bug hunt 9 (OCR dan antarmuka): Baca dari gambar tidak bisa lagi dipakai saat aplikasi terkunci, bagikan kedua masuk antrean dan tidak hilang, Tambah semua yang yakin menghormati baris yang kamu hapus centangnya dan edit di setiap gambar, melewati saat tinjauan tidak bisa melewati gambar berikutnya, gambar yang terbuang dilaporkan, dan gambar sangat tinggi tidak bisa membuat OCR crash. Tab bar bawah tetap punya target sentuh 48dp dan indikator mengikuti RTL, kontrol Progress membungkus di layar sempit dengan Spin dan Marathon di pill melayang, pilihan Library tetap terjangkau dengan tombol Kembali untuk keluar, Detail dan Kalender tahan rotasi, konfirmasi Discover tahan rotasi, dan dialog, switch, slider serta tombol Tambah mengikuti tema aktif di semua keluarga tema.</string>
+    <string name="changelog_142">Penguatan pengingat, pencarian, Jelajah, Wawasan dan pengaturan: pengingat yang kamu matikan tetap mati saat tanggal Coming Soon ditemukan, pengingat awal menyebut kapan episode benar-benar tayang, ganti zona waktu memasang ulang alarm, notifikasi susulan per judul, dan pemeriksaan harian Coming Soon kini berjalan di latar belakang juga. Pencarian terpadu langsung membersihkan hasil lama, melipat aksen (pokemon menemukan Pokémon), mengklasifikasi anime dari semua sumber, dan jujur menyebut sumber yang gagal alih-alih mengaku tidak ada hasil. Chart Jelajah memuat halaman secara tuntas, menghormati jeda retry server dan berganti mengikuti musim dan hari; judul dewasa disaring di sumbernya. Wawasan, tantangan dan Wrapped mengabaikan riwayat bertanggal masa depan, streak kedaluwarsa dan dihitung ulang setelah undo, dan ganti tempo maraton tidak lagi menulis ulang masa lalu. Kode tema dan preset galeri diterapkan atomik tanpa mereset pilihan tampilan lain, status pengaturan selalu cocok dengan yang tersimpan, dan semua komponen yang berubah mengikuti tema aktif</string>
 </resources>

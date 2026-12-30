@@ -59,13 +59,73 @@ object StreakRules {
         return StreakState(days, best, last?.toString() ?: "", watchDays)
     }
 
+    /**
+     * The streak to DISPLAY today (hunt10 M2): a streak whose last
+     * watch was before yesterday has decayed to 0, however large it
+     * was — it must not render as current indefinitely.
+     */
+    fun currentStreak(current: StreakState, today: LocalDate = LocalDate.now()): Int {
+        val clean = sanitize(current, today)
+        val last = parseDay(clean.lastWatchDay) ?: return 0
+        return if (last.isBefore(today.minusDays(1))) 0 else clean.streakDays
+    }
+
+    /**
+     * Recomputes streak state from retained history after an undo /
+     * decrement / clear (hunt10 M2), so the streak and heatmap seed
+     * never claim a watch that no longer exists. Best streak is a
+     * historical record and is preserved.
+     */
+    fun fromHistory(
+        history: List<WatchEvent>,
+        bestStreak: Int,
+        today: LocalDate = LocalDate.now(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): StreakState {
+        val days = history
+            .filter { it.count > 0 }
+            .mapNotNull { event ->
+                runCatching {
+                    java.time.Instant.ofEpochMilli(event.watchedAt)
+                        .atZone(zone).toLocalDate()
+                }.getOrNull()
+            }
+            .filter { !it.isAfter(today) }
+            .toSortedSet()
+        if (days.isEmpty()) {
+            return StreakState(0, bestStreak.coerceIn(0, MAX_STREAK_DAYS), "", emptySet())
+        }
+        var streak = 0
+        var cursor = when {
+            today in days -> today
+            today.minusDays(1) in days -> today.minusDays(1)
+            else -> null
+        }
+        while (cursor != null && cursor in days) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        val last = days.last()
+        val windowStart = today.minusDays(WINDOW_DAYS)
+        return StreakState(
+            streakDays = streak,
+            bestStreak = maxOf(bestStreak, streak).coerceAtMost(MAX_STREAK_DAYS),
+            lastWatchDay = last.toString(),
+            watchDays = days.filter { !it.isBefore(windowStart) }
+                .map { it.toString() }.toSet(),
+        )
+    }
+
     fun advance(current: StreakState, today: LocalDate = LocalDate.now()): StreakState {
+        // Sanitise first: a future lastWatchDay anchor froze the
+        // streak until that date passed (hunt10 M2).
+        val clean = sanitize(current, today)
         val todayStr = today.toString()
-        val last = parseDay(current.lastWatchDay)
+        val last = parseDay(clean.lastWatchDay)
         // A stored streak below 1 alongside a recorded watch day is
         // inconsistent (e.g. a restored backup with days=0): the activity
         // that produced that day still counts as a one-day streak.
-        val base = current.streakDays.coerceAtLeast(1)
+        val base = clean.streakDays.coerceAtLeast(1)
         val newStreak = when {
             last == null -> 1
             // Activity today (or on a future local day after date-line
@@ -75,14 +135,14 @@ object StreakRules {
             last == today.minusDays(1) -> base + 1
             else -> 1
         }.coerceAtMost(MAX_STREAK_DAYS)
-        val newBest = maxOf(current.bestStreak.coerceAtLeast(0), newStreak)
+        val newBest = maxOf(clean.bestStreak.coerceAtLeast(0), newStreak)
             .coerceAtMost(MAX_STREAK_DAYS)
         // Never move the last-watch day backwards: travelling back across
         // the date line and forward again must not re-earn a calendar day
         // that was already counted.
         val anchor = if (last != null && last.isAfter(today)) last else today
         val cutoff = anchor.minusDays(WINDOW_DAYS)
-        val newDays = (current.watchDays + todayStr)
+        val newDays = (clean.watchDays + todayStr)
             .mapNotNull { parseDay(it) }
             .filter { (it == today || !it.isBefore(cutoff)) && !it.isAfter(anchor) }
             .map { it.toString() }

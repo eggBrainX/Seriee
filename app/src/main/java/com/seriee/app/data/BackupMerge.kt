@@ -677,6 +677,9 @@ internal fun mergeBackupItem(
         reminderEnabled = optIn(
             DeletedField.REMINDER, newer.reminderEnabled, older.reminderEnabled
         ),
+        reminderOptOut = newer.reminderOptOut && !optIn(
+            DeletedField.REMINDER, newer.reminderEnabled, older.reminderEnabled
+        ),
         tags = mergeValues(local, imported, localAt, importedAt, now, { it.tags }, DeletedField::tag, counter),
         rating = rating,
         updatedAt = newerAt,

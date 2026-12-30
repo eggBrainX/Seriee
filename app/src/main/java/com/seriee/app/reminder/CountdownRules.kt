@@ -1,21 +1,16 @@
 package com.seriee.app.reminder
 
-import java.time.Instant
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
-
 /**
- * Pure countdown math. A "day" is a local calendar-date boundary crossing, so
- * a target two hours from now is still zero days and falls through to the
- * hours/minutes labels.
+ * Pure countdown math. Days are elapsed 24 h periods, not calendar-date
+ * boundary crossings: an airing one hour away tomorrow at 00:30 is
+ * "in 1 h", not "in 1 d" (hunt9 #23). Callers prefer the day label
+ * only once a full day actually remains, and the detailed label's
+ * day + remainder hours now come from the same elapsed basis.
  */
 object CountdownRules {
-    fun daysCeil(now: Long, target: Long?): Int {
-        if (target == null || target <= now) return 0
-        val start = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
-        val end = Instant.ofEpochMilli(target).atZone(ZoneId.systemDefault()).toLocalDate()
-        return ChronoUnit.DAYS.between(start, end).toInt().coerceAtLeast(0)
-    }
+    fun daysCeil(now: Long, target: Long?): Int =
+        if (target == null || target <= now) 0
+        else ((target - now) / 86_400_000L).toInt()
 
     fun hoursFloor(now: Long, target: Long?): Int =
         if (target == null || target <= now) 0 else ((target - now) / 3_600_000L).toInt()

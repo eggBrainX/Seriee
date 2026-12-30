@@ -66,12 +66,14 @@ fun ChallengesCard(list: List<MediaItem>, history: List<WatchEvent>) {
     val month = remember(now) {
         YearMonth.from(todayAt(now, java.time.ZoneId.systemDefault()))
     }
-    val progress = remember(list, history, month) {
-        Challenges.progressForMonth(list, history, month)
+    val (challengesOrNull, _) = rememberBackgroundComputed(
+        "challenges", listOf(list, history, month)
+    ) {
+        Challenges.progressForMonth(list, history, month) to
+            Challenges.earnedBadges(list, history, month)
     }
-    val badges = remember(list, history, month) {
-        Challenges.earnedBadges(list, history, month)
-    }
+    val progress = challengesOrNull?.first.orEmpty()
+    val badges = challengesOrNull?.second.orEmpty()
     val monthLabel = remember(month, locale) {
         month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
     }

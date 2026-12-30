@@ -36,6 +36,16 @@ object RefreshPolicy {
         failedAt > 0L && now - failedAt in 0 until DISCOVER_FAILURE_BACKOFF_MS
 
     /**
+     * Backoff honouring the server's Retry-After (hunt10 M9): the
+     * longer of the fixed backoff and the requested delay wins.
+     */
+    fun discoverRetryUntil(failedAt: Long, retryAfterMs: Long?): Long =
+        failedAt + maxOf(DISCOVER_FAILURE_BACKOFF_MS, retryAfterMs ?: 0L)
+
+    fun isDiscoverRetryBlocked(retryUntil: Long, now: Long): Boolean =
+        retryUntil > now
+
+    /**
      * Whether an airing-refresh pass may run. AniList and TVmaze are
      * rate-limited, so reopening the app must not re-hit them every time:
      * attempts are at least [AIRING_MIN_INTERVAL_MS] apart, routine passes

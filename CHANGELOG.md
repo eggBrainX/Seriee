@@ -78,6 +78,20 @@ dialog is generated from the `changelog_*` strings in
   switches, range sliders, the Coming Soon bar and the Add-button
   shape follow the active theme. Known deferral: stock Android
   Toasts remain unthemed (P2).
+- **Reminder/search/Discover/Insights/settings hardening (hunt 9+10)**:
+  explicit reminder opt-out survives Coming Soon date discovery; early
+  reminders name the real air time; timezone/clock changes re-arm;
+  per-title boot catch-up; daily Coming Soon check runs via a
+  background alarm. Unified search clears stale rows, folds diacritics,
+  classifies anime by genre from any source, and reports partial/total
+  source failures by name. AniList adult filter, GraphQL-error
+  handling, bounded conditional HTTP cache, chart paging/backoff and
+  season/day cache identity. Insights/challenges/Wrapped exclude
+  future history; streak expiry + recompute; marathon pace anchoring.
+  Atomic theme-code/gallery apply preserving unrelated appearance,
+  settings state/persistence agreement, lazy secrets, backdrop
+  commit-before-delete. Every changed component follows the active
+  theme.
 - **AI assistant connection fix**: provider errors surface the provider's
   own message (sanitized, API key redacted, length-capped) instead of a
   bare `http-400`, so an invalid key / wrong model / malformed request

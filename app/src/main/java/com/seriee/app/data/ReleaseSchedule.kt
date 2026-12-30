@@ -149,7 +149,9 @@ object ReleaseSchedules {
             ReleaseSchedule.monthYear(item.releaseYear, item.releaseMonth)
         SchedulePrecision.Tba -> ReleaseSchedule.tba(item.releaseYear)
         SchedulePrecision.Exact -> when {
-            item.releaseDate != null -> ReleaseSchedule.exact(item.releaseDate)
+            // Legacy 0 / negative dates are "no date", not an exact
+            // schedule stuck dateless forever (hunt9 #15).
+            (item.releaseDate ?: 0L) > 0L -> ReleaseSchedule.exact(item.releaseDate)
             item.status == WatchStatus.ComingSoon ->
                 ReleaseSchedule.tba(item.releaseYear)
             else -> ReleaseSchedule.exact(null)
@@ -254,12 +256,12 @@ object ReleaseSchedules {
         if (incoming == current) {
             return ScheduleApplyResult(stamped, ScheduleApplyOutcome.Unchanged)
         }
-        if (incoming.rank < current.rank ||
-            (incoming.rank == current.rank &&
-                incoming.precision == SchedulePrecision.Tba)
-        ) {
+        if (incoming.rank < current.rank) {
             return ScheduleApplyResult(stamped, ScheduleApplyOutcome.StillImprecise)
         }
+        // Equal-rank corrections (TBA year 2027 -> 2028, month-year
+        // moved) are real updates, not StillImprecise (hunt9 #15);
+        // only a coarser answer is rejected above.
         if (item.scheduleManual && !manualConfirmed) {
             return ScheduleApplyResult(
                 stamped, ScheduleApplyOutcome.NeedsConfirmation, proposed = incoming
@@ -273,8 +275,17 @@ object ReleaseSchedules {
             // Source-provided (or user-confirmed source) date: later
             // refetches may move it without asking again.
             scheduleManual = false,
-            reminderEnabled = incoming.precision == SchedulePrecision.Exact &&
-                (incoming.releaseDate ?: 0L) > now,
+            // Arm only when the user has not explicitly opted out
+            // (hunt9 #5); an exact past date must not permanently
+            // clear a reminder the user wants for later episodes.
+            reminderEnabled = when {
+                item.reminderOptOut -> false
+                incoming.precision == SchedulePrecision.Exact &&
+                    (incoming.releaseDate ?: 0L) > now -> true
+                // Exact-but-past or still-imprecise: keep the user's
+                // existing choice instead of clearing it for good.
+                else -> item.reminderEnabled
+            },
             updatedAt = now,
         )
         return ScheduleApplyResult(updated, ScheduleApplyOutcome.Updated)

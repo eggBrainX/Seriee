@@ -55,7 +55,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="The Apothecary Diaries"
+                android:text="The Velvet Archive"
                 android:textColor="@color/widget_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -103,7 +103,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Frieren"
+                android:text="Paper Moon Academy"
                 android:textColor="@color/widget_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -150,7 +150,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Dune: Part Two"
+                android:text="The Glass Meridian"
                 android:textColor="@color/widget_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />

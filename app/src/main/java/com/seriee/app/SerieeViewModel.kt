@@ -565,6 +565,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // the dialog disables the controls meanwhile (hunt8 A3/A11).
         if (guardedProcessRunning || migrationBusy) return
         _automationPreview.value = null
+        // Reload first: widget passes write acted records behind
+        // this cache (hunt9 #14).
+        _automationConfig.value = repo.loadAutomationConfig()
         val updated = automationConfig.copy(masterEnabled = enabled)
         _automationConfig.value = updated
         repo.saveAutomationConfig(updated)
@@ -577,6 +580,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (guardedProcessRunning || migrationBusy) return
         _automationPreview.value = null
+        _automationConfig.value = repo.loadAutomationConfig()
         val current = automationConfig
         val rules = if (enabled) current.enabledRules + rule
         else current.enabledRules - rule
@@ -742,7 +746,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // kept rather than recording acts for changes that never landed.
         if (pass.config != currentConfig && flushed) {
             _automationConfig.value = pass.config
-            repo.saveAutomationConfig(pass.config)
+            repo.saveAutomationConfig(pass.config, mergeActed = true)
         } else if (pass.config != currentConfig && actions.isNotEmpty()) {
             // The items write is still queued for write-behind retry.
             // Persist the acted records once it lands instead of never
@@ -761,7 +765,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             automationConfig == currentConfig
                         ) {
                             _automationConfig.value = pendingConfig
-                            repo.saveAutomationConfig(pendingConfig)
+                            repo.saveAutomationConfig(pendingConfig, mergeActed = true)
                         }
                         return@launch
                     }
@@ -880,6 +884,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setUpdateAutoDownload(value: Boolean) = settings.setUpdateAutoDownload(value)
     fun setComingSoonPeriodicCheck(value: Boolean) {
         settings.setComingSoonPeriodicCheck(value)
+        com.seriee.app.reminder.ComingSoonPeriodicScheduler
+            .sync(getApplication<Application>())
         if (value) maybePeriodicScheduleCheck()
     }
     val language: AppLanguage get() = settings.language
@@ -961,11 +967,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveMarathonPlan(plan)
     }
 
-    /** Pace changes keep the original start snapshot and date. */
+    /**
+     * Pace changes keep the start snapshot and anchor the pace line
+     * at today, so elapsed days are never re-priced (hunt10 M3).
+     */
     fun setMarathonPace(pacePerDay: Int) {
         val current = _marathonPlan.value ?: return
+        val item = items.firstOrNull { it.id == current.itemId }
+        val today = java.time.LocalDate.now()
+        val expectedNow = if (item != null) {
+            val status = com.seriee.app.data.MarathonMode.status(current, item, today)
+            (status.watchedSinceStart - status.paceDelta).coerceAtLeast(0)
+        } else current.paceAnchorExpected
         val plan = current.copy(
-            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE)
+            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE),
+            paceAnchorOn = today.toString(),
+            paceAnchorExpected = expectedNow
         )
         _marathonPlan.value = plan
         repo.saveMarathonPlan(plan)
@@ -1998,6 +2015,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _scheduleRefetchState = mutableStateOf(ScheduleRefetchState())
     val scheduleRefetchState: ScheduleRefetchState get() = _scheduleRefetchState.value
     private var scheduleRefetchJob: Job? = null
+    // Generation guard (hunt9 #6): a cancelled run must not flip a
+    // newer run's running state or overwrite its results.
+    private var scheduleRefetchGeneration = 0
 
     /** TBA/month-year Coming Soon titles a batch refetch would check. */
     fun scheduleRefetchCandidates(): List<MediaItem> =
@@ -2041,6 +2061,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelScheduleRefetch() {
+        scheduleRefetchGeneration++
         scheduleRefetchJob?.cancel()
         scheduleRefetchJob = null
         _scheduleRefetchState.value =
@@ -2055,13 +2076,25 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val applied = ReleaseSchedules.applyFetched(
             item, proposed, System.currentTimeMillis(), manualConfirmed = true
         )
-        commit(items.map { if (it.id == itemId) applied.item else it })
-        val app = getApplication<Application>()
-        if (applied.item.reminderEnabled) {
-            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, applied.item)
-            com.seriee.app.reminder.ReminderScheduler.notifyScheduleFound(app, applied.item)
-        } else {
-            com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, itemId)
+        // Only an actual update commits/notifies (hunt9 #6): a
+        // StillImprecise confirmation must not report Updated, kill
+        // the existing reminder, or notify a date that did not land.
+        val updated = applied.outcome ==
+            com.seriee.app.data.ScheduleApplyOutcome.Updated
+        if (updated) {
+            commit(items.map { if (it.id == itemId) applied.item else it })
+            val app = getApplication<Application>()
+            if (applied.item.reminderEnabled &&
+                !applied.item.notificationsMuted
+            ) {
+                com.seriee.app.reminder.ReminderScheduler
+                    .scheduleReminder(app, applied.item)
+                com.seriee.app.reminder.ReminderScheduler
+                    .notifyScheduleFound(app, applied.item)
+            } else if (!applied.item.reminderEnabled) {
+                com.seriee.app.reminder.ReminderScheduler
+                    .cancelReminder(app, itemId)
+            }
         }
         _scheduleRefetchState.value = _scheduleRefetchState.value.copy(
             pendingConfirmations =
@@ -2069,8 +2102,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             entries = _scheduleRefetchState.value.entries.map { entry ->
                 if (entry.itemId == itemId) {
                     entry.copy(
-                        kind = com.seriee.app.data.ScheduleRefetchKind.Updated,
-                        schedule = ReleaseSchedules.of(applied.item),
+                        kind = if (updated) {
+                            com.seriee.app.data.ScheduleRefetchKind.Updated
+                        } else {
+                            com.seriee.app.data.ScheduleRefetchKind.StillTba
+                        },
+                        schedule = ReleaseSchedules.of(
+                            if (updated) applied.item else item
+                        ),
                     )
                 } else {
                     entry
@@ -2101,12 +2140,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             pendingConfirmations = _scheduleRefetchState.value.pendingConfirmations,
         )
         val refetcher = ComingSoonRefetcher(fetch = { item -> fetchScheduleFor(item) })
+        val generation = ++scheduleRefetchGeneration
         scheduleRefetchJob = viewModelScope.launch {
             try {
                 val outcome = refetcher.refetch(
                     candidates = candidates,
                     currentItems = { items },
                     onProgress = { done, total, entries ->
+                        if (generation != scheduleRefetchGeneration) {
+                            return@refetch
+                        }
                         _scheduleRefetchState.value =
                             _scheduleRefetchState.value.copy(
                                 running = true, done = done, total = total,
@@ -2124,15 +2167,27 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     if (updated == null || updated == cur) {
                         cur
                     } else {
+                        val scheduleChanged =
+                            cur.schedulePrecision != updated.schedulePrecision ||
+                                cur.releaseDate != updated.releaseDate ||
+                                cur.releaseYear != updated.releaseYear ||
+                                cur.releaseMonth != updated.releaseMonth
                         cur.copy(
                             schedulePrecision = updated.schedulePrecision,
                             releaseDate = updated.releaseDate,
                             releaseYear = updated.releaseYear,
                             releaseMonth = updated.releaseMonth,
                             scheduleManual = updated.scheduleManual,
-                            scheduleCheckedAt = updated.scheduleCheckedAt,
-                            reminderEnabled = updated.reminderEnabled,
-                            updatedAt = updated.updatedAt,
+                            scheduleCheckedAt = maxOf(
+                                cur.scheduleCheckedAt, updated.scheduleCheckedAt
+                            ),
+                            reminderEnabled = !cur.reminderOptOut &&
+                                (cur.reminderEnabled || updated.reminderEnabled),
+                            updatedAt = if (scheduleChanged) {
+                                maxOf(cur.updatedAt, updated.updatedAt)
+                            } else {
+                                cur.updatedAt
+                            },
                         )
                     }
                 }
@@ -2140,13 +2195,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 val app = getApplication<Application>()
                 // Newly exact dates: install the reminder and notify.
                 outcome.newlyDated.forEach { dated ->
-                    val current = items.firstOrNull { it.id == dated.id } ?: dated
+                    // Deleted mid-batch: stay deleted, no notify.
+                    val current = items.firstOrNull { it.id == dated.id }
+                        ?: return@forEach
+                    if (current.notificationsMuted || current.reminderOptOut) {
+                        return@forEach
+                    }
                     if (current.reminderEnabled) {
                         com.seriee.app.reminder.ReminderScheduler
                             .scheduleReminder(app, current)
+                        com.seriee.app.reminder.ReminderScheduler
+                            .notifyScheduleFound(app, current)
                     }
-                    com.seriee.app.reminder.ReminderScheduler
-                        .notifyScheduleFound(app, current)
                 }
                 _scheduleRefetchState.value = ScheduleRefetchState(
                     running = false,
@@ -2158,8 +2218,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             outcome.pendingConfirmations,
                 )
             } catch (e: CancellationException) {
-                _scheduleRefetchState.value =
-                    _scheduleRefetchState.value.copy(running = false)
+                if (generation == scheduleRefetchGeneration) {
+                    _scheduleRefetchState.value =
+                        _scheduleRefetchState.value.copy(running = false)
+                }
                 throw e
             }
         }
@@ -2174,32 +2236,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * MyDramaList-linked titles have no fetch source and answer
      * [ScheduleFetch.NoSource].
      */
-    private suspend fun fetchScheduleFor(item: MediaItem): ScheduleFetch {
-        if (item.source.isNotBlank() && item.sourceId.isNotBlank()) {
-            val linked = metadataRepo.fetchReleaseSchedule(
-                item, tmdbKey = settings.tmdbKey, omdbKey = settings.omdbKey
-            )
-            if (linked !is ScheduleFetch.NoSource) return linked
-            // MyDramaList (import-only) or a missing TMDB/OMDb key:
-            // fall through to the exact-title search below.
-        }
-        val results = metadataRepo.search(
-            item.title, tmdbKey = settings.tmdbKey, omdbKey = settings.omdbKey
-        ).getOrNull() ?: return ScheduleFetch.Failed
-        fun normalize(value: String) =
-            value.trim().replace(Regex("\\s+"), " ").lowercase()
-        val names = (listOf(item.title) + item.altTitles).map { normalize(it) }.toSet()
-        val match = results.firstOrNull { result ->
-            result.type == item.type &&
-                (normalize(result.title) in names ||
-                    result.altTitles.any { normalize(it) in names }) &&
-                (ReleaseSchedules.releaseYear(item) == null ||
-                    result.releaseSchedule().year == null ||
-                    result.releaseSchedule().year == ReleaseSchedules.releaseYear(item) ||
-                    result.year.toIntOrNull() == ReleaseSchedules.releaseYear(item))
-        } ?: return ScheduleFetch.NoSource
-        return ScheduleFetch.Found(match.releaseSchedule(), match.source)
-    }
+    private suspend fun fetchScheduleFor(item: MediaItem): ScheduleFetch =
+        com.seriee.app.data.ScheduleFetcher.fetch(
+            item, metadataRepo,
+            tmdbKey = settings.tmdbKey, omdbKey = settings.omdbKey,
+        )
 
     fun incrementEpisode(id: String) = progressHolder.incrementEpisode(id)
 
@@ -2242,7 +2283,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Metadata search for the screenshot import matcher (issue #446). */
     suspend fun searchMetadata(query: String) =
-        metadataRepo.search(query, tmdbKey, omdbKey)
+        metadataRepo.search(
+            query, tmdbKey, omdbKey,
+            posterLanguage = settings.posterLanguage,
+        )
+
+    /** Unified search: outcome distinguishes no-match from failures. */
+    suspend fun searchMetadataOutcome(query: String) =
+        metadataRepo.searchWithOutcome(
+            query, tmdbKey, omdbKey,
+            posterLanguage = settings.posterLanguage,
+        )
 
     fun setEpisodeRating(id: String, season: Int, episode: Int, rating: Int) =
         detailHolder.setEpisodeRating(id, season, episode, rating)
@@ -2310,10 +2361,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetStreak() = progressHolder.resetStreak()
 
-    /** Clearing history is separate from the streak and never touches progress. */
+    /** Clearing history never touches progress, but the streak and
+     *  heatmap seed must not claim watches that no longer exist. */
     fun clearHistory() {
         history = emptyList()
         knownHistoryVersion = repo.clearHistory()
+        val next = repo.recomputeStreakFromHistory(emptyList())
+        applyStreak(next.streakDays, next.bestStreak, next.watchDays)
         scheduleStaleWatchingReminders()
     }
 
@@ -3258,7 +3312,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setExperimental120Hz(value: Boolean) = settings.setExperimental120Hz(value)
     fun themeCode(): String = settings.themeCode()
-    fun applyThemeCode(raw: String?): Boolean = settings.applyThemeCode(raw)
+    fun applyThemeCode(
+        raw: String?,
+        preserveUnrelated: Boolean = false,
+    ): Boolean = settings.applyThemeCode(raw, preserveUnrelated)
     fun setGridView(value: Boolean) = settings.setGridView(value)
     fun setLibraryViewMode(mode: LibraryViewMode) =
         settings.setLibraryViewMode(mode)

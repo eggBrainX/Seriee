@@ -1709,7 +1709,7 @@ fun SerieeApp(
     if (shell.showUnifiedSearch && !appLocked) {
         UnifiedSearchDialog(
             libraryItems = vm.items,
-            onSearchExternal = { query -> vm.searchMetadata(query) },
+            onSearchExternal = { query -> vm.searchMetadataOutcome(query) },
             onOpenLibraryItem = { item ->
                 shell.showUnifiedSearch = false
                 shell.detailId = item.id
@@ -1801,7 +1801,7 @@ fun SerieeApp(
                         com.seriee.app.data.ReleaseSchedules.withManualSchedule(
                             item,
                             com.seriee.app.data.ReleaseSchedule.exact(newDate)
-                        ).copy(reminderEnabled = true)
+                        ).copy(reminderEnabled = true, reminderOptOut = false)
                     )
                 },
                 onUpdateRating = { newRating ->
@@ -1850,6 +1850,7 @@ fun SerieeApp(
     if (shell.showNotifications && !appLocked) {
         NotificationCentreDialog(
             items = vm.items,
+            history = vm.history,
             onDismiss = { shell.showNotifications = false },
             onOpen = { id ->
                 shell.showNotifications = false

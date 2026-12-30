@@ -155,11 +155,19 @@ internal class ProgressHolder(
         saveHistoryMerged(
             WatchHistoryRules.removeForDecrement(historyProvider(), itemId, season, episode)
         )
+        recomputeStreak()
     }
 
     /** Mirror of a forward jump in [setCurrentEpisode]: un-logs [count] watches. */
     private fun unlogWatchJump(itemId: String, season: Int, count: Int) {
         saveHistoryMerged(WatchHistoryRules.removeForJump(historyProvider(), itemId, season, count))
+        recomputeStreak()
+    }
+
+    /** Undo/decrement must not leave a streak claiming a removed watch. */
+    private fun recomputeStreak() {
+        val next = repo.recomputeStreakFromHistory(historyProvider())
+        applyStreak(next.streakDays, next.bestStreak, next.watchDays)
     }
 
     /**

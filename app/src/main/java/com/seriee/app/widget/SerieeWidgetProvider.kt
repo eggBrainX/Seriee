@@ -177,7 +177,8 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             context: Context,
             repo: SerieeRepository,
             updated: MediaItem,
-        ) {
+        ): MediaItem {
+            var finalItem = updated
             runCatching { ReminderScheduler.scheduleReminder(context, updated) }
                 .onFailure { err -> AppLogger.w("Widget", "Reminder reconcile failed", err) }
             runCatching {
@@ -203,11 +204,14 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 val run = result ?: return@runCatching
                 // Items are durable (updateItems is synchronous) before
                 // the acted records persist (hunt5 D-L7 ordering).
-                if (run.config != config) repo.saveAutomationConfig(run.config)
+                if (run.config != config) repo.saveAutomationConfig(run.config, mergeActed = true)
                 if (run.actions.isNotEmpty()) {
                     val changedIds = run.actions.map { it.itemId }.toSet()
                     val token = repo.loadAniListToken()
-                    run.items.filter { it.id in changedIds }.forEach { changed ->
+                    // The incremented title is pushed once by the
+                    // caller with its final state; push only others.
+                    run.items.filter { it.id in changedIds && it.id != updated.id }
+                        .forEach { changed ->
                         aniListExecutor.execute {
                             runCatching { AniListSyncClient.pushItem(token, changed) }
                         }
@@ -215,10 +219,12 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     // Automation may have moved a status (finale ->
                     // On Hold): re-reconcile this title's reminder.
                     run.items.firstOrNull { it.id == updated.id }?.let { after ->
+                        finalItem = after
                         ReminderScheduler.scheduleReminder(context, after)
                     }
                 }
             }.onFailure { err -> AppLogger.w("Widget", "Automation reconcile failed", err) }
+            return finalItem
         }
 
         fun notifyChanged(context: Context, onComplete: (() -> Unit)? = null) {
@@ -372,10 +378,14 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 // toast/refresh. pushItem applies the trust and
                 // stale-season guards; a lost push is retried by the
                 // next in-app sync.
-                reconcileAfterIncrement(context, repo, updated)
+                // Hunt9 #14: push only the FINAL item. Automation
+                // inside reconcile may change status and enqueue its
+                // own push; pushing the pre-automation copy after it
+                // (single-thread executor) let stale status win.
+                val finalItem = reconcileAfterIncrement(context, repo, updated)
                 val token = repo.loadAniListToken()
                 aniListExecutor.execute {
-                    runCatching { AniListSyncClient.pushItem(token, updated) }
+                    runCatching { AniListSyncClient.pushItem(token, finalItem) }
                         .onFailure { err ->
                             AppLogger.w("Widget", "AniList push after increment failed", err)
                         }

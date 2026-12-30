@@ -40,7 +40,8 @@ fun spinCandidates(
     filters: SpinFilters,
     recentIds: List<String> = emptyList()
 ): List<MediaItem> {
-    val matching = items.filter { item ->
+    // Duplicate library ids would draw duplicate segments.
+    val matching = items.distinctBy { it.id }.filter { item ->
         item.status in filters.statuses &&
             (filters.type == null || item.type == filters.type) &&
             (filters.tag == null || item.tags.any {
@@ -74,13 +75,17 @@ fun spinWheelSegments(
 ): Pair<List<MediaItem>, Int> {
     require(candidates.isNotEmpty()) { "no candidates to spin" }
     require(winnerIndex in candidates.indices) { "winner outside candidates" }
-    if (candidates.size <= maxSegments) return candidates to winnerIndex
+    val cap = maxSegments.coerceAtLeast(1)
+    val unique = candidates.distinctBy { it.id }
     val winner = candidates[winnerIndex]
-    val others = candidates.filterIndexed { index, _ -> index != winnerIndex }
-        .shuffled(random)
-        .take(maxSegments - 1)
-    val segments = (others + winner).shuffled(random)
-    return segments to segments.indexOf(winner)
+    val winnerUniqueIndex = unique.indexOfFirst { it.id == winner.id }
+    if (unique.size <= cap) return unique to winnerUniqueIndex
+    // Track the winner by index through the shuffle: indexOf on an
+    // equal duplicate copy could point at the wrong segment.
+    val otherIndices = unique.indices.filter { it != winnerUniqueIndex }
+        .shuffled(random).take(cap - 1)
+    val order = (otherIndices + winnerUniqueIndex).shuffled(random)
+    return order.map { unique[it] } to order.indexOf(winnerUniqueIndex)
 }
 
 /**
@@ -143,7 +148,7 @@ fun spinTopTags(
         item.tags.forEach { raw ->
             val label = raw.trim()
             if (label.isEmpty()) return@forEach
-            val key = label.lowercase()
+            val key = label.lowercase(java.util.Locale.ROOT)
             if (!seen.add(key)) return@forEach
             counts[key] = (counts[key] ?: 0) + 1
             val byCasing = casings.getOrPut(key) { mutableMapOf() }
@@ -176,9 +181,16 @@ fun spinPreviewSegments(
     candidates: List<MediaItem>,
     maxSegments: Int = SPIN_MAX_SEGMENTS,
 ): List<MediaItem> {
-    if (candidates.size <= maxSegments) return candidates
-    val seed = candidates.fold(17) { acc, item -> acc * 31 + item.id.hashCode() }
-    return candidates.shuffled(Random(seed)).take(maxSegments)
+    if (maxSegments <= 0) return emptyList()
+    val unique = candidates.distinctBy { it.id }
+    if (unique.size <= maxSegments) return unique
+    // Seed includes title/status so a renamed/re-statused pool does
+    // not keep showing the same preview forever.
+    val seed = unique.fold(17) { acc, item ->
+        acc * 31 + item.id.hashCode() + item.title.hashCode() * 7 +
+            item.status.ordinal * 13
+    }
+    return unique.shuffled(Random(seed)).take(maxSegments)
 }
 
 /** Filters + recent picks persisted across dialog sessions (#516). */
@@ -211,19 +223,21 @@ fun decodeSpinState(raw: String?): SpinPersistedState? {
     val parts = raw.split("|")
     if (parts.size != 7 || parts[0] != "v1") return null
     val statuses = parts[1].split(',').filter { it.isNotEmpty() }
-        .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }.toSet()
+        .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }
+        .filter { it in SPIN_ELIGIBLE_STATUSES }.toSet()
     if (statuses.isEmpty()) return null
     val decodedTag = dec(parts[2]) ?: return null
+    if (decodedTag.length > 100) return null
     val tag = decodedTag.takeIf { it.isNotEmpty() }
     val type = if (parts[3].isEmpty()) null
         else runCatching { MediaType.valueOf(parts[3]) }.getOrNull() ?: return null
     val maxDuration = if (parts[4].isEmpty()) null
-        else parts[4].toIntOrNull() ?: return null
+        else parts[4].toIntOrNull()?.takeIf { it in 1..1440 } ?: return null
     val excludeRecent = parts[5].toBooleanStrictOrNull() ?: return null
     val recent = if (parts[6].isEmpty()) emptyList()
         else parts[6].split(',').map { dec(it) ?: return null }
     return SpinPersistedState(
         filters = SpinFilters(statuses, tag, type, maxDuration, excludeRecent),
-        recentIds = recent.take(10),
+        recentIds = recent.filter { it.isNotBlank() }.distinct().take(10),
     )
 }
