@@ -8,6 +8,19 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **AI assistant**: a sparkle button right of the bell opens a
+  full-screen assistant with Chat / Plan / History tabs. Bring your
+  own API key for Gemini, OpenAI, Claude, OpenRouter or a custom
+  OpenAI-compatible endpoint (HTTPS only, loopback excepted); the key
+  lives in SecretStore only — never in backups, exports or logs. The
+  AI can add, edit, fix, delete, suggest and list titles, but only
+  as a structured plan the user reviews and approves; destructive or
+  mass plans need an extra confirmation tap, scopes (share library
+  snapshot, allow add/edit/delete, assistant on/off) are
+  user-controlled after a privacy disclosure, and applied plans land
+  in an audit history with Undo. Every component follows the active
+  theme.
+
 - **Watch Recommended + unfinished reminder**: Discover (Trending /
   This Season) gains a swipe card suggesting titles from the current
   Discover lineup that are not in the library, scored deterministically

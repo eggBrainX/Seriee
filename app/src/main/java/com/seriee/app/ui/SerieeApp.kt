@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -373,6 +374,7 @@ fun SerieeApp(
 
     val context = LocalContext.current
     var showFolderScan by rememberSaveable { mutableStateOf(false) }
+    var showAiAssistant by rememberSaveable { mutableStateOf(false) }
     var showCountdownWidget by rememberSaveable { mutableStateOf(false) }
     // Share-list dialog seeds: current Library view ids, plus a
     // long-press multi-select pick that opens straight in the editor.
@@ -437,6 +439,7 @@ fun SerieeApp(
             shell.showCalendar = false
             shell.showUnifiedSearch = false
             showFolderScan = false
+            showAiAssistant = false
             showCountdownWidget = false
             showContinueReminder = false
         }
@@ -1224,6 +1227,7 @@ fun SerieeApp(
                 vm = vm,
                 onOpenCalendar = { shell.showCalendar = true },
                 onOpenNotifications = { shell.showNotifications = true },
+                onOpenAiAssistant = { showAiAssistant = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
                 onOpenQrMigration = { shell.showQrMigration = true },
                 onOpenLibraryHealth = {
@@ -1653,6 +1657,12 @@ fun SerieeApp(
             onAddExternal = { result -> vm.addFromMetadata(result) },
             onDismiss = { shell.showUnifiedSearch = false }
         )
+    }
+
+    // AI assistant (issue #611): full-screen Chat / Plan / History,
+    // opened from the sparkle button right of the bell.
+    if (showAiAssistant && !appLocked) {
+        AiAssistantDialog(vm = vm, onDismiss = { showAiAssistant = false })
     }
 
     if (shell.showForm && !appLocked) {
@@ -2834,6 +2844,7 @@ private fun SerieeTopBar(
     vm: SerieeViewModel,
     onOpenCalendar: () -> Unit = {},
     onOpenNotifications: () -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
     onOpenBackupRestore: () -> Unit,
     onOpenQrMigration: () -> Unit,
     onOpenLibraryHealth: () -> Unit,
@@ -2986,6 +2997,12 @@ private fun SerieeTopBar(
                 icon = Icons.Filled.Notifications,
                 contentDescription = stringResource(R.string.notification_centre_title),
                 onClick = onOpenNotifications
+            )
+            // AI assistant (issue #611): right of the bell, per Egi.
+            IconPillButton(
+                icon = Icons.Filled.AutoAwesome,
+                contentDescription = stringResource(R.string.ai_assistant_title),
+                onClick = onOpenAiAssistant
             )
             // Calendar (issue #601): left of Look & Feel, since Calendar
             // is no longer a bottom tab.

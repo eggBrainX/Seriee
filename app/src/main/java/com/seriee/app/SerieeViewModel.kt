@@ -16,6 +16,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.seriee.app.data.AiApplyResult
+import com.seriee.app.data.AiAuditEntry
+import com.seriee.app.data.AiConfig
+import com.seriee.app.data.AiPlan
+import com.seriee.app.data.applyAiPlan as applyAiPlanPure
+import com.seriee.app.data.undoAiPlan
 import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
@@ -2286,6 +2292,47 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), synced.id)
         }
+    }
+
+    // AI assistant (issue #611). Config/key/audit live in the
+    // repository; plan application goes through commit() like every
+    // other library mutation, so write-behind, reminders and widgets
+    // stay consistent. The key is only ever read for a chat request.
+    fun loadAiConfig(): AiConfig = repo.loadAiConfig()
+    fun saveAiConfig(config: AiConfig) = repo.saveAiConfig(config)
+    fun loadAiApiKey(): String = repo.loadAiApiKey()
+    fun saveAiApiKey(key: String) = repo.saveAiApiKey(key)
+    fun loadAiAudit(): List<AiAuditEntry> = repo.loadAiAudit()
+
+    /** Applies a user-approved AI plan and records its audit entry. */
+    fun applyAiPlan(plan: AiPlan, config: AiConfig): AiApplyResult {
+        val result = applyAiPlanPure(
+            items = items,
+            plan = plan,
+            config = config,
+            nowMillis = System.currentTimeMillis(),
+            newId = { java.util.UUID.randomUUID().toString() }
+        )
+        if (result.items !== items) {
+            val removedIds = items.map { it.id }.toSet() - result.items.map { it.id }.toSet()
+            removedIds.forEach { id ->
+                com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
+            }
+            commit(result.items)
+        }
+        repo.saveAiAudit(listOf(result.audit) + repo.loadAiAudit())
+        return result
+    }
+
+    /** Undoes one applied AI plan from the History tab. */
+    fun undoAiAudit(entry: AiAuditEntry) {
+        if (entry.undone) return
+        commit(undoAiPlan(items, entry))
+        repo.saveAiAudit(
+            repo.loadAiAudit().map {
+                if (it.id == entry.id) it.copy(undone = true) else it
+            }
+        )
     }
 
     /** Persisted SAF tree for the offline episode folder scan (#408). */
