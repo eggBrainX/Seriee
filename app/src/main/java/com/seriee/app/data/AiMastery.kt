@@ -109,6 +109,25 @@ private fun normalizeTitle(title: String): String =
     title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
 /**
+ * Season identity for duplicate detection, mirroring LibraryHealth
+ * (hunt7 B15): per-season entries sharing a base title (or copies
+ * distinguished only by linked season) are NOT duplicates, and the
+ * audit must never propose deleting one. Single-season entries
+ * canonicalise their linked season (hunt8 C8) exactly as health does.
+ */
+internal fun auditSeasonIdentity(item: MediaItem): String =
+    if (item.type == MediaType.Movie) {
+        "movie"
+    } else {
+        val seasons = item.effectiveSeasons.map { it.number }.distinct().sorted()
+        val linked = item.linkedSeason ?: seasons.singleOrNull()
+        "s${seasons.joinToString(",")}|linked=${linked ?: "-"}"
+    }
+
+private fun duplicateKey(item: MediaItem): String =
+    normalizeTitle(item.title) + "|" + auditSeasonIdentity(item)
+
+/**
  * Library audit (feature 3): duplicates, missing poster/description/
  * tags, and season/progress inconsistencies. The returned plan only
  * contains fixes that are safe to express as plan actions — merging a
@@ -120,7 +139,7 @@ fun auditLibrary(items: List<MediaItem>): Pair<List<AiAuditFinding>, AiPlan> {
     val findings = mutableListOf<AiAuditFinding>()
     val actions = mutableListOf<AiAction>()
 
-    val byTitle = items.groupBy { normalizeTitle(it.title) }
+    val byTitle = items.groupBy { duplicateKey(it) }
         .filterKeys { it.isNotEmpty() }
     for ((_, group) in byTitle) {
         if (group.size < 2) continue
@@ -498,7 +517,7 @@ fun dataHealthReport(
     }
     val noPoster = items.count { it.poster.isBlank() }
     if (noPoster > 0) warnings += "$noPoster title(s) without a poster."
-    val dupes = items.groupBy { normalizeTitle(it.title) }
+    val dupes = items.groupBy { duplicateKey(it) }
         .values.count { it.size > 1 }
     if (dupes > 0) warnings += "$dupes duplicated title(s) — run the library audit."
     val broken = items.count {

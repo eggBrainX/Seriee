@@ -63,6 +63,19 @@ class AiMasteryTest {
     }
 
     @Test
+    fun auditDoesNotFlagPerSeasonEntriesAsDuplicates() {
+        val season1 = item("s1", "Moon Harbor", currentEp = 12).copy(
+            seasons = listOf(Season(number = 1, currentEp = 12, totalEp = 12))
+        )
+        val season2 = item("s2", "Moon Harbor", currentEp = 3).copy(
+            seasons = listOf(Season(number = 2, currentEp = 3, totalEp = 12))
+        )
+        val (findings, plan) = auditLibrary(listOf(season1, season2))
+        assertFalse(findings.any { it.kind == "duplicate" })
+        assertFalse(plan.actions.any { it is AiAction.Delete })
+    }
+
+    @Test
     fun smartImportParsesCsvAndMessyLists() {
         val plan = smartImportPlan(
             """
