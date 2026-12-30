@@ -109,8 +109,11 @@ class StaleWatchingReminderTest {
     fun `updatedAt is the baseline when there is no history`() {
         val title = item("fallback", updatedAt = now - 14 * day)
 
+        // Due at 10:00 local on the due date (hunt10 L3), which may be
+        // after [now] depending on the local time of day.
+        val due = StaleWatchingReminderRules.dueAt(title, emptyList(), 14, now, null)!!
         assertTrue(
-            StaleWatchingReminderRules.shouldNotify(title, emptyList(), 14, now, null)
+            StaleWatchingReminderRules.shouldNotify(title, emptyList(), 14, due, null)
         )
         assertEquals(
             14,
@@ -172,7 +175,7 @@ class StaleWatchingReminderTest {
 
         assertEquals(1, scheduledCount())
         assertEquals(
-            now + 4 * day,
+            StaleWatchingReminderRules.dueAt(title, emptyList(), 14, now, null),
             Shadows.shadowOf(alarmManager).scheduledAlarms.single().triggerAtMs,
         )
     }

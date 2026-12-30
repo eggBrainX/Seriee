@@ -103,9 +103,9 @@ object WidgetData {
      * that aired today but whose next airing has already rolled over to
      * a future episode (see [airedEpisodeOf]), ordered for an evening
      * watch session — already-aired episodes first (oldest first, they
-     * have waited longest), then upcoming ones by air time. Only
-     * Watching titles offer the one-tap +1, matching the shared widget
-     * increment receiver.
+     * have waited longest), then upcoming ones by air time. Watching
+     * and OnHold titles offer the one-tap +1 (OnHold resumes), matching
+     * the shared widget increment receiver.
      */
     fun tonight(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<TonightRow> {
         val fromSchedule = airingToday(items, now, zone).map { row ->
@@ -149,7 +149,7 @@ object WidgetData {
             .sortedWith(compareBy({ !it.aired }, { it.airAt }))
     }
 
-    /** The shared widget +1 only advances Watching titles. */
+    /** The shared widget +1 advances Watching titles and resumes OnHold ones. */
     private fun canOfferIncrement(item: MediaItem): Boolean =
         (item.status == WatchStatus.Watching || item.status == WatchStatus.OnHold) &&
             EpisodeProgressRules.canIncrement(item)
@@ -269,11 +269,12 @@ object WidgetData {
         now: Long,
         streakDays: Int,
         zone: ZoneId = ZoneId.systemDefault(),
+        firstDay: DayOfWeek = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek,
     ): WeeklyStats {
         val byId = items.associateBy { it.id }
-        val counts = episodesThisWeek(history, now, zone)
+        val counts = episodesThisWeek(history, now, zone, firstDay)
         val minutes = history
-            .filter { it.watchedAt in weekRange(now, zone) }
+            .filter { it.watchedAt in weekRange(now, zone, firstDay) }
             .sumOf { event ->
                 val duration = byId[event.itemId]?.episodeDurationMin?.takeIf { it > 0 }
                     ?: InsightsCalculator.MINUTES_PER_EPISODE
@@ -659,8 +660,7 @@ object WidgetData {
         Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
 
     /** [start of Monday, start of next Monday) in epoch millis for the week containing [now]. */
-    private fun weekRange(now: Long, zone: ZoneId): LongRange {
-        val firstDay = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek
+    private fun weekRange(now: Long, zone: ZoneId, firstDay: DayOfWeek): LongRange {
         val today = dateOf(now, zone)
         val monday = today.minusDays(((today.dayOfWeek.value - firstDay.value + 7) % 7).toLong())
         val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()

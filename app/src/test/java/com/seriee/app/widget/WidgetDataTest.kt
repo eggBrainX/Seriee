@@ -171,9 +171,10 @@ class WidgetDataTest {
     }
 
     @Test
-    fun tonight_onHoldAndComingSoonAiredCannotMarkWatched() {
-        // The shared +1 receiver only advances Watching titles, so an
-        // aired OnHold/ComingSoon row must never offer the button.
+    fun tonight_onHoldCanMarkWatchedComingSoonCannot() {
+        // The shared +1 receiver advances Watching and resumes OnHold
+        // titles (hunt10), so an aired OnHold row offers the button;
+        // ComingSoon still must not.
         val at = ts(LocalDate.of(2026, 12, 2), 9)
         val onHold = item(
             "hold", status = WatchStatus.OnHold, nextAirAt = at, nextEpisode = 5, currentEp = 4,
@@ -184,7 +185,7 @@ class WidgetDataTest {
         val rows = WidgetData.tonight(listOf(onHold, comingSoon), now, zone)
             .associateBy { it.item.id }
         assertTrue(rows.getValue("hold").aired)
-        assertEquals(false, rows.getValue("hold").canMarkWatched)
+        assertTrue(rows.getValue("hold").canMarkWatched)
         assertTrue(rows.getValue("soon").aired)
         assertEquals(false, rows.getValue("soon").canMarkWatched)
     }
@@ -367,7 +368,10 @@ class WidgetDataTest {
             event("plain", LocalDate.of(2026, 12, 2), count = 1), // Wednesday (today)
             event("plain", LocalDate.of(2026, 11, 29), count = 5), // previous week: ignored
         )
-        val stats = WidgetData.weeklyStats(listOf(long, plain), history, now, streakDays = 4, zone = zone)
+        val stats = WidgetData.weeklyStats(
+            listOf(long, plain), history, now, streakDays = 4, zone = zone,
+            firstDay = java.time.DayOfWeek.MONDAY,
+        )
         assertEquals(4, stats.streakDays)
         assertEquals(3, stats.totalEpisodes)
         assertEquals(2 * 45 + 24, stats.estimatedMinutes) // unknown duration falls back to 24
@@ -691,7 +695,7 @@ class WidgetDataTest {
             ts(LocalDate.of(2024, 2, 29)),
         )
         val result = WidgetData.onThisDay(
-            emptyList(), listOf(leapEvent), ts(LocalDate.of(2026, 2, 28)), zone,
+            listOf(item("a")), listOf(leapEvent), ts(LocalDate.of(2026, 2, 28)), zone,
         )
         assertEquals(2, result?.yearsAgo)
         assertEquals(false, result?.isFirstWatch)

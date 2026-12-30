@@ -90,10 +90,11 @@ class WidgetCoalescerTest {
         // Hunt5 D-L2: inside the window the caller learns when to
         // render trailing instead of dropping the update.
         val name = "test.TrailingProvider"
+        // 30s window (hunt10 M1).
         assertEquals(0L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 200_000L))
-        assertEquals(4_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 201_000L))
-        WidgetUpdateGuard.noteRun(name, nowMs = 205_000L)
-        assertEquals(5_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 205_000L))
-        assertEquals(0L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 210_000L))
+        assertEquals(29_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 201_000L))
+        WidgetUpdateGuard.noteRun(name, nowMs = 230_000L)
+        assertEquals(30_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 230_000L))
+        assertEquals(0L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 260_000L))
     }
 }
