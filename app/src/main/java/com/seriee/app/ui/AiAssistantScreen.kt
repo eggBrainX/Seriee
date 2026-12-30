@@ -448,7 +448,6 @@ fun AiAssistantDialog(
                                 }
                             )
                             AiTab.History -> AiHistorySection(
->>>>>>> bb7d70d8 (feat(ai): mastery pack — media, audit, planner, theme, voice, memory, safety modes (#620))
 
                                 audit = audit,
                                 onUndo = { entry ->
