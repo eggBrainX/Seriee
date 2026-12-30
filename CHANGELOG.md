@@ -14,6 +14,14 @@ dialog is generated from the `changelog_*` strings in
   (generateContent-capable for Gemini), and **Test connection** verifies
   key + model via the model list without a chat turn. Every component
   follows the active theme.
+- **Raised center Add tile**: the bottom bar's center + button drops
+  its visible "Add" label, grows to 58dp (larger than the 52dp bar
+  content / other tab buttons) and is raised 11dp so its top edge
+  protrudes 9dp above the tab bar container, in the user's chosen
+  add-button style. The bar surface is now its own layer so the
+  themed chrome clip cannot cut the tile off; TalkBack still
+  announces "Add" via the button style's content description. Every
+  theme family keeps its own tile shape/fill.
 
 - **Read from image (expert OCR + batch share)**: big themed tile in Import
   collection and the add form; Seriee appears in the share sheet as "Read
