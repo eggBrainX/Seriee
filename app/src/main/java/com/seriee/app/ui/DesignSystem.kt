@@ -2354,36 +2354,48 @@ internal fun SerieeRangeSlider(
 ) {
     val p = LocalPalette.current
     val thumbShape = RoundedCornerShape(50)
+    // State-based overload is the one with custom thumb/track.
+    // Keyed on the external value so Reset/Apply re-seed it.
+    val state = remember(value, valueRange, steps) {
+        androidx.compose.material3.RangeSliderState(
+            activeRangeStart = value.start,
+            activeRangeEnd = value.endInclusive,
+            steps = steps,
+            valueRange = valueRange,
+        )
+    }
+    val thumb: @Composable (androidx.compose.material3.RangeSliderState) -> Unit = {
+        Box(
+            Modifier
+                .size(22.dp)
+                .themedSurface(thumbShape, p.accent)
+                .border(
+                    if (p.isNeoBrutalist) 2.dp else 1.dp,
+                    if (p.isNeoBrutalist) p.border else contrastOn(p.accent),
+                    thumbShape,
+                )
+        )
+    }
     androidx.compose.material3.RangeSlider(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
+        onValueChange = { range ->
+            onValueChange(range.start..range.endInclusive)
+        },
         modifier = modifier,
-        valueRange = valueRange,
-        steps = steps,
         colors = androidx.compose.material3.SliderDefaults.colors(
             thumbColor = p.accent,
             activeTrackColor = p.accent,
             inactiveTrackColor = p.chip,
         ),
-        thumb = {
-            Box(
-                Modifier
-                    .size(22.dp)
-                    .themedSurface(thumbShape, p.accent)
-                    .border(
-                        if (p.isNeoBrutalist) 2.dp else 1.dp,
-                        if (p.isNeoBrutalist) p.border else contrastOn(p.accent),
-                        thumbShape,
-                    )
-            )
-        },
-        track = { state ->
-            val span = (state.valueRange.endInclusive - state.valueRange.start)
-                .coerceAtLeast(0.0001f)
-            val startFraction =
-                ((state.activeRangeStart - state.valueRange.start) / span).coerceIn(0f, 1f)
-            val endFraction =
-                ((state.activeRangeEnd - state.valueRange.start) / span).coerceIn(0f, 1f)
+        startThumb = thumb,
+        endThumb = thumb,
+        track = { sliderState ->
+            val span = (sliderState.valueRange.endInclusive -
+                sliderState.valueRange.start).coerceAtLeast(0.0001f)
+            val startFraction = ((sliderState.activeRangeStart -
+                sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+            val endFraction = ((sliderState.activeRangeEnd -
+                sliderState.valueRange.start) / span).coerceIn(0f, 1f)
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
@@ -2398,7 +2410,10 @@ internal fun SerieeRangeSlider(
                 Box(
                     Modifier
                         .offset(x = maxWidth * startFraction)
-                        .width((maxWidth * (endFraction - startFraction)).coerceAtLeast(0.dp))
+                        .width(
+                            (maxWidth * (endFraction - startFraction))
+                                .coerceAtLeast(0.dp)
+                        )
                         .height(if (p.isNeoBrutalist) 8.dp else 5.dp)
                         .themedSurface(trackShape, p.accent)
                 )

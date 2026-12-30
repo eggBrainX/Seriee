@@ -327,10 +327,6 @@ fun ScreenshotImportDialog(
         // double-tap in the same frame cannot skip an image (M2).
         if (navigating) return
         navigating = true
-        advanceLocked()
-    }
-
-    fun advanceLocked() {
         generation++
         review = emptyList()
         reviewForIndex = -1
