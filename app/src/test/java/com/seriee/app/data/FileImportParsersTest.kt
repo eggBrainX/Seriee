@@ -163,7 +163,7 @@ class FileImportParsersTest {
         )
         assertEquals(4, items.size)
         val cloy = items.first { it.title == "Crash Landing on You" }
-        assertEquals(WatchStatus.Completed, cloy.status)
+        assertEquals(cloy.toString(), WatchStatus.Completed, cloy.status)
         assertEquals(16, cloy.currentEp)
         assertEquals(5, cloy.rating) // 9/2 -> 5
         val mister = items.first { it.title == "My Mister" }

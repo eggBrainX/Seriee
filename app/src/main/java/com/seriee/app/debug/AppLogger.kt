@@ -426,12 +426,12 @@ object AppLogger {
     internal fun sanitizeForLog(text: String): String = text
         // Authorization / api-key headers and JSON fields (hunt9 L9).
         .replace(
-            Regex("(?i)\\b(authorization|x-api-key|api[-_]?key)\\s*[:=]\\s*[^\\s,;\"']+"),
-            "$1=<redacted>"
-        )
-        .replace(
             Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+"),
             "Bearer <redacted>"
+        )
+        .replace(
+            Regex("(?i)\\b(authorization|x-api-key|api[-_]?key)\\s*[:=]\\s*[^\\s,;\"']+"),
+            "$1=<redacted>"
         )
         .replace(
             Regex("\"((?i:api[_-]?key|access[_-]?token|token|password|secret))\"\\s*:\\s*\"[^\"]*\""),
