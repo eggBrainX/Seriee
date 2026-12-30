@@ -8,9 +8,14 @@ package com.seriee.app.reminder
  * day + remainder hours now come from the same elapsed basis.
  */
 object CountdownRules {
-    fun daysCeil(now: Long, target: Long?): Int =
-        if (target == null || target <= now) 0
-        else ((target - now) / 86_400_000L).toInt()
+    fun daysCeil(now: Long, target: Long?): Int {
+        if (target == null || target <= now) return 0
+        val diff = target - now
+        // Under 24h is hours, not "1d" (hunt9 #23 cross-midnight);
+        // beyond that, ceil elapsed days (2.9d reads "in 3 days").
+        if (diff < 86_400_000L) return 0
+        return ((diff + 86_400_000L - 1) / 86_400_000L).toInt()
+    }
 
     fun hoursFloor(now: Long, target: Long?): Int =
         if (target == null || target <= now) 0 else ((target - now) / 3_600_000L).toInt()

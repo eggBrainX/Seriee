@@ -103,7 +103,9 @@ object AiringRules {
         // its premiere and loses its premiere reminder.
         val premierePassed = item.airingStarted ||
             (item.nextAirAt != null && item.nextAirAt <= now) ||
-            item.lastAiredAt != null
+            item.lastAiredAt != null ||
+            (item.nextEpisode ?: 0) > 1 ||
+            (ReleaseSchedules.exactReleaseDate(item)?.let { it <= now } == true)
         if (!premierePassed) return null
         // Month-year/TBA titles repair too: airing=true means the
         // source says it is releasing now, whatever precision the

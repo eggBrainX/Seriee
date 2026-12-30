@@ -170,6 +170,7 @@ internal fun chartBadge(
     isTopPopularity: Boolean,
     today: LocalDate = LocalDate.now(),
     viewedSelection: SeasonalSelection? = null,
+    now: Long = System.currentTimeMillis(),
 ): String? {
     if (isTopPopularity) return "TOP"
     // HOT only when the next episode is actually imminent (within a
@@ -178,7 +179,6 @@ internal fun chartBadge(
     // Hunt10 L2: HOT is the next 7 calendar days from NOW — an
     // episode that aired this morning is not "not in the past", and
     // a fixed 7x24h window drifts across DST.
-    val now = System.currentTimeMillis()
     val hotUntil = today.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
     val nextAirAt = result.nextAirAt
     if (nextAirAt != null && nextAirAt >= now && nextAirAt <= hotUntil) {

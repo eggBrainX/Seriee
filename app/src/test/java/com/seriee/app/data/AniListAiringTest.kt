@@ -66,9 +66,11 @@ class AniListAiringTest {
     }
 
     @Test
-    fun `ongoing entry without a total uses its next episode number as the count`() {
+    fun `ongoing entry without a total keeps the total unknown`() {
+        // Hunt10: inferring the total from the next episode number
+        // fabricated a finale at exactly the next episode.
         val r = mapAniListMedia(media(21, "ONE PIECE", "RELEASING", nextEpisode = 1181), "one piece")!!
-        assertEquals(listOf(1181), r.seasonEpisodeCounts)
+        assertTrue(r.seasonEpisodeCounts.isEmpty() || r.seasonEpisodeCounts == listOf(0))
     }
 
     @Test

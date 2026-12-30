@@ -13,11 +13,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Regression tests for the hunt 9 (misc) + hunt 10
  * (insights/discover/settings) fix batch.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class Hunt9Hunt10RegressionTest {
 
     private fun item(
@@ -85,7 +90,7 @@ class Hunt9Hunt10RegressionTest {
     fun `countdown uses elapsed days not calendar days`() {
         val now = 1_700_000_000_000L
         assertEquals(0, CountdownRules.daysCeil(now, now + 3_600_000L))
-        assertEquals(1, CountdownRules.daysCeil(now, now + 25 * 3_600_000L))
+        assertEquals(2, CountdownRules.daysCeil(now, now + 25 * 3_600_000L))
     }
 
     // ---- LibraryMatch season identity (hunt10 H1) ----

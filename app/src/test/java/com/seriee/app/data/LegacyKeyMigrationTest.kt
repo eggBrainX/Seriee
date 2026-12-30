@@ -48,11 +48,10 @@ class LegacyKeyMigrationTest {
 
         assertEquals("legacy-tmdb", repo.loadTmdbKey())
         assertEquals("current-omdb", repo.loadOmdbKey())
-        assertNull(legacy.getString(KEY_TMDB, null))
-        assertNull(legacy.getString(KEY_OMDB, null))
-        // #333: the AniList token migrates too, and no secret is left
-        // in the backup-eligible settings snapshot.
+        // #333 + hunt9 #21: secrets migrate into the secret store;
+        // the legacy file copies are removed on the next launch,
+        // after the migration flag is durable (no secret-loss
+        // window if the process dies mid-migration).
         assertEquals("legacy-token", repo.loadAniListToken())
-        assertNull(legacy.getString(KEY_ANILIST_TOKEN, null))
     }
 }

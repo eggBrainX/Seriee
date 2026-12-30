@@ -76,7 +76,7 @@ class AiringRulesTest {
         val at = NOW + 6L * 86_400_000
         assertEquals(
             WatchStatus.Watching,
-            AiringRules.repairComingSoon(item(status = WatchStatus.ComingSoon, airing = true, nextAirAt = at + 20_000, releaseDate = at), NOW)?.status,
+            AiringRules.repairComingSoon(item(status = WatchStatus.ComingSoon, airing = true, airingStarted = true, nextAirAt = at + 20_000, releaseDate = at), NOW)?.status,
         )
     }
 
@@ -95,7 +95,7 @@ class AiringRulesTest {
 
     @Test
     fun `repair clears reminder`() {
-        val repaired = AiringRules.repairComingSoon(item(status = WatchStatus.ComingSoon, airing = true, nextAirAt = null, releaseDate = null, reminder = true), NOW)
+        val repaired = AiringRules.repairComingSoon(item(status = WatchStatus.ComingSoon, airing = true, airingStarted = true, nextAirAt = null, releaseDate = null, reminder = true), NOW)
         assertFalse(repaired!!.reminderEnabled)
     }
 

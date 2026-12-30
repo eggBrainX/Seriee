@@ -349,6 +349,7 @@ internal class DiscoverStateHolder(
         // spam against a rate-limited AniList (hunt10 M9).
         if (RefreshPolicy.isDiscoverRetryBlocked(chartRetryUntil[key] ?: 0L, now)) {
             chartFailed = true
+            chartDeferred = false
             return
         }
         val cached = chartCache[key]
@@ -528,6 +529,7 @@ internal class DiscoverStateHolder(
         val now = nowMs()
         if (RefreshPolicy.isDiscoverRetryBlocked(discoverRetryUntil[mode] ?: 0L, now)) {
             discoverFailed = true
+            discoverDeferred = false
             return
         }
         // Fresh cache first, like the chart (B3): a lineup that loaded

@@ -47,10 +47,10 @@ class SeasonParsingTest {
             3,
             detectSeasonNumber("BEASTARS Final Season Part 2", listOf("BEASTARS Season 3 Part 2"), null)
         )
-        // A named season anywhere (here the query) beats a bare "Part 2":
-        // Attack on Titan Final Season Part 2 really is season 4.
+        // The search query never labels the season (hunt9 #18):
+        // only the title/synonyms do.
         assertEquals(
-            4,
+            2,
             detectSeasonNumber("Attack on Titan Final Season Part 2", listOf("SnK 4"), "Season 4")
         )
         // Without a named season the part is the best guess.

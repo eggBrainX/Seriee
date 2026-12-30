@@ -229,7 +229,9 @@ object YearWrappedCalculator {
                 val season = item.effectiveSeasons.firstOrNull {
                     it.number.coerceAtLeast(1) == event.season.coerceAtLeast(1)
                 } ?: return@mapNotNull null
-                if (season.totalEp > 0 && event.episode >= season.totalEp) {
+                if (item.status == WatchStatus.Completed ||
+                    (season.totalEp > 1 && event.episode >= season.totalEp)
+                ) {
                     event.itemId
                 } else null
             }.distinct().size,

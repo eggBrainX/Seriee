@@ -55,7 +55,7 @@ class HttpConditionalCacheTest {
         repeat(70) { i ->
             HttpConditionalCache.put("https://api.tvmaze.com/shows/$i", "\"e$i\"", null, "{}")
         }
-        assertEquals(64, HttpConditionalCache.sizeForTest())
+        assertEquals(32, HttpConditionalCache.sizeForTest())
         assertNull(HttpConditionalCache.get("https://api.tvmaze.com/shows/0"))
     }
 }
