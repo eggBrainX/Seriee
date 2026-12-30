@@ -220,7 +220,12 @@ class TraktImportClient(
                         }
                         throw e
                     }
-                    result += rows
+                    // Cap retained rows per page and in aggregate
+                    // before adding (hunt10 M2).
+                    if (rows.size > TRAKT_PAGE_SIZE) truncated = true
+                    val room = (MAX_ENTRIES - result.size).coerceAtLeast(0)
+                    if (rows.size > room) truncated = true
+                    result += rows.take(minOf(TRAKT_PAGE_SIZE, room))
                     if (rows.isEmpty()) break
                     if (pageCount != null && page >= pageCount) break
                     if (pageCount == null && rows.size < TRAKT_PAGE_SIZE) break
@@ -240,9 +245,11 @@ class TraktImportClient(
             // Watchlist/ratings are enrichment: a profile can hide them
             // while watched stays public, so failure there is not fatal.
             fun <T> enrichment(block: () -> List<T>): List<T> =
-                runCatching(block).getOrElse {
-                    // Hidden/failed enrichment is partial data, not a
-                    // complete list: flag it so Replace warns.
+                try {
+                    block()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e // never swallow cancellation as partial data
+                } catch (e: Exception) {
                     truncated = true
                     emptyList()
                 }
@@ -263,9 +270,14 @@ class TraktImportClient(
             }
 
             val entries = LinkedHashMap<String, TraktEntry>()
+            fun entryKey(movie: Boolean, id: Long, title: String, year: Int): String =
+                // Identity is the Trakt id when present (hunt9 L2): a
+                // changed title/year must not duplicate the entry.
+                if (id > 0) "$movie:id:$id"
+                else "$movie:title:${title.lowercase()}:$year"
             fun put(entry: TraktEntry) {
                 if (entry.title.isBlank()) return
-                val key = "${entry.movie}:${entry.id}:${entry.title.lowercase()}:${entry.year}"
+                val key = entryKey(entry.movie, entry.id, entry.title, entry.year)
                 if (key !in entries && entries.size >= MAX_ENTRIES) {
                     truncated = true
                     return
@@ -278,21 +290,30 @@ class TraktImportClient(
                 // Specials (season 0) are not regular progress.
                 val progress = row.seasons
                     .filter { (it.number ?: 0) > 0 }
-                    .sumOf { season -> season.episodes.count { (it.number ?: 0) > 0 } }
+                    .sumOf { season ->
+                        season.episodes.mapNotNull { it.number }
+                            .filter { it > 0 }.distinct().size
+                    }
+                val rewatches = maxOf(
+                    ((row.plays ?: 1) - 1).coerceAtLeast(0),
+                    row.seasons.flatMap { it.episodes }
+                        .maxOfOrNull { ((it.plays ?: 1) - 1).coerceAtLeast(0) } ?: 0
+                )
                 val aired = show.aired_episodes ?: 0
                 val ended = show.status.trimmed().lowercase() in setOf("ended", "canceled", "cancelled")
                 put(
                     TraktEntry(
                         id = show.ids?.trakt ?: 0L,
-                        title = show.title.trimmed(),
+                        title = show.title.trimmed().take(500),
                         movie = false,
                         year = show.year ?: 0,
                         progress = progress,
                         totalEpisodes = aired,
                         score10 = 0.0,
                         status = if (ended && aired > 0 && progress >= aired) "completed" else "watching",
-                        genres = show.genres.map { it.trim() }.filter { it.isNotEmpty() },
-                        description = show.overview.trimmed()
+                        rewatchCount = rewatches,
+                        genres = show.genres.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(8),
+                        description = show.overview.trimmed().take(8_000)
                     )
                 )
             }
@@ -301,15 +322,15 @@ class TraktImportClient(
                 put(
                     TraktEntry(
                         id = movie.ids?.trakt ?: 0L,
-                        title = movie.title.trimmed(),
+                        title = movie.title.trimmed().take(500),
                         movie = true,
                         year = movie.year ?: 0,
                         progress = 1,
                         totalEpisodes = 1,
                         score10 = 0.0,
                         status = "completed",
-                        genres = movie.genres.map { it.trim() }.filter { it.isNotEmpty() },
-                        description = movie.overview.trimmed(),
+                        genres = movie.genres.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(8),
+                        description = movie.overview.trimmed().take(8_000),
                         rewatchCount = ((row.plays ?: 1) - 1).coerceAtLeast(0)
                     )
                 )
@@ -321,15 +342,15 @@ class TraktImportClient(
                 put(
                     TraktEntry(
                         id = media.ids?.trakt ?: 0L,
-                        title = media.title.trimmed(),
+                        title = media.title.trimmed().take(500),
                         movie = movie,
                         year = media.year ?: 0,
                         progress = 0,
                         totalEpisodes = if (movie) 1 else (media.aired_episodes ?: 0),
                         score10 = 0.0,
                         status = "plantowatch",
-                        genres = media.genres.map { it.trim() }.filter { it.isNotEmpty() },
-                        description = media.overview.trimmed()
+                        genres = media.genres.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(8),
+                        description = media.overview.trimmed().take(8_000)
                     )
                 )
             }
@@ -339,16 +360,11 @@ class TraktImportClient(
                     media ?: continue
                     val rating = (row.rating ?: 0).coerceIn(0, 10).toDouble()
                     if (rating <= 0.0) continue
-                    val key = "$movie:${media.ids?.trakt ?: 0L}:${media.title.trimmed().lowercase()}:${media.year ?: 0}"
-                    // Rating rows often omit year: fall back to a
-                    // year-insensitive match on id+title.
-                    val existingKey = if (key in entries) key else entries.keys
-                        .firstOrNull {
-                            it.startsWith(
-                                "$movie:${media.ids?.trakt ?: 0L}:" +
-                                    "${media.title.trimmed().lowercase()}:"
-                            )
-                        }
+                    val key = entryKey(
+                        movie, media.ids?.trakt ?: 0L,
+                        media.title.trimmed(), media.year ?: 0
+                    )
+                    val existingKey = key.takeIf { it in entries }
                     val existing = existingKey?.let { entries[it] }
                     if (existing != null && existingKey != null) {
                         entries[existingKey] = existing.copy(score10 = rating)
@@ -356,15 +372,15 @@ class TraktImportClient(
                         put(
                             TraktEntry(
                                 id = media.ids?.trakt ?: 0L,
-                                title = media.title.trimmed(),
+                                title = media.title.trimmed().take(500),
                                 movie = movie,
                                 year = media.year ?: 0,
                                 progress = 0,
                                 totalEpisodes = if (movie) 1 else (media.aired_episodes ?: 0),
                                 score10 = rating,
                                 status = "plantowatch",
-                                genres = media.genres.map { it.trim() }.filter { it.isNotEmpty() },
-                                description = media.overview.trimmed()
+                                genres = media.genres.map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(8),
+                                description = media.overview.trimmed().take(8_000)
                             )
                         )
                     }
@@ -460,14 +476,20 @@ class SimklImportClient(
 
             val entries = ArrayList<SimklEntry>()
             var truncated = false
+            val seenKeys = HashSet<String>()
             fun add(rows: List<SimklRowDto>, anime: Boolean) {
                 for (row in rows) {
                     if (entries.size >= MAX_ENTRIES) { truncated = true; return }
                     val media = row.movie ?: row.show ?: continue
-                    val title = media.title.trimmed()
+                    val title = media.title.trimmed().take(500)
                     if (title.isBlank()) continue
                     val movie = row.movie != null ||
                         (anime && row.anime_type.equals("movie", ignoreCase = true))
+                    // Dedupe across shows/anime/movies (hunt9 L2).
+                    val simklId = media.ids?.simkl ?: 0L
+                    val dedupeKey = if (simklId > 0) "$movie:id:$simklId"
+                        else "$movie:title:${title.lowercase()}:${media.year ?: 0}"
+                    if (!seenKeys.add(dedupeKey)) continue
                     entries.add(
                         SimklEntry(
                             id = media.ids?.simkl ?: 0L,
@@ -506,11 +528,14 @@ class SimklImportClient(
         fun simklPosterUrl(poster: String?): String {
             val path = poster.trimmed().trim('/')
             if (path.isBlank() || path.contains("..") || path.contains("://") ||
-                path.any { it.isWhitespace() }
+                path.any { it.isWhitespace() || it in "?#\\" }
             ) {
                 return ""
             }
-            return "https://simkl.in/posters/${path}_m.webp"
+            val encoded = path.split('/').joinToString("/") { segment ->
+                URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+            }
+            return "https://simkl.in/posters/${encoded}_m.webp"
         }
     }
 }

@@ -134,18 +134,19 @@ object AppLogger {
             recordCrash("$tag/coroutine", throwable, commitSync = false)
         }
 
+    // Sanitize before logcat too, not only the stored copy (hunt9 L9).
     fun i(tag: String, message: String) {
-        Log.i(tag, message)
+        Log.i(tag, sanitizeForLog(message))
         append(LogLevel.INFO, tag, message, null)
     }
 
     fun w(tag: String, message: String, throwable: Throwable? = null) {
-        Log.w(tag, message, throwable)
+        Log.w(tag, sanitizeForLog(message))
         append(LogLevel.WARN, tag, message, throwable)
     }
 
     fun e(tag: String, message: String, throwable: Throwable? = null) {
-        Log.e(tag, message, throwable)
+        Log.e(tag, sanitizeForLog(message))
         append(LogLevel.ERROR, tag, message, throwable)
     }
 
@@ -154,7 +155,7 @@ object AppLogger {
         val type = throwable::class.java.simpleName.ifBlank { "Exception" }
         val msg = throwable.message?.takeIf { it.isNotBlank() }
             ?.let { sanitizeForLog(it) } ?: type
-        Log.e("UncaughtException", "Crash on thread=$threadName: $msg", throwable)
+        Log.e("UncaughtException", "Crash on thread=$threadName: $msg")
         synchronized(lock) {
             // The crash entry is persisted over the stored blob below, so
             // the stored history must be in memory first or it is lost.
@@ -423,8 +424,31 @@ object AppLogger {
      * the report stays debuggable.
      */
     internal fun sanitizeForLog(text: String): String = text
+        // Authorization / api-key headers and JSON fields (hunt9 L9).
+        .replace(
+            Regex("(?i)\\b(authorization|x-api-key|api[-_]?key)\\s*[:=]\\s*[^\\s,;\"']+"),
+            "$1=<redacted>"
+        )
+        .replace(
+            Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+"),
+            "Bearer <redacted>"
+        )
+        .replace(
+            Regex("\"((?i:api[_-]?key|access[_-]?token|token|password|secret))\"\\s*:\\s*\"[^\"]*\""),
+            "\"$1\":\"<redacted>\""
+        )
+        .replace(Regex("content://[^\\s\"')]+"), "content://<redacted>")
         .replace(Regex("https?://[^\\s\"']+")) { match ->
-            match.value.substringBefore('?').substringBefore('#')
+            // Strip userinfo as well as query/fragment.
+            val url = match.value.substringBefore('?').substringBefore('#')
+            val schemeEnd = url.indexOf("://") + 3
+            val authorityEnd = url.indexOf('/', schemeEnd)
+                .let { if (it < 0) url.length else it }
+            val at = url.lastIndexOf('@', authorityEnd)
+            if (at >= schemeEnd) {
+                url.substring(0, schemeEnd) + "<redacted>@" +
+                    url.substring(at + 1)
+            } else url
         }
         .replace(
             Regex("(?i)\\b(api[_-]?key|apikey|access[_-]?token|token|password|secret)=[^\\s&,;]+"),

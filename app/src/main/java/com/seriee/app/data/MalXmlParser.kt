@@ -75,6 +75,7 @@ object MalXmlParser {
             throw ImportException(ImportError.FileInvalid)
         }
 
+        val sanitized = sanitizeXml(text)
         val entries = ArrayList<MalEntry>()
         var entryBlocks = 0
 
@@ -94,7 +95,7 @@ object MalXmlParser {
                         watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
                         // Newer exports can write a decimal score ("8.50").
                         score = tag(block, "my_score").toDoubleOrNull()
-                            ?.roundToInt() ?: 0,
+                            ?.takeIf { it.isFinite() }?.roundToInt() ?: 0,
                         status = tag(block, "my_status").take(64),
                         image = tag(block, "series_image").take(2_048),
                         // Per-field caps: one entry must not store a
@@ -111,7 +112,7 @@ object MalXmlParser {
             }
         }
 
-        forEachBlock(text, "anime") { animeBlock ->
+        forEachBlock(sanitized, "anime") { animeBlock ->
             // A real MAL export puts the fields directly under <anime>;
             // some tools wrap them in an <entry> child instead. Accept
             // both: nested <entry> blocks when present, otherwise the
@@ -168,9 +169,20 @@ object MalXmlParser {
             val boundary = text[afterName]
             if (boundary == '>') return afterName + 1
             if (boundary.isWhitespace()) {
-                val tagEnd = text.indexOf('>', afterName)
-                if (tagEnd < 0) return null
-                return tagEnd + 1
+                // Attribute values may contain '>' (hunt9 L1): scan
+                // respecting quotes.
+                var i = afterName
+                var quote: Char? = null
+                while (i < text.length) {
+                    val c = text[i]
+                    when {
+                        quote != null -> if (c == quote) quote = null
+                        c == '"' || c == '\'' -> quote = c
+                        c == '>' -> return i + 1
+                    }
+                    i++
+                }
+                return null
             }
             searchFrom = afterName
         }
@@ -190,23 +202,79 @@ object MalXmlParser {
         return decodeEntities(value).trim()
     }
 
-    private val hexEntity = Regex("&#x([0-9a-fA-F]+);")
-    private val decimalEntity = Regex("&#(\\d+);")
+    /**
+     * Removes XML comments and escapes CDATA contents (hunt9 L1), so
+     * a comment/CDATA containing a closing tag cannot trick the tag
+     * scanner. CDATA text round-trips through [decodeEntities].
+     */
+    private fun sanitizeXml(text: String): String {
+        if (!text.contains("<!--") && !text.contains("<![CDATA[")) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            when {
+                text.startsWith("<!--", i) -> {
+                    val end = text.indexOf("-->", i + 4)
+                    i = if (end < 0) text.length else end + 3
+                }
+                text.startsWith("<![CDATA[", i) -> {
+                    val end = text.indexOf("]]>", i + 9)
+                    val contentEnd = if (end < 0) text.length else end
+                    for (c in text.substring(i + 9, contentEnd)) {
+                        when (c) {
+                            '&' -> out.append("&amp;")
+                            '<' -> out.append("&lt;")
+                            '>' -> out.append("&gt;")
+                            else -> out.append(c)
+                        }
+                    }
+                    i = if (end < 0) text.length else end + 3
+                }
+                else -> out.append(text[i++])
+            }
+        }
+        return out.toString()
+    }
 
+    /**
+     * Single-pass entity decoding (hunt9 L1): `&amp;#60;` decodes to
+     * the literal `&#60;`, never double-decodes to `<`.
+     */
     private fun decodeEntities(value: String): String {
-        var out = value
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
-        out = hexEntity.replace(out) { match ->
-            match.groupValues[1].toIntOrNull(16)?.let(::codePointOrNull) ?: match.value
+        if ('&' !in value) return value
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c != '&') {
+                out.append(c); i++; continue
+            }
+            val semi = value.indexOf(';', i + 1)
+            if (semi < 0 || semi - i > 12) {
+                out.append(c); i++; continue
+            }
+            val entity = value.substring(i + 1, semi)
+            val decoded: String? = when (entity) {
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos" -> "'"
+                "amp" -> "&"
+                else -> when {
+                    entity.startsWith("#x") || entity.startsWith("#X") ->
+                        entity.drop(2).toIntOrNull(16)?.let(::codePointOrNull)
+                    entity.startsWith("#") ->
+                        entity.drop(1).toIntOrNull()?.let(::codePointOrNull)
+                    else -> null
+                }
+            }
+            if (decoded == null) {
+                out.append(c); i++
+            } else {
+                out.append(decoded); i = semi + 1
+            }
         }
-        out = decimalEntity.replace(out) { match ->
-            match.groupValues[1].toIntOrNull()?.let(::codePointOrNull) ?: match.value
-        }
-        return out
+        return out.toString()
     }
 
     /**

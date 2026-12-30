@@ -26,6 +26,7 @@ internal class AiringRefresher(
         private const val ANILIST_CHUNK = 50
         private const val STALE_MS = 12 * 60 * 60 * 1000L
         private const val TVMAZE_CAP = 10
+        private const val ANILIST_CHUNK_CAP = 4
         private const val TVMAZE_PARALLEL = 4
     }
 
@@ -38,10 +39,15 @@ internal class AiringRefresher(
                 checkedAt - item.airingCheckedAt > STALE_MS ||
                 (item.nextAirAt != null && item.nextAirAt <= checkedAt)
 
+        // Oldest-checked first + per-pass chunk cap (hunt10 L6): a
+        // 429 or huge library rotates through the backlog over opens
+        // instead of restarting at chunk 1 every time.
         val aniListIds = items.asSequence()
             .filter { it.source.equals("AniList", ignoreCase = true) && isStale(it) }
+            .sortedBy { it.airingCheckedAt }
             .mapNotNull { it.sourceId.toIntOrNull()?.toString() }
             .distinct()
+            .take(ANILIST_CHUNK * ANILIST_CHUNK_CAP)
             .toList()
         // Normalised sourceId -> every matching item id, built once
         // instead of rescanning the whole library per id. Normalising

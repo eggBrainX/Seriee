@@ -164,6 +164,8 @@ class SerieeRepository(context: Context) {
      * res/xml/backup_rules.xml and data_extraction_rules.xml, unlike
      * the settings DataStore behind [prefs].
      */
+    private val widgetTokenLock = Any()
+
     internal val deviceLocalPrefs: SharedPreferences =
         appContext.getSharedPreferences(DEVICE_LOCAL_PREFS, Context.MODE_PRIVATE)
 
@@ -391,7 +393,10 @@ class SerieeRepository(context: Context) {
                 return items.firstOrNull { it.id == id }
             }
             val row = dao.item(id) ?: return null
-            val item = runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            val item = runCatching {
+                requireJsonDepthWithinCap(row.payload)
+                fromJsonOrNull(JSONObject(row.payload))
+            }.getOrNull()
             if (item == null || item.id != row.id) {
                 // A corrupt row must not vanish silently just because the
                 // reminder path asked for one title (issue #274): preserve
@@ -399,7 +404,11 @@ class SerieeRepository(context: Context) {
                 // The row itself stays protected from write-time deletion.
                 ws.protectedItemIds?.add(row.id)
                 quarantineCorruptRows(listOf(row))
-                noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 1))
+                // Never shrink a larger known issue to 1 (hunt9 L7).
+                val known = ws.loadIssue
+                if (known == null || (!known.unrecoverable && known.skippedEntries < 1)) {
+                    noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 1))
+                }
                 return null
             }
             return item
@@ -732,7 +741,10 @@ class SerieeRepository(context: Context) {
         val corrupt = ArrayList<MediaItemRow>()
         val seenIds = HashSet<String>()
         for (row in ordered) {
-            val item = runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            val item = runCatching {
+                requireJsonDepthWithinCap(row.payload)
+                fromJsonOrNull(JSONObject(row.payload))
+            }.getOrNull()
             when {
                 item == null || item.id != row.id -> corrupt += row
                 !seenIds.add(item.id) -> corrupt += row
@@ -1380,7 +1392,12 @@ class SerieeRepository(context: Context) {
         }
         // Writing a parsed item over a corrupt row heals that row.
         protectedIds.removeAll(uniqueIds)
-        ws.itemsCache = unique
+        // First write before any load (previous == null): [unique] may
+        // be a partial caller list, so it must NOT become the cache —
+        // loadItems would then serve the partial list as the whole
+        // library, and a restore rollback could delete unseen rows
+        // (hunt9 L7). Leave the cache empty; the next load scans Room.
+        if (previous != null) ws.itemsCache = unique
         // The library is healthy now; only a quarantined copy (or a
         // protected corrupt row) awaiting the user's decision still
         // counts as an issue.
@@ -1723,7 +1740,8 @@ class SerieeRepository(context: Context) {
             // which the restore flow does after a successful commit. A
             // restored item with the same id wins over the corrupt row.
             val scannedOld = scanItemRows(dao.items())
-            val oldItems = ws.itemsCache ?: scannedOld.items
+            // Complete scanned set, never a possibly-partial cache (L7).
+            val oldItems = scannedOld.items
             val corruptRows = scannedOld.corruptRows
             val restoredIds = restoredItems.map { it.id }.toSet()
             val preservedRows = corruptRows.filterNot { row -> row.id in restoredIds }
@@ -1877,10 +1895,20 @@ class SerieeRepository(context: Context) {
         // version, or restored by Auto Backup) is adopted once and
         // removed, so approvals stop travelling between devices.
         if (prefs.contains(KEY_APPROVED_POSTER_HOSTS)) {
+            // Adopt ONLY on the genuine one-time move (hunt9 M4): no
+            // migration marker and no device-local value yet. A legacy
+            // value reappearing later (Auto Backup / transfer restore)
+            // is dropped, never copied over this device's approvals.
+            val alreadyMigrated =
+                deviceLocalPrefs.contains(KEY_POSTER_HOSTS_MIGRATED) ||
+                    deviceLocalPrefs.contains(KEY_APPROVED_POSTER_HOSTS)
             val legacy = prefs.safeGetString(KEY_APPROVED_POSTER_HOSTS, null)
-            if (!legacy.isNullOrBlank()) {
-                deviceLocalPrefs.edit().putString(KEY_APPROVED_POSTER_HOSTS, legacy).commit()
+            val editor = deviceLocalPrefs.edit()
+                .putBoolean(KEY_POSTER_HOSTS_MIGRATED, true)
+            if (!alreadyMigrated && !legacy.isNullOrBlank()) {
+                editor.putString(KEY_APPROVED_POSTER_HOSTS, legacy)
             }
+            editor.commit()
             prefs.edit().remove(KEY_APPROVED_POSTER_HOSTS).commit()
         }
         deviceLocalPrefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
@@ -1894,7 +1922,8 @@ class SerieeRepository(context: Context) {
     fun saveApprovedPosterHosts(hosts: Set<String>) {
         deviceLocalPrefs.edit()
             .putString(KEY_APPROVED_POSTER_HOSTS, hosts.sorted().joinToString(","))
-            .apply()
+            .putBoolean(KEY_POSTER_HOSTS_MIGRATED, true)
+            .commit()
     }
 
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
@@ -2225,10 +2254,18 @@ class SerieeRepository(context: Context) {
      */
     fun loadAppLock(): Boolean {
         if (prefs.contains(KEY_APP_LOCK)) {
+            // One-time adoption only (hunt9 M4): a restored legacy
+            // value must never switch this device's lock off (or on).
+            val alreadyMigrated =
+                deviceLocalPrefs.contains(KEY_APP_LOCK_MIGRATED) ||
+                    deviceLocalPrefs.contains(KEY_APP_LOCK)
             val legacy = prefs.safeGetBoolean(KEY_APP_LOCK, false)
-            deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, legacy).commit()
+            val editor = deviceLocalPrefs.edit()
+                .putBoolean(KEY_APP_LOCK_MIGRATED, true)
+            if (!alreadyMigrated) editor.putBoolean(KEY_APP_LOCK, legacy)
+            editor.commit()
             prefs.edit().remove(KEY_APP_LOCK).commit()
-            return legacy
+            if (!alreadyMigrated) return legacy
         }
         return deviceLocalPrefs.safeGetBoolean(KEY_APP_LOCK, false)
     }
@@ -2240,12 +2277,17 @@ class SerieeRepository(context: Context) {
      * spoof widget navigation into the exported activity. Generated
      * lazily on first widget render; stored device-locally.
      */
-    fun widgetLaunchToken(): String {
+    fun widgetLaunchToken(): String = synchronized(widgetTokenLock) {
         deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
-            ?.takeIf { it.isNotBlank() }?.let { return it }
+            ?.takeIf { it.isNotBlank() }?.let { return@synchronized it }
         val token = java.util.UUID.randomUUID().toString()
-        deviceLocalPrefs.edit().putString(KEY_WIDGET_LAUNCH_TOKEN, token).commit()
-        return token
+        // Commit result honoured: on failure re-read (another process
+        // may have won) instead of handing out an unstored token.
+        if (!deviceLocalPrefs.edit().putString(KEY_WIDGET_LAUNCH_TOKEN, token).commit()) {
+            deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
+                ?.takeIf { it.isNotBlank() }?.let { return@synchronized it }
+        }
+        token
     }
 
     /** True when [token] matches the stored widget launch token (never generates one). */
@@ -2266,7 +2308,8 @@ class SerieeRepository(context: Context) {
         // Commit, not apply: the lock flag must survive an immediate
         // swipe-kill, and any stale settings copy is dropped so the
         // device-local value stays authoritative.
-        deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, value).commit()
+        deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, value)
+            .putBoolean(KEY_APP_LOCK_MIGRATED, true).commit()
         if (prefs.contains(KEY_APP_LOCK)) prefs.edit().remove(KEY_APP_LOCK).commit()
     }
 
@@ -2524,7 +2567,7 @@ class SerieeRepository(context: Context) {
     // F3: AniList OAuth access token (stored with the other API secrets).
     fun loadAniListToken(): String = secretPrefs.safeGetString(KEY_ANILIST_TOKEN, "") ?: ""
     fun saveAniListToken(token: String) {
-        secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
+        secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).commit()
     }
 
     /**
@@ -2549,20 +2592,20 @@ class SerieeRepository(context: Context) {
 
     fun saveAutoBackupPassword(password: String) {
         if (password.isEmpty()) {
-            secretPrefs.edit().remove(KEY_AUTO_BACKUP_PASSWORD).apply()
+            secretPrefs.edit().remove(KEY_AUTO_BACKUP_PASSWORD).commit()
         } else {
-            secretPrefs.edit().putString(KEY_AUTO_BACKUP_PASSWORD, password).apply()
+            secretPrefs.edit().putString(KEY_AUTO_BACKUP_PASSWORD, password).commit()
         }
     }
 
     fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
-        secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
+        secretPrefs.edit().putString(KEY_TMDB, key.trim()).commit()
     }
 
     fun loadOmdbKey(): String = secretPrefs.safeGetString(KEY_OMDB, "") ?: ""
     fun saveOmdbKey(key: String) {
-        secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
+        secretPrefs.edit().putString(KEY_OMDB, key.trim()).commit()
     }
 
     // Trakt/Simkl import credentials (user-supplied, issue #402). Stored
@@ -2570,17 +2613,17 @@ class SerieeRepository(context: Context) {
     // backups, never hardcoded in the app.
     fun loadTraktClientId(): String = secretPrefs.safeGetString(KEY_TRAKT_CLIENT_ID, "") ?: ""
     fun saveTraktClientId(key: String) {
-        secretPrefs.edit().putString(KEY_TRAKT_CLIENT_ID, key.trim()).apply()
+        secretPrefs.edit().putString(KEY_TRAKT_CLIENT_ID, key.trim()).commit()
     }
 
     fun loadSimklClientId(): String = secretPrefs.safeGetString(KEY_SIMKL_CLIENT_ID, "") ?: ""
     fun saveSimklClientId(key: String) {
-        secretPrefs.edit().putString(KEY_SIMKL_CLIENT_ID, key.trim()).apply()
+        secretPrefs.edit().putString(KEY_SIMKL_CLIENT_ID, key.trim()).commit()
     }
 
     fun loadSimklToken(): String = secretPrefs.safeGetString(KEY_SIMKL_TOKEN, "") ?: ""
     fun saveSimklToken(token: String) {
-        secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
+        secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).commit()
     }
 
     // AI assistant (issue #611, hunt9 H1/M2/M12): keys are secrets
@@ -3607,19 +3650,31 @@ class SerieeRepository(context: Context) {
         )
     }
 
+    /** Streak state captured with the items/history snapshot, so a
+     *  backup never mixes items from T0 with streak from T1 (M9). */
+    data class StreakSnapshot(
+        val streakDays: Int, val bestStreak: Int,
+        val lastWatchDay: String, val watchDays: Set<String>
+    )
+
+    fun streakSnapshot(): StreakSnapshot = StreakSnapshot(
+        loadStreakDays(), loadBestStreak(), loadLastWatchDay(), loadWatchDays()
+    )
+
     fun exportBackupJson(
         items: List<MediaItem>,
-        history: List<WatchEvent> = loadHistory()
+        history: List<WatchEvent> = loadHistory(),
+        streak: StreakSnapshot = streakSnapshot()
     ): String {
         val root = JSONObject()
         root.put("version", 4)
         root.put("appName", "Seriee")
         root.put("timestamp", System.currentTimeMillis())
-        root.put("streakDays", loadStreakDays())
-        root.put("bestStreak", loadBestStreak())
-        root.put("lastWatchDay", loadLastWatchDay())
+        root.put("streakDays", streak.streakDays)
+        root.put("bestStreak", streak.bestStreak)
+        root.put("lastWatchDay", streak.lastWatchDay)
         val daysArr = JSONArray()
-        loadWatchDays().forEach { daysArr.put(it) }
+        streak.watchDays.forEach { daysArr.put(it) }
         root.put("watchDays", daysArr)
         val historyArr = JSONArray()
         history.forEach { historyArr.put(historyToJson(it)) }
@@ -3971,6 +4026,8 @@ class SerieeRepository(context: Context) {
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
+        const val KEY_APP_LOCK_MIGRATED = "seriee_app_lock_migrated_v1"
+        const val KEY_POSTER_HOSTS_MIGRATED = "seriee_poster_hosts_migrated_v1"
         const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_SMART_ORDER = "seriee_smart_order"

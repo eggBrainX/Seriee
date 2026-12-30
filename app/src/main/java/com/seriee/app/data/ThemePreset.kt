@@ -198,8 +198,13 @@ object ThemePresetCodec {
         return "$PREFIX;" + fields.entries.joinToString(";") { "${it.key}=${it.value}" }
     }
 
-    /** Returns null when the text is not a valid Seriee theme code. */
-    fun decode(raw: String?): ThemePreset? {
+    /**
+     * Returns null when the text is not a valid Seriee theme code.
+     * Fields the code does not carry fall back to [base] (the
+     * receiver's current theme), never factory defaults (hunt9 L10):
+     * a sparse code must not reset the core theme it never mentioned.
+     */
+    fun decode(raw: String?, base: ThemePreset = ThemePreset()): ThemePreset? {
         val text = raw?.trim().orEmpty()
         if (text.length > MAX_CODE_LENGTH) return null
         if (!text.startsWith("seriee-theme:")) return null
@@ -218,7 +223,7 @@ object ThemePresetCodec {
         // `seriee-theme:1;garbage` / only-unknown-fields must not "apply".
         if (fields.keys.none { it in KNOWN_FIELDS }) return null
 
-        val defaults = ThemePreset()
+        val defaults = base
         // Every known field present must parse; one bad value rejects all.
         val mode = fields["mode"]?.let { v ->
             AppThemeMode.entries.firstOrNull { it.name.equals(v, ignoreCase = true) }
@@ -292,18 +297,18 @@ object ThemePresetCodec {
             neoTone = neoTone,
             metroAccent = metroAccent,
             cyberAccent = cyberAccent,
-            extras = CustomThemeExtras(
-                text = extraColors["t_text"],
-                muted = extraColors["t_muted"],
-                card = extraColors["t_card"],
-                surface = extraColors["t_surface"],
-                border = extraColors["t_border"],
-                success = extraColors["t_success"],
-                warning = extraColors["t_warning"],
-                danger = extraColors["t_danger"],
-                info = extraColors["t_info"],
-                reminder = extraColors["t_reminder"],
-                star = extraColors["t_star"],
+            extras = base.extras.copy(
+                text = extraColors["t_text"] ?: base.extras.text,
+                muted = extraColors["t_muted"] ?: base.extras.muted,
+                card = extraColors["t_card"] ?: base.extras.card,
+                surface = extraColors["t_surface"] ?: base.extras.surface,
+                border = extraColors["t_border"] ?: base.extras.border,
+                success = extraColors["t_success"] ?: base.extras.success,
+                warning = extraColors["t_warning"] ?: base.extras.warning,
+                danger = extraColors["t_danger"] ?: base.extras.danger,
+                info = extraColors["t_info"] ?: base.extras.info,
+                reminder = extraColors["t_reminder"] ?: base.extras.reminder,
+                star = extraColors["t_star"] ?: base.extras.star,
                 imageDim = imageDim,
                 imageBlur = imageBlur,
                 surfaceOpacity = surfaceOpacity

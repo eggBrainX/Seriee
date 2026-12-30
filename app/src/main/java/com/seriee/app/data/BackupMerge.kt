@@ -81,6 +81,21 @@ internal object DeletedField {
     const val TYPE_MOVIE = "type:movie"
     /** Deliberate reset of the flat season counter back to 1. */
     const val SEASON = "season"
+    // Sparse-default fields (hunt9 M10): defaults a sparse backup
+    // parses to must not reset these without a deliberate-switch stamp.
+    const val REMINDER_TIMING = "reminderTiming"
+    const val REMINDER_SEASON = "reminderSeason"
+    const val FOLLOW_NEXT_SEASON = "followNextSeason"
+    const val SCHEDULE_OVERRIDE = "scheduleOverride"
+    const val SPOILER_GUARD_OFF = "spoilerGuardOff"
+    // Deliberate downward corrections (hunt9 M10): max-wins progress
+    // resurrects a corrected-down value unless the correction is
+    // tombstoned like a deletion.
+    const val PROGRESS = "progress"
+    const val TOTAL_EP = "totalEp"
+    const val REWATCH = "rewatchCount"
+    const val EPISODE_DURATION = "episodeDurationMin"
+    fun seasonProgress(number: Int) = "seasonProgress:S$number"
 
     fun tag(value: String) = valueKey("tag", value)
     fun list(value: String) = valueKey("list", value)
@@ -188,13 +203,30 @@ internal fun mergeBackupItems(
 internal fun mergeBackupItemsWithSummary(
     local: List<MediaItem>,
     imported: List<MediaItem>,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    // Cancellation/progress checkpoint (hunt10 M3): invoked
+    // periodically so a huge merge stays cancellable.
+    checkpoint: (() -> Unit)? = null
 ): BackupMergeOutcome {
-    val localById = local.associateBy { it.id }
-    val importedIds = imported.map { it.id }.toSet()
+    // Duplicate ids: newest copy wins deterministically on both sides
+    // instead of associateBy last-wins / duplicated merge results.
+    fun dedupe(items: List<MediaItem>): List<MediaItem> {
+        val byId = LinkedHashMap<String, MediaItem>()
+        for (item in items) {
+            val prev = byId[item.id]
+            if (prev == null || item.updatedAt >= prev.updatedAt) byId[item.id] = item
+        }
+        return byId.values.toList()
+    }
+    val localDeduped = dedupe(local)
+    val importedDeduped = dedupe(imported)
+    val localById = localDeduped.associateBy { it.id }
+    val importedIds = importedDeduped.map { it.id }.toSet()
     var deletionsKept = 0
     var ambiguousKept = 0
-    val merged = imported.map { item ->
+    var mergedCount = 0
+    val merged = importedDeduped.map { item ->
+        if (++mergedCount % 256 == 0) checkpoint?.invoke()
         val existing = localById[item.id]
         if (existing == null) {
             // Imported-only titles still get their timestamps clamped:
@@ -213,7 +245,7 @@ internal fun mergeBackupItemsWithSummary(
         }
     }
     return BackupMergeOutcome(
-        items = merged + local.filterNot { it.id in importedIds }
+        items = merged + localDeduped.filterNot { it.id in importedIds }
             .map { it.withNormalizedTombstones() },
         deletionsKept = deletionsKept,
         ambiguousKept = ambiguousKept
@@ -272,6 +304,52 @@ internal fun stampDeletedFields(
         current.type == MediaType.Movie
     )
     cleared(DeletedField.SEASON, previous.season > 1, current.season > 1)
+    cleared(
+        DeletedField.REMINDER_TIMING,
+        previous.reminderTiming != ReminderTiming.AtRelease,
+        current.reminderTiming != ReminderTiming.AtRelease
+    )
+    cleared(
+        DeletedField.REMINDER_SEASON,
+        previous.reminderSeason != null, current.reminderSeason != null
+    )
+    cleared(DeletedField.FOLLOW_NEXT_SEASON, previous.followNextSeason, current.followNextSeason)
+    cleared(
+        DeletedField.SCHEDULE_OVERRIDE,
+        previous.scheduleOverrideDay != null || previous.scheduleOverrideMinute != null,
+        current.scheduleOverrideDay != null || current.scheduleOverrideMinute != null
+    )
+    cleared(
+        DeletedField.SPOILER_GUARD_OFF,
+        !previous.spoilerGuardUnaired, !current.spoilerGuardUnaired
+    )
+    // Downward corrections are deletions of the higher value.
+    val correctionCleared = mutableSetOf<String>()
+    fun corrected(key: String, before: Int, after: Int) {
+        if (after < before) tombstones[key] = now
+        else if (after > before) correctionCleared += key
+    }
+    corrected(DeletedField.PROGRESS, previous.currentEp, current.currentEp)
+    corrected(DeletedField.TOTAL_EP, previous.totalEp, current.totalEp)
+    corrected(DeletedField.REWATCH, previous.rewatchCount, current.rewatchCount)
+    corrected(
+        DeletedField.EPISODE_DURATION,
+        previous.episodeDurationMin, current.episodeDurationMin
+    )
+    for (season in previous.seasons) {
+        val kept = current.seasons.firstOrNull { it.number == season.number }
+        if (kept != null) {
+            corrected(
+                DeletedField.seasonProgress(season.number),
+                season.currentEp, kept.currentEp
+            )
+            corrected(
+                DeletedField.seasonProgress(season.number) + ":total",
+                season.totalEp, kept.totalEp
+            )
+        }
+    }
+    correctionCleared.forEach { tombstones.remove(it) }
     if (previous.status != current.status) {
         tombstones[DeletedField.status(previous.status)] = now
     }
@@ -313,7 +391,9 @@ internal fun stampDeletedFields(
     // The incoming copy's own tombstones (e.g. a merge result being
     // saved) merge in, newest timestamp winning per key.
     current.deletedFields.forEach { (key, at) ->
-        if (key !in present) tombstones[key] = maxOf(tombstones[key] ?: 0L, at)
+        if (key !in present && key !in correctionCleared) {
+            tombstones[key] = maxOf(tombstones[key] ?: 0L, at)
+        }
     }
     if (tombstones == current.deletedFields) return current
     return current.copy(deletedFields = tombstones)
@@ -338,6 +418,13 @@ private fun presentDeletedFieldKeys(item: MediaItem): Set<String> {
     if (item.sourceId.isNotBlank()) keys += DeletedField.LINKAGE
     if (item.type == MediaType.Movie) keys += DeletedField.TYPE_MOVIE
     if (item.season > 1) keys += DeletedField.SEASON
+    if (item.reminderTiming != ReminderTiming.AtRelease) keys += DeletedField.REMINDER_TIMING
+    if (item.reminderSeason != null) keys += DeletedField.REMINDER_SEASON
+    if (item.followNextSeason) keys += DeletedField.FOLLOW_NEXT_SEASON
+    if (item.scheduleOverrideDay != null || item.scheduleOverrideMinute != null) {
+        keys += DeletedField.SCHEDULE_OVERRIDE
+    }
+    if (!item.spoilerGuardUnaired) keys += DeletedField.SPOILER_GUARD_OFF
     keys += DeletedField.status(item.status)
     item.tags.forEach { keys += DeletedField.tag(it) }
     item.lists.forEach { keys += DeletedField.list(it) }
@@ -378,8 +465,18 @@ internal fun mergeBackupItem(
     val olderAt = minOf(localAt, importedAt)
 
     val seasons = mergeSeasons(local, imported, localAt, importedAt, now, counter)
-    val currentEp = maxOf(local.currentEp, imported.currentEp)
-    val totalEp = maxOf(local.totalEp, imported.totalEp)
+    // Downward correction tombstone on the newer side beats max-wins.
+    fun correctedValue(key: String, newerValue: Int, olderValue: Int): Int {
+        val deletedAt = newer.deletedFields[key]?.coerceAtMost(now)
+        return if (deletedAt != null && deletedAt >= olderAt && newerValue < olderValue) {
+            counter.deletionsKept++
+            newerValue
+        } else {
+            maxOf(newerValue, olderValue)
+        }
+    }
+    val currentEp = correctedValue(DeletedField.PROGRESS, newer.currentEp, older.currentEp)
+    val totalEp = correctedValue(DeletedField.TOTAL_EP, newer.totalEp, older.totalEp)
 
     // Airing fields come from the side checked most recently, with the
     // same future clamp: a skewed checked-at must not win forever.
@@ -394,7 +491,9 @@ internal fun mergeBackupItem(
      */
     fun tombstoned(holder: MediaItem, key: String): Boolean {
         val deletedAt = holder.deletedFields[key] ?: return false
-        return deletedAt.coerceAtMost(now) > olderAt
+        // Tie goes to the deletion (hunt9 M10): delete+edit in the
+        // same millisecond must not resurrect the deleted value.
+        return deletedAt.coerceAtMost(now) >= olderAt
     }
 
     /**
@@ -545,6 +644,9 @@ internal fun mergeBackupItem(
     }
     val mergedSchedule = ReleaseSchedules.of(scheduleSide)
 
+    val mergedLists = mergeValues(
+        local, imported, localAt, importedAt, now, { it.lists }, DeletedField::list, counter
+    )
     val merged = newer.copy(
         // A blank title is never a deliberate edit; keep the real one.
         title = newer.title.ifBlank { older.title },
@@ -593,7 +695,10 @@ internal fun mergeBackupItem(
         // Identical linkage: the newer side's value (including an
         // explicit clear) wins; otherwise follow the linkage side, and
         // an unlinked title has no linked season.
-        linkedSeason = if (sameLinkage) newer.linkedSeason else linkageSide?.linkedSeason,
+        // Same linkage: linkedSeason is part of the linkage identity
+        // and stays the LOCAL value (hunt10 M5) — an untrusted backup
+        // must not redirect trusted AniList pushes to another season.
+        linkedSeason = if (sameLinkage) local.linkedSeason else linkageSide?.linkedSeason,
         altTitles = mergeValues(local, imported, localAt, importedAt, now, { it.altTitles }, DeletedField::altTitle, counter),
         airing = airingSide.airing,
         airingStarted = airingSide.airingStarted,
@@ -606,12 +711,21 @@ internal fun mergeBackupItem(
         airingCheckedAt = maxOf(localCheckedAt, importedCheckedAt),
         episodeRatings = mergeMap(local, imported, localAt, importedAt, now, { it.episodeRatings }, DeletedField::episodeRating, counter),
         episodeNotes = mergeMap(local, imported, localAt, importedAt, now, { it.episodeNotes }, DeletedField::episodeNote, counter),
-        rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
-        lists = mergeValues(local, imported, localAt, importedAt, now, { it.lists }, DeletedField::list, counter),
+        rewatchCount = correctedValue(
+            DeletedField.REWATCH, newer.rewatchCount, older.rewatchCount
+        ),
+        lists = mergedLists,
         // Drag order follows the newer side per list; positions for
         // lists the merge dropped are pruned below with the result.
-        listPositions = older.listPositions + newer.listPositions,
-        episodeDurationMin = maxOf(local.episodeDurationMin, imported.episodeDurationMin),
+        // Positions for lists the merge dropped are pruned here.
+        listPositions = (older.listPositions + newer.listPositions)
+            .filterKeys { key ->
+                mergedLists.any { it.equals(key, ignoreCase = true) }
+            },
+        episodeDurationMin = correctedValue(
+            DeletedField.EPISODE_DURATION,
+            newer.episodeDurationMin, older.episodeDurationMin
+        ),
         shareComment = scalar(DeletedField.SHARE_COMMENT, newer.shareComment, older.shareComment),
         notificationsMuted = optIn(
             DeletedField.NOTIFICATIONS_MUTED,
@@ -622,7 +736,59 @@ internal fun mergeBackupItem(
         posterLanguage = nullableScalar(
             DeletedField.POSTER_LANGUAGE, newer.posterLanguage, older.posterLanguage
         ),
-        collection = scalar(DeletedField.COLLECTION, newer.collection, older.collection)
+        collection = scalar(DeletedField.COLLECTION, newer.collection, older.collection),
+        // Sparse-default fields fall back like every other scalar
+        // (hunt9 M10) instead of resetting to the parse default.
+        reminderTiming = when {
+            newer.reminderTiming != ReminderTiming.AtRelease -> newer.reminderTiming
+            older.reminderTiming == ReminderTiming.AtRelease -> newer.reminderTiming
+            tombstoned(newer, DeletedField.REMINDER_TIMING) -> {
+                counter.deletionsKept++; newer.reminderTiming
+            }
+            else -> {
+                if (newerAt > olderAt) counter.ambiguousKept++
+                older.reminderTiming
+            }
+        },
+        reminderSeason = nullableScalar(
+            DeletedField.REMINDER_SEASON, newer.reminderSeason, older.reminderSeason
+        ),
+        followNextSeason = optIn(
+            DeletedField.FOLLOW_NEXT_SEASON,
+            newer.followNextSeason, older.followNextSeason
+        ),
+        scheduleOverrideDay = if (
+            newer.scheduleOverrideDay != null || newer.scheduleOverrideMinute != null ||
+            (older.scheduleOverrideDay == null && older.scheduleOverrideMinute == null)
+        ) {
+            newer.scheduleOverrideDay
+        } else if (tombstoned(newer, DeletedField.SCHEDULE_OVERRIDE)) {
+            counter.deletionsKept++; null
+        } else {
+            if (newerAt > olderAt) counter.ambiguousKept++
+            older.scheduleOverrideDay
+        },
+        scheduleOverrideMinute = if (
+            newer.scheduleOverrideDay != null || newer.scheduleOverrideMinute != null ||
+            (older.scheduleOverrideDay == null && older.scheduleOverrideMinute == null)
+        ) {
+            newer.scheduleOverrideMinute
+        } else if (tombstoned(newer, DeletedField.SCHEDULE_OVERRIDE)) {
+            null
+        } else {
+            older.scheduleOverrideMinute
+        },
+        spoilerGuardUnaired = when {
+            !newer.spoilerGuardUnaired -> false
+            older.spoilerGuardUnaired -> true
+            tombstoned(newer, DeletedField.SPOILER_GUARD_OFF) -> {
+                counter.deletionsKept++; true
+            }
+            else -> {
+                if (newerAt > olderAt) counter.ambiguousKept++
+                false
+            }
+        }
     )
 
     // Status: never let a merge resurrect "not started" over real progress,
@@ -673,6 +839,10 @@ private fun mergeValues(
     keyOf: (String) -> String,
     counter: ConflictCounter
 ): List<String> {
+    // Precomputed lowercase sets: per-value linear scans made merge
+    // quadratic in tags/alt-titles/lists (hunt10 M3).
+    val localValueSet = valuesOf(local).map { it.lowercase() }.toSet()
+    val importedValueSet = valuesOf(imported).map { it.lowercase() }.toSet()
     fun survives(
         value: String,
         holder: MediaItem,
@@ -680,10 +850,11 @@ private fun mergeValues(
         other: MediaItem,
         otherAt: Long
     ): Boolean {
-        if (valuesOf(other).any { it.equals(value, ignoreCase = true) }) return true
+        val otherSet = if (other === local) localValueSet else importedValueSet
+        if (value.lowercase() in otherSet) return true
         val deletedAt = other.deletedFields[keyOf(value)]?.coerceAtMost(now)
         return when {
-            deletedAt != null && deletedAt > holderAt -> {
+            deletedAt != null && deletedAt >= holderAt -> {
                 counter.deletionsKept++
                 false
             }
@@ -721,7 +892,7 @@ private fun <V> mergeMap(
         if (key in mapOf(newer)) continue
         val deletedAt = newer.deletedFields[keyOf(key)]?.coerceAtMost(now)
         when {
-            deletedAt != null && deletedAt > olderAt -> counter.deletionsKept++
+            deletedAt != null && deletedAt >= olderAt -> counter.deletionsKept++
             deletedAt == null && newerAt > olderAt -> {
                 counter.ambiguousKept++
                 result[key] = value
@@ -758,7 +929,7 @@ private fun mergeSeasons(
     ): Boolean {
         val deletedAt = other.deletedFields[key]?.coerceAtMost(now)
         return when {
-            deletedAt != null && deletedAt > holderAt -> {
+            deletedAt != null && deletedAt >= holderAt -> {
                 counter.deletionsKept++
                 false
             }
@@ -810,6 +981,20 @@ private fun mergeSeasons(
         }
     )
 
+    fun seasonCorrected(key: String, localValue: Int, importedValue: Int): Int {
+        val newerItem = if (importedAt > localAt) imported else local
+        val newerValue = if (newerItem === local) localValue else importedValue
+        val olderValue = if (newerItem === local) importedValue else localValue
+        val olderAt = minOf(localAt, importedAt)
+        val deletedAt = newerItem.deletedFields[key]?.coerceAtMost(now)
+        return if (deletedAt != null && deletedAt >= olderAt && newerValue < olderValue) {
+            counter.deletionsKept++
+            newerValue
+        } else {
+            maxOf(localValue, importedValue)
+        }
+    }
+
     val importedByNumber = imported.seasons.associateBy { it.number }
     val localNumbers = local.seasons.map { it.number }.toSet()
     val merged = local.seasons.mapNotNull { season ->
@@ -827,8 +1012,14 @@ private fun mergeSeasons(
         } else {
             Season(
                 number = season.number,
-                currentEp = maxOf(season.currentEp, other.currentEp),
-                totalEp = maxOf(season.totalEp, other.totalEp),
+                currentEp = seasonCorrected(
+                    DeletedField.seasonProgress(season.number),
+                    season.currentEp, other.currentEp
+                ),
+                totalEp = seasonCorrected(
+                    DeletedField.seasonProgress(season.number) + ":total",
+                    season.totalEp, other.totalEp
+                ),
                 episodes = mergeFiles(season, other)
             )
         }

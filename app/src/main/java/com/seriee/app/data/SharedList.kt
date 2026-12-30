@@ -134,9 +134,10 @@ object SharedList {
         totalEp = item.totalEpisodes.coerceIn(1, 100_000),
         year = ReleaseSchedules.releaseYear(item) ?: 0,
         // Only remote posters can travel; local files stay home.
-        poster = item.poster.takeIf {
-            it.startsWith("https://") || it.startsWith("http://")
-        }?.take(500).orEmpty(),
+        // https + allowlist only, matching import (hunt9 L3): an
+        // http poster used to export and then vanish silently.
+        poster = item.poster.takeIf { isAllowedPosterHost(it) }
+            ?.take(500).orEmpty(),
         status = if (options.includeProgress) item.status.name else "",
         watchedEp = if (options.includeProgress) {
             item.watchedEpisodes.coerceIn(0, 100_000)
@@ -170,6 +171,9 @@ object SharedList {
             val mid = (lo + hi + 1) / 2
             if (fits(mid)) lo = mid else hi = mid - 1
         }
+        // Encoded size is not strictly monotonic in entry count
+        // (compression), so verify and shrink until it truly fits.
+        while (lo > 0 && !fits(lo)) lo--
         return Payload(payload.name, entries.take(lo), totalCount = payload.totalCount)
     }
 
@@ -253,7 +257,7 @@ object SharedList {
         // Integrity: the id is a hash of the joined payload, so a
         // spliced or tampered slice is rejected instead of importing
         // garbled entries.
-        if (payloadId != null && payloadId != payloadId(joined)) {
+        if (payloadId != null && !payloadIdMatches(payloadId, joined)) {
             return DecodeResult.Invalid
         }
         val bytes = try {
@@ -282,7 +286,7 @@ object SharedList {
         // Chunk-count cap must cover a full-size payload:
         // MAX_PAYLOAD_CHARS / CHUNK_CHARS = 250 chunks. The old cap of
         // 64 silently rejected every legitimately large file code.
-        val v2 = Regex("""seriee-list:2:([0-9a-f]{8}):(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
+        val v2 = Regex("""seriee-list:2:([0-9a-f]{8,16}):(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
         val v1 = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
         val chunks = mutableListOf<Chunk>()
         for (match in v2.findAll(text)) {
@@ -304,7 +308,13 @@ object SharedList {
     private fun payloadId(encoded: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(encoded.toByteArray(Charsets.UTF_8))
-        return digest.take(4).joinToString("") { "%02x".format(it) }
+        // 64-bit id (hunt9 L3); legacy 32-bit ids still verify below.
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun payloadIdMatches(id: String, encoded: String): Boolean {
+        val full = payloadId(encoded)
+        return id == full || id == full.take(8)
     }
 
     private fun parseDocument(document: String): Payload? {
@@ -362,58 +372,78 @@ object SharedList {
         return parsed.isHttps && PosterHostPolicy.isAllowedHost(parsed.host)
     }
 
+    private val NORMALIZE_REGEX = Regex("[^\\p{L}\\p{N}]+")
+
     private fun normalizeTitle(title: String): String =
         // Word boundaries survive as single spaces: "A B" and "AB" are
         // different titles and must not collapse onto one key.
-        title.lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .trim()
+        title.lowercase().replace(NORMALIZE_REGEX, " ").trim()
+
+    /** Leading zeros stripped only for purely numeric ids (hunt9 L3):
+     *  slug "0abc" must not match "abc". Case/space normalized too. */
+    internal fun normalizeSourceId(raw: String): String {
+        val trimmed = raw.trim().lowercase()
+        return if (trimmed.isNotEmpty() && trimmed.all { it.isDigit() }) {
+            trimmed.trimStart('0').ifEmpty { "0" }
+        } else {
+            trimmed
+        }
+    }
+
+    private fun dedupeKey(entry: Entry): String =
+        if (entry.sourceId.isNotBlank()) {
+            "${entry.type}:${entry.source.trim().lowercase()}:" +
+                normalizeSourceId(entry.sourceId)
+        } else {
+            "${entry.type}:${normalizeTitle(entry.title)}"
+        }
+
+    /**
+     * Pre-normalised hash indexes over the library (hunt10 H1):
+     * matching was entries x library with a fresh Regex compile per
+     * title, on the main thread.
+     */
+    private class Index(existing: List<MediaItem>) {
+        val bySource: Map<String, List<MediaItem>> = existing
+            .filter { it.sourceId.isNotBlank() }
+            .groupBy {
+                "${it.type}:${it.source.trim().lowercase()}:" +
+                    normalizeSourceId(it.sourceId)
+            }
+        val byTitle: Map<String, List<MediaItem>> = existing
+            .groupBy { "${it.type}:${normalizeTitle(it.title)}" }
+        val byAltTitle: Map<String, List<MediaItem>> = existing
+            .flatMap { item -> item.altTitles.map { "${item.type}:${normalizeTitle(it)}" to item } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, v) -> v.distinctBy { it.id } }
+    }
 
     private fun yearOf(item: MediaItem): Int =
         ReleaseSchedules.releaseYear(item) ?: 0
 
-    private fun match(existing: List<MediaItem>, entry: Entry): MediaItem? {
+    private fun match(index: Index, entry: Entry): MediaItem? {
         if (entry.source.isNotBlank() && entry.sourceId.isNotBlank()) {
             // Type must agree: TMDB movie/TV share one numeric id
-            // space, so a shared movie must not join the series
-            // carrying the same id (or vice versa). Duplicates are
-            // ambiguous and never guessed.
-            existing.filter {
-                it.type == entry.type &&
-                    it.source.equals(entry.source, ignoreCase = true) &&
-                    it.sourceId.trimStart('0').ifEmpty { "0" } ==
-                    entry.sourceId.trimStart('0').ifEmpty { "0" }
-            }.singleOrNull()?.let { return it }
+            // space. Duplicates are ambiguous and never guessed.
+            index.bySource[dedupeKey(entry)]?.singleOrNull()?.let { return it }
         }
-        val key = normalizeTitle(entry.title)
-        // Title matches must also agree on year when both sides know it
-        // (remakes share titles), and must be unique: an ambiguous match
-        // joins the list as a new title instead of the wrong old one.
+        val key = "${entry.type}:${normalizeTitle(entry.title)}"
         fun yearAgrees(item: MediaItem): Boolean =
             entry.year <= 0 || yearOf(item) <= 0 || yearOf(item) == entry.year
-        return existing.filter {
-            it.type == entry.type && normalizeTitle(it.title) == key && yearAgrees(it)
-        }.singleOrNull()
-            ?: existing.filter { item ->
-                item.type == entry.type && yearAgrees(item) &&
-                    item.altTitles.any { normalizeTitle(it) == key }
-            }.singleOrNull()
+        return index.byTitle[key]?.filter { yearAgrees(it) }?.singleOrNull()
+            ?: index.byAltTitle[key]?.filter { yearAgrees(it) }?.singleOrNull()
     }
 
     /** Preview: which entries are new, which already exist locally. */
     fun plan(payload: Payload, existing: List<MediaItem>): Plan {
+        val index = Index(existing)
         val seen = HashSet<String>()
         val newTitles = mutableListOf<Entry>()
         val existingTitles = mutableListOf<Entry>()
         var already = 0
         for (entry in payload.entries) {
-            val dedupeKey = if (entry.sourceId.isNotBlank()) {
-                "${entry.type}:${entry.source.lowercase()}:${entry.sourceId}"
-            } else {
-                "${entry.type}:${normalizeTitle(entry.title)}"
-            }
-            if (!seen.add(dedupeKey)) continue
-            val local = match(existing, entry)
+            if (!seen.add(dedupeKey(entry))) continue
+            val local = match(index, entry)
             when {
                 local == null -> newTitles += entry
                 local.lists.any { it.equals(payload.name, ignoreCase = true) } -> already++
@@ -436,17 +466,13 @@ object SharedList {
         newId: () -> String = { UUID.randomUUID().toString() },
     ): List<MediaItem> {
         val result = existing.toMutableList()
+        val index = Index(existing)
         val seen = HashSet<String>()
         for (entry in payload.entries) {
-            val dedupeKey = if (entry.sourceId.isNotBlank()) {
-                "${entry.type}:${entry.source.lowercase()}:${entry.sourceId}"
-            } else {
-                "${entry.type}:${normalizeTitle(entry.title)}"
-            }
-            if (!seen.add(dedupeKey)) continue
+            if (!seen.add(dedupeKey(entry))) continue
             // Match once per entry: re-running match() per element made
             // apply() O(N²) with title normalization on the main thread.
-            val found = match(result, entry)
+            val found = match(index, entry)
             val index = if (found == null) -1 else result.indexOfFirst { it === found }
             if (index >= 0) {
                 val local = result[index]

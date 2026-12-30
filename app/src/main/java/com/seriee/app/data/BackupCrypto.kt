@@ -39,7 +39,8 @@ import javax.crypto.spec.SecretKeySpec
 internal object BackupCrypto {
 
     val MAGIC = "SERIEENC".toByteArray(Charsets.US_ASCII)
-    const val VERSION = 1
+    const val VERSION = 2
+    private const val VERSION_1 = 1
     const val KDF_PBKDF2_SHA256 = 1
 
     /** OWASP-recommended PBKDF2-HmacSHA256 work factor for new files. */
@@ -48,7 +49,9 @@ internal object BackupCrypto {
     // Bounds for values read back from an untrusted file header: a crafted
     // header must not be able to make restore burn unbounded CPU/memory.
     const val MIN_ITERATIONS = 10_000
-    const val MAX_ITERATIONS = 5_000_000
+    // 2x the current writer factor: a crafted header cannot make a
+    // preview/import attempt burn 8x the intended CPU (hunt9 L5).
+    const val MAX_ITERATIONS = 1_200_000
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val KEY_BITS = 256
@@ -89,13 +92,21 @@ internal object BackupCrypto {
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
-        val header = buildHeader(iterations, salt, iv)
+        val verifierIv = ByteArray(IV_BYTES).also(random::nextBytes)
+        val key = deriveKey(password, salt, iterations)
+        // v2 header carries a password verifier (hunt10 L7): a known
+        // constant encrypted under the derived key with its own IV, so
+        // a wrong password fails immediately instead of after
+        // decrypting the whole payload to the final tag check.
+        val headerPrefix = buildHeader(iterations, salt, iv)
+        val verifierCipher = Cipher.getInstance("AES/GCM/NoPadding")
+        verifierCipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, verifierIv))
+        verifierCipher.updateAAD(headerPrefix)
+        val verifier = verifierCipher.doFinal(VERIFIER_PLAINTEXT)
+        val header = headerPrefix + byteArrayOf(verifierIv.size.toByte()) + verifierIv +
+            byteArrayOf(verifier.size.toByte()) + verifier
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            deriveKey(password, salt, iterations),
-            GCMParameterSpec(TAG_BITS, iv)
-        )
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(header)
         output.write(header)
         val buffer = ByteArray(CHUNK_BYTES)
@@ -132,12 +143,22 @@ internal object BackupCrypto {
     ) {
         if (password.isEmpty()) throw BackupPasswordException()
         val header = readHeader(input)
+        val key = deriveKey(password, header.salt, header.iterations)
+        if (header.verifier != null && header.verifierIv != null) {
+            val verifierCipher = Cipher.getInstance("AES/GCM/NoPadding")
+            verifierCipher.init(
+                Cipher.DECRYPT_MODE, key,
+                GCMParameterSpec(TAG_BITS, header.verifierIv)
+            )
+            verifierCipher.updateAAD(header.prefixBytes)
+            val ok = runCatching {
+                verifierCipher.doFinal(header.verifier)
+                    .contentEquals(VERIFIER_PLAINTEXT)
+            }.getOrDefault(false)
+            if (!ok) throw BackupPasswordException()
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            deriveKey(password, header.salt, header.iterations),
-            GCMParameterSpec(TAG_BITS, header.iv)
-        )
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, header.iv))
         cipher.updateAAD(header.bytes)
         val buffer = ByteArray(CHUNK_BYTES)
         // Plaintext is capped while streaming (issue #461): restore
@@ -167,11 +188,17 @@ internal object BackupCrypto {
         output.flush()
     }
 
+    private val VERIFIER_PLAINTEXT =
+        "seriee-backup-verifier-v2".toByteArray(Charsets.US_ASCII)
+
     private class Header(
         val bytes: ByteArray,
         val iterations: Int,
         val salt: ByteArray,
-        val iv: ByteArray
+        val iv: ByteArray,
+        val prefixBytes: ByteArray = bytes,
+        val verifierIv: ByteArray? = null,
+        val verifier: ByteArray? = null
     )
 
     private fun buildHeader(iterations: Int, salt: ByteArray, iv: ByteArray): ByteArray {
@@ -196,7 +223,9 @@ internal object BackupCrypto {
         if (!isEncrypted(fixed)) throw BackupCryptoFormatException()
         val version = fixed[MAGIC.size].toInt() and 0xFF
         val kdfId = fixed[MAGIC.size + 1].toInt() and 0xFF
-        if (version != VERSION || kdfId != KDF_PBKDF2_SHA256) {
+        if ((version != VERSION && version != VERSION_1) ||
+            kdfId != KDF_PBKDF2_SHA256
+        ) {
             throw BackupCryptoFormatException()
         }
         var iterations = 0
@@ -207,16 +236,27 @@ internal object BackupCrypto {
             throw BackupCryptoFormatException()
         }
         val saltLen = input.read()
-        if (saltLen !in 8..64) throw BackupCryptoFormatException()
+        if (saltLen !in 16..64) throw BackupCryptoFormatException()
         val salt = ByteArray(saltLen)
         if (!readFully(input, salt)) throw BackupCryptoFormatException()
         val ivLen = input.read()
-        if (ivLen !in 8..32) throw BackupCryptoFormatException()
+        if (ivLen !in 12..16) throw BackupCryptoFormatException()
         val iv = ByteArray(ivLen)
         if (!readFully(input, iv)) throw BackupCryptoFormatException()
-        val bytes = fixed + byteArrayOf(saltLen.toByte()) + salt +
+        val prefix = fixed + byteArrayOf(saltLen.toByte()) + salt +
             byteArrayOf(ivLen.toByte()) + iv
-        return Header(bytes, iterations, salt, iv)
+        if (version == VERSION_1) return Header(prefix, iterations, salt, iv)
+        val verifierIvLen = input.read()
+        if (verifierIvLen !in 12..16) throw BackupCryptoFormatException()
+        val verifierIv = ByteArray(verifierIvLen)
+        if (!readFully(input, verifierIv)) throw BackupCryptoFormatException()
+        val verifierLen = input.read()
+        if (verifierLen !in 16..64) throw BackupCryptoFormatException()
+        val verifier = ByteArray(verifierLen)
+        if (!readFully(input, verifier)) throw BackupCryptoFormatException()
+        val bytes = prefix + byteArrayOf(verifierIvLen.toByte()) + verifierIv +
+            byteArrayOf(verifierLen.toByte()) + verifier
+        return Header(bytes, iterations, salt, iv, prefix, verifierIv, verifier)
     }
 
     private fun readFully(input: InputStream, into: ByteArray): Boolean {
@@ -232,9 +272,14 @@ internal object BackupCrypto {
     private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, iterations, KEY_BITS)
         try {
-            val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val keyBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
                 .generateSecret(spec).encoded
-            return SecretKeySpec(key, "AES")
+            try {
+                // SecretKeySpec clones; wipe our copy (hunt10 L3).
+                return SecretKeySpec(keyBytes, "AES")
+            } finally {
+                keyBytes.fill(0)
+            }
         } finally {
             spec.clearPassword()
         }

@@ -110,14 +110,18 @@ object UpdateVerifier {
             val apkName = info.apkName
             var checksumChecked = false
             if (checksumUrl != null && apkName != null) {
+                // Fail closed (hunt9 M1): the release published sums, so a
+                // failed fetch or a missing asset line must not silently
+                // downgrade to signature-only while the UI claims the
+                // checksum matched.
                 val sums = fetchTrustedText(checksumUrl)
-                val expected = sums?.let { expectedSha256(it, apkName) }
-                if (expected != null) {
-                    if (!sha256Hex(file).equals(expected, ignoreCase = true)) {
-                        return UpdateVerification.Failed
-                    }
-                    checksumChecked = true
+                    ?: return UpdateVerification.Failed
+                val expected = expectedSha256(sums, apkName)
+                    ?: return UpdateVerification.Failed
+                if (!sha256Hex(file).equals(expected, ignoreCase = true)) {
+                    return UpdateVerification.Failed
                 }
+                checksumChecked = true
             }
             if (!signatureMatches(context, file)) return UpdateVerification.Failed
             if (checksumChecked) UpdateVerification.Verified
@@ -144,9 +148,41 @@ object UpdateVerifier {
                 @Suppress("DEPRECATION") pm.getPackageInfo(context.packageName, flags)
             }
         }.getOrNull() ?: return false
+        // Reject a downgrade archive outright (hunt9 L11); equal is a
+        // reinstall, which the installer also allows.
+        val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") archive.versionCode.toLong()
+        }
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installed.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") installed.versionCode.toLong()
+        }
+        if (archiveVersion < installedVersion) return false
         val archiveCerts = certDigests(archive)
         val installedCerts = certDigests(installed)
-        return archiveCerts.isNotEmpty() && archiveCerts == installedCerts
+        if (archiveCerts.isEmpty() || installedCerts.isEmpty()) return false
+        if (archiveCerts == installedCerts) return true
+        // Signing-key rotation (hunt9 L11): a legitimately rotated APK
+        // carries the old certificate in its signing history, and the
+        // installed build's history contains its predecessors. Accept
+        // only when the histories prove continuity with the installed
+        // signer — never a merely different certificate.
+        val archiveHistory = historyDigests(archive)
+        val installedHistory = historyDigests(installed)
+        return archiveHistory.intersect(installedCerts).isNotEmpty() ||
+            archiveCerts.intersect(installedHistory).isNotEmpty()
+    }
+
+    private fun historyDigests(info: android.content.pm.PackageInfo): Set<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptySet()
+        val history = info.signingInfo?.signingCertificateHistory?.toList().orEmpty()
+        return history.map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     private fun certDigests(info: android.content.pm.PackageInfo): Set<String> {

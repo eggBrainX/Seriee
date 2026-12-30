@@ -80,6 +80,13 @@ internal object SecretStore {
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12
 
+    /** Prefix marking a value as AES-GCM ciphertext bound (AAD) to its
+     *  entry name (hunt9 M6): such a value is never read as plaintext,
+     *  whatever the mode marker says, and cannot be swapped between
+     *  entries. Legacy unprefixed ciphertext still decrypts (no AAD)
+     *  and is rewritten in this form on the next persist. */
+    internal const val ENCRYPTED_ENTRY_PREFIX = "v2:"
+
     /** Entry-name prefix for plaintext values saved while ciphertext is preserved. */
     internal const val PLAIN_ENTRY_PREFIX = "__seriee_plain__:"
 
@@ -166,7 +173,20 @@ internal object SecretStore {
         return synchronized(secretsDataStores) {
             secretsDataStores.getOrPut(key) {
                 PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    corruptionHandler = ReplaceFileCorruptionHandler {
+                        // Quarantine the corrupt file instead of silently
+                        // replacing secrets with an empty store (M6).
+                        runCatching {
+                            if (file.isFile) {
+                                file.copyTo(
+                                    File(file.parentFile, file.name + ".corrupt-" +
+                                        System.currentTimeMillis()),
+                                    overwrite = false
+                                )
+                            }
+                        }
+                        emptyPreferences()
+                    },
                 ) {
                     file.apply { parentFile?.mkdirs() }
                 }
@@ -236,7 +256,13 @@ internal object SecretStore {
         keys: List<String>,
         store: SharedPreferences,
     ) {
-        if (store.safeGetString(LEGACY_MIGRATED_KEY, null) != null) {
+        if (store.safeGetString(LEGACY_MIGRATED_KEY, null) != null ||
+            hasUnreadableEntry(store, LEGACY_MIGRATED_KEY)
+        ) {
+            // Marker present but unreadable (old encrypted marker, key
+            // lost) still means migration completed (hunt10 L5): a
+            // reappearing legacy file must not resurrect stale secrets
+            // over the preserved ciphertext.
             // Migration already completed once: anything still in the
             // legacy file is stale. Delete it without copying, so a
             // secret deleted or replaced since can never come back.
@@ -330,7 +356,15 @@ internal object SecretStore {
      * they were saved explicitly while the ciphertext was unreadable.
      */
     internal fun loadSecrets(stored: Map<String, Any?>, key: SecretKey?): LoadedSecrets {
-        val modeEncrypted = stored[MODE_KEY] == MODE_ENCRYPTED
+        // Mode marker: legacy plain "encrypted", or the authenticated
+        // form (AAD-bound ciphertext of the word). Anything that is not
+        // plain mode with a key present is treated as encrypted —
+        // fail closed, never read ciphertext as a secret value.
+        val rawMode = stored[MODE_KEY]
+        val modeEncrypted = rawMode == MODE_ENCRYPTED ||
+            (rawMode is String && rawMode != MODE_PLAIN && key != null &&
+                runCatching { decrypt(key, MODE_KEY, rawMode) }.getOrNull() == MODE_ENCRYPTED) ||
+            (rawMode is String && rawMode != MODE_PLAIN && key == null)
         val initial = mutableMapOf<String, Any?>()
         val plainEntries = mutableMapOf<String, String>()
         val unreadable = mutableMapOf<String, Any>()
@@ -341,10 +375,19 @@ internal object SecretStore {
                 else unreadable[name] = value
                 continue
             }
+            if (name == LEGACY_MIGRATED_KEY && value == "1") {
+                // Plain metadata marker (hunt10 L5): readable even
+                // when the Keystore key is gone.
+                initial[name] = value
+                continue
+            }
             val decoded = when {
                 value !is String -> null
+                value.startsWith(ENCRYPTED_ENTRY_PREFIX) ->
+                    if (key == null) null
+                    else runCatching { decrypt(key, name, value) }.getOrNull()
                 modeEncrypted && key == null -> null
-                modeEncrypted -> runCatching { decrypt(key!!, value) }.getOrNull()
+                modeEncrypted -> runCatching { decrypt(key!!, name, value) }.getOrNull()
                 else -> value
             }
             if (decoded != null) initial[name] = decoded else unreadable[name] = value
@@ -380,10 +423,20 @@ internal object SecretStore {
         val mixedPlain = key == null && retained.isNotEmpty()
         for ((entryKey, value) in snapshot) {
             val text = value as? String ?: continue
+            if (entryKey == LEGACY_MIGRATED_KEY) {
+                // Metadata, not a secret: stored plain so it stays
+                // readable when the key is unavailable (hunt10 L5).
+                entries[entryKey] = text
+                continue
+            }
             entries[if (mixedPlain) PLAIN_ENTRY_PREFIX + entryKey else entryKey] =
-                if (key != null) encrypt(key, text) else text
+                if (key != null) encrypt(key, entryKey, text) else text
         }
-        entries[MODE_KEY] = if (key != null || mixedPlain) MODE_ENCRYPTED else MODE_PLAIN
+        entries[MODE_KEY] = when {
+            key != null -> encrypt(key, MODE_KEY, MODE_ENCRYPTED)
+            mixedPlain -> MODE_ENCRYPTED
+            else -> MODE_PLAIN
+        }
         return entries
     }
 
@@ -431,8 +484,16 @@ internal object SecretStore {
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore")
         keyStore.load(null)
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+        val existingEntry = keyStore.getEntry(KEY_ALIAS, null)
+        (existingEntry as? KeyStore.SecretKeyEntry)?.let {
             return it.secretKey
+        }
+        if (existingEntry != null) {
+            // Alias occupied by a non-secret entry: generating a new
+            // key over it would orphan every stored ciphertext (M6).
+            // Fail into the recorded plaintext/mixed path instead,
+            // preserving the ciphertext for recovery.
+            throw IllegalStateException("secret key alias occupied by non-secret entry")
         }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
@@ -448,15 +509,22 @@ internal object SecretStore {
         return generator.generateKey()
     }
 
-    private fun encrypt(key: SecretKey, plaintext: String): String {
+    private fun encrypt(key: SecretKey, entryName: String, plaintext: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
+        // AAD binds the ciphertext to its entry name (hunt9 M6): a
+        // swapped entry fails authentication instead of decrypting
+        // one provider's secret as another's.
+        cipher.updateAAD(entryName.toByteArray(Charsets.UTF_8))
         val combined = cipher.iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
+        return ENCRYPTED_ENTRY_PREFIX +
+            Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    private fun decrypt(key: SecretKey, encoded: String): String {
-        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+    private fun decrypt(key: SecretKey, entryName: String, encoded: String): String {
+        val prefixed = encoded.startsWith(ENCRYPTED_ENTRY_PREFIX)
+        val body = if (prefixed) encoded.removePrefix(ENCRYPTED_ENTRY_PREFIX) else encoded
+        val combined = Base64.decode(body, Base64.NO_WRAP)
         require(combined.size > GCM_IV_BYTES) { "ciphertext too short" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(
@@ -464,6 +532,9 @@ internal object SecretStore {
             key,
             GCMParameterSpec(GCM_TAG_BITS, combined.copyOfRange(0, GCM_IV_BYTES)),
         )
+        // Legacy entries have no AAD; they are rewritten bound on the
+        // next persist. Prefixed entries must authenticate as theirs.
+        if (prefixed) cipher.updateAAD(entryName.toByteArray(Charsets.UTF_8))
         val plain = cipher.doFinal(combined, GCM_IV_BYTES, combined.size - GCM_IV_BYTES)
         return plain.toString(Charsets.UTF_8)
     }
@@ -500,7 +571,11 @@ internal object SecretStore {
         for ((key, value) in pending) {
             // Absent only: present-but-empty is a deliberately cleared
             // secret, and a present value is newer than the legacy copy.
-            if (value.isNotEmpty() && target.safeGetString(key, null) == null) {
+            if (value.isNotEmpty() && target.safeGetString(key, null) == null &&
+                !hasUnreadableEntry(target, key)
+            ) {
+                // Preserved-but-unreadable ciphertext also wins over a
+                // stale legacy copy (hunt10 L5).
                 editor.putString(key, value)
                 wrote = true
             }

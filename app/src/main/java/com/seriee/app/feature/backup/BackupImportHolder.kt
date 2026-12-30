@@ -55,7 +55,7 @@ import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.mergeBackupItemsWithSummary
-import com.seriee.app.data.planFullBackupExport
+import com.seriee.app.data.planFullBackupExportDetailed
 import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readBackupJsonForPreview
 import com.seriee.app.data.RestoreConcurrentModificationException
@@ -95,6 +95,10 @@ internal class BackupImportHolder(
     private val commitItems: (List<MediaItem>) -> Unit,
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
     private val clearHistory: () -> Unit = {},
+    /** Replace-import commit: items + history clear in ONE store
+     *  transaction (hunt9 M7), so a crash cannot leave the new library
+     *  with the old history. Null falls back to the two-step path. */
+    private val commitReplaceItems: ((List<MediaItem>) -> Unit)? = null,
     /**
      * Work owned outside this holder that also owns the library/files
      * (hunt8 A1/A11): a QR-migration transfer/apply archiving or
@@ -395,11 +399,16 @@ internal class BackupImportHolder(
         }
     )
 
-    /** Size/mtime fingerprint of a picked document; nulls when unknown. */
+    /**
+     * Size/mtime + content-hash fingerprint of a picked document
+     * (hunt9 L12). The hash streams the whole file (capped); a file
+     * too large to hash fully hashes head+tail+size. Nulls when the
+     * provider cannot answer.
+     */
     private fun queryUriFingerprint(
         context: Context,
         uri: Uri,
-    ): Pair<Long?, Long?> {
+    ): Triple<Long?, Long?, String?> {
         fun query(columns: Array<String>): Pair<Long?, Long?>? =
             runCatching {
                 context.contentResolver.query(uri, columns, null, null, null)
@@ -419,10 +428,37 @@ internal class BackupImportHolder(
             }.getOrNull()
         // Some providers reject the last_modified column outright;
         // fall back to size alone rather than no fingerprint.
-        return query(
+        val sizeModified = query(
             arrayOf(android.provider.OpenableColumns.SIZE, "last_modified")
         ) ?: query(arrayOf(android.provider.OpenableColumns.SIZE))
             ?: (null to null)
+        val hash = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                var tail = ByteArray(0)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total <= MAX_FINGERPRINT_HASH_BYTES) {
+                        digest.update(buffer, 0, read)
+                    } else {
+                        // Beyond the cap: keep only the tail window so
+                        // the hash still binds size + head + tail.
+                        tail = (tail + buffer.copyOf(read)).takeLast(64 * 1024)
+                            .toByteArray()
+                    }
+                }
+                if (total > MAX_FINGERPRINT_HASH_BYTES) {
+                    digest.update(tail)
+                    digest.update(total.toString().toByteArray(Charsets.US_ASCII))
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        }.getOrNull()
+        return Triple(sizeModified.first, sizeModified.second, hash)
     }
 
     private fun pendingStaleNotice(kind: ProcessKind) {
@@ -468,7 +504,7 @@ internal class BackupImportHolder(
         pendingConfirmInFlight = true
         scope.launch {
             try {
-                val (size, modified) = withContext(Dispatchers.IO) {
+                val (size, modified, hash) = withContext(Dispatchers.IO) {
                     queryUriFingerprint(context, Uri.parse(pending.uri))
                 }
                 if (pendingReplacePreview !== pending) return@launch
@@ -476,7 +512,8 @@ internal class BackupImportHolder(
                     PendingRestorePolicy.isExpired(
                         pending.createdAtMs, System.currentTimeMillis()
                     ) || !PendingRestorePolicy.fingerprintMatches(
-                        pending.sizeBytes, pending.modifiedMs, size, modified
+                        pending.sizeBytes, pending.modifiedMs, size, modified,
+                        pending.contentHash, hash
                     ) -> {
                         cancelPendingReplacePreview()
                         pendingStaleNotice(ProcessKind.RESTORE_PREVIEW)
@@ -550,7 +587,7 @@ internal class BackupImportHolder(
         pendingConfirmInFlight = true
         scope.launch {
             try {
-                val (size, modified) = withContext(Dispatchers.IO) {
+                val (size, modified, hash) = withContext(Dispatchers.IO) {
                     queryUriFingerprint(context, Uri.parse(pending.uri))
                 }
                 if (pendingEncryptedCheck !== pending) {
@@ -561,7 +598,8 @@ internal class BackupImportHolder(
                     PendingRestorePolicy.isExpired(
                         pending.createdAtMs, System.currentTimeMillis()
                     ) || !PendingRestorePolicy.fingerprintMatches(
-                        pending.sizeBytes, pending.modifiedMs, size, modified
+                        pending.sizeBytes, pending.modifiedMs, size, modified,
+                        pending.contentHash, hash
                     ) -> {
                         password.fill('\u0000')
                         cancelPendingEncryptedCheck()
@@ -855,6 +893,12 @@ internal class BackupImportHolder(
     var autoBackupJsonOnlyFallback by mutableStateOf(false)
         internal set
 
+    /** Files the latest full/auto backup skipped (unsafe name/symlink/
+     *  duplicate) instead of failing the whole export (hunt9 M8);
+     *  surfaced in the backup sheet so "full" is never silently partial. */
+    var backupSkippedFileCount by mutableStateOf(0)
+        internal set
+
     /**
      * True when the latest restore landed but a post-commit step (theme,
      * extras, settings, in-memory swap) failed. The restore still reports
@@ -899,6 +943,12 @@ internal class BackupImportHolder(
     fun setAutoBackupPassword(password: String?) {
         launchAutoBackupPasswordOp {
             withContext(Dispatchers.IO) {
+                // Rotation waits out an in-flight run (hunt10 L8): the
+                // run encrypts with the password it started with, and
+                // the UI state flips only once the new one is stored,
+                // so a backup never silently lands under a password
+                // the UI already claims was replaced.
+                while (autoBackupRunning.get()) delay(200)
                 repo.saveAutoBackupPassword(password.orEmpty())
             }
             autoBackupPasswordSet = !password.isNullOrEmpty()
@@ -1002,11 +1052,15 @@ internal class BackupImportHolder(
                 val mapped = ImportMapper.fromAniList(fetched.entries)
                 if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-                _importState.value = _importState.value.copy(
-                    phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(
+                val preview = withContext(Dispatchers.Default) {
+                    ImportMapper.preview(
                         mapped, itemsProvider(), truncated = fetched.truncated
                     )
+                }
+                if (generation != importGeneration.get()) return@launch
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = preview
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1035,11 +1089,15 @@ internal class BackupImportHolder(
                 val mapped = ImportMapper.fromTrakt(fetched.entries)
                 if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-                _importState.value = _importState.value.copy(
-                    phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(
+                val preview = withContext(Dispatchers.Default) {
+                    ImportMapper.preview(
                         mapped, itemsProvider(), truncated = fetched.truncated
                     )
+                }
+                if (generation != importGeneration.get()) return@launch
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = preview
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1070,11 +1128,15 @@ internal class BackupImportHolder(
                 val mapped = ImportMapper.fromSimkl(fetched.entries)
                 if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-                _importState.value = _importState.value.copy(
-                    phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(
+                val preview = withContext(Dispatchers.Default) {
+                    ImportMapper.preview(
                         mapped, itemsProvider(), truncated = fetched.truncated
                     )
+                }
+                if (generation != importGeneration.get()) return@launch
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = preview
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1108,9 +1170,13 @@ internal class BackupImportHolder(
                 }
                 if (generation != importGeneration.get()) return@launch
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                val preview = withContext(Dispatchers.Default) {
+                    ImportMapper.preview(result, itemsProvider())
+                }
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(result, itemsProvider())
+                    preview = preview
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1164,11 +1230,15 @@ internal class BackupImportHolder(
                 }
                 if (generation != importGeneration.get()) return@launch
                 if (result.entries.isEmpty()) throw ImportException(ImportError.NoEntries)
-                _importState.value = _importState.value.copy(
-                    phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(
+                val preview = withContext(Dispatchers.Default) {
+                    ImportMapper.preview(
                         result.entries, itemsProvider(), truncated = result.truncated
                     )
+                }
+                if (generation != importGeneration.get()) return@launch
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = preview
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1231,18 +1301,37 @@ internal class BackupImportHolder(
                 }
             }
             try {
-                val (finalItems, result) = withContext(Dispatchers.IO) {
-                    val job = currentCoroutineContext()
-                    val progress: (Int, Int) -> Unit = { done, total ->
-                        job.ensureActive()
-                        report(done, total)
+                // Version-guarded apply (hunt9 M7): merge against the
+                // newest stored snapshot; if the library changed while
+                // merging, re-merge against the fresh snapshot (Merge)
+                // or abort back to the preview (Replace) instead of
+                // silently overwriting the concurrent edit.
+                var attempt = 0
+                var computed: Pair<List<MediaItem>, com.seriee.app.data.ImportResult>? = null
+                while (computed == null) {
+                    attempt++
+                    val (snapshot, snapshotVersion) =
+                        withContext(Dispatchers.IO) { repo.loadItemsWithVersion() }
+                    val candidate = withContext(Dispatchers.IO) {
+                        val job = currentCoroutineContext()
+                        val progress: (Int, Int) -> Unit = { done, total ->
+                            job.ensureActive()
+                            report(done, total)
+                        }
+                        if (mode == ImportMode.Replace) {
+                            ImportMapper.replace(preview.entries, progress)
+                        } else {
+                            ImportMapper.merge(preview.entries, snapshot, progress)
+                        }
                     }
-                    if (mode == ImportMode.Replace) {
-                        ImportMapper.replace(preview.entries, progress)
-                    } else {
-                        ImportMapper.merge(preview.entries, existing, progress)
+                    if (repo.itemsVersion() == snapshotVersion) {
+                        computed = candidate
+                    } else if (mode == ImportMode.Replace || attempt >= 3) {
+                        throw ImportException(ImportError.LibraryChanged)
                     }
+                    // Merge + changed: loop and re-merge fresh.
                 }
+                val (finalItems, result) = computed!!
                 // Commit point. Reminder cancels for a replaced library
                 // deliberately happen only now, after the commit: a
                 // pre-commit cancel must not strip alarms from a
@@ -1262,14 +1351,19 @@ internal class BackupImportHolder(
                             applyTotal = preview.entries.size + reminderTotal
                         )
                     }
-                    commitItems(finalItems)
-                    if (mode == ImportMode.Replace) {
-                        // History entries snapshot the replaced
-                        // library's titles; keeping them would point
-                        // the timeline at a library that no longer
-                        // exists. Theme/settings/streak are not
-                        // carried by an import and stay untouched.
-                        clearHistory()
+                    if (mode == ImportMode.Replace && commitReplaceItems != null) {
+                        // Items + cleared history land together.
+                        commitReplaceItems.invoke(finalItems)
+                    } else {
+                        commitItems(finalItems)
+                        if (mode == ImportMode.Replace) {
+                            // History entries snapshot the replaced
+                            // library's titles; keeping them would point
+                            // the timeline at a library that no longer
+                            // exists. Theme/settings/streak are not
+                            // carried by an import and stay untouched.
+                            clearHistory()
+                        }
                     }
                     withContext(Dispatchers.IO) {
                         var done = preview.entries.size
@@ -1321,7 +1415,8 @@ internal class BackupImportHolder(
                         } else {
                             ImportPhase.Preview
                         },
-                        error = ImportError.Unknown,
+                        error = (error as? ImportException)?.error
+                            ?: ImportError.Unknown,
                         applyDone = 0,
                         applyTotal = 0,
                         applyCommitting = false
@@ -1426,6 +1521,11 @@ internal class BackupImportHolder(
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
         val snapshotThemeCode = settings.themeCode()
+        // Settings snapshot + streak captured NOW, with the items
+        // (hunt9 M9): reading them at write time mixed T0 items with
+        // T1 settings/streak into a state that never coexisted.
+        val snapshotExtrasJson = extrasJsonWithSettings(snapshotExtras)
+        val snapshotStreak = repo.streakSnapshot()
         val folderUri = autoBackupFolderUri
         scope.launch {
             try {
@@ -1433,12 +1533,12 @@ internal class BackupImportHolder(
                     val treeUri = Uri.parse(folderUri)
                     val parentDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
                         ?: error("folder")
-                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", java.util.Locale.US)
                         .format(java.util.Date(nowMs))
-                    val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
-                        .toByteArray(Charsets.UTF_8)
-                    val extrasJson = extrasJsonWithSettings(snapshotExtras)
-                        .toByteArray(Charsets.UTF_8)
+                    val jsonBytes = repo.exportBackupJson(
+                        snapshotItems, snapshotHistory, snapshotStreak
+                    ).toByteArray(Charsets.UTF_8)
+                    val extrasJson = snapshotExtrasJson.toByteArray(Charsets.UTF_8)
                     // Full archive (posters + theme) like the manual .zip
                     // backup (issue #384), planned against the restore
                     // limits before the destination file exists so an
@@ -1451,15 +1551,19 @@ internal class BackupImportHolder(
                     // (issue #405) then wraps whichever payload was chosen:
                     // the password lives in the SecretStore because these
                     // runs are unattended; empty means plain, as before.
-                    val planned = try {
-                        planFullBackupExport(
+                    val plan = try {
+                        planFullBackupExportDetailed(
                             app.filesDir,
                             jsonBytes.size.toLong(),
-                            extrasJson.size.toLong()
+                            extrasJson.size.toLong(),
+                            themePresetBytes =
+                                snapshotThemeCode.toByteArray(Charsets.UTF_8).size.toLong()
                         )
                     } catch (error: BackupExportException) {
                         null
                     }
+                    val planned = plan?.files
+                    if (plan != null) backupSkippedFileCount = plan.skippedFileNames.size
                     if (planned == null) {
                         // Never leave behind an auto-backup restore would reject.
                         validatePlainBackupExportSize(jsonBytes.size.toLong())
@@ -1478,13 +1582,19 @@ internal class BackupImportHolder(
                     } else {
                         "seriee_autobackup_$stamp.json"
                     }
+                    val finalName = if (encrypted) "$baseName.enc" else baseName
+                    // Write under a .partial name and rename only when
+                    // complete (hunt9 M9 / hunt10 M6): process death or
+                    // a producer failure inside encryptStreaming can
+                    // then never leave a file that looks like a good
+                    // backup and eats a retention slot.
                     val file = parentDoc.createFile(
                         when {
                             encrypted -> "application/octet-stream"
                             planned != null -> "application/zip"
                             else -> "application/json"
                         },
-                        if (encrypted) "$baseName.enc" else baseName
+                        "$finalName.partial"
                     ) ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
@@ -1528,10 +1638,14 @@ internal class BackupImportHolder(
                         runCatching { file.delete() }
                         throw e
                     }
+                    if (!runCatching { file.renameTo(finalName) }.getOrDefault(false)) {
+                        runCatching { file.delete() }
+                        error("rename")
+                    }
                     // Stamp only after the loaded library is fully written.
                     repo.saveLastAutoBackupAt(nowMs)
                     autoBackupJsonOnlyFallback = planned == null
-                    pruneAutoBackups(parentDoc, file.name)
+                    pruneAutoBackups(parentDoc, file.name ?: finalName)
                 }
                 autoBackupFailureCount = 0
                 repo.saveAutoBackupFailureCount(0)
@@ -1595,6 +1709,10 @@ internal class BackupImportHolder(
             AutoBackupRules.fileNamesToPrune(
                 byName.keys.toList(), protectName = justWrittenName
             ).forEach { name -> runCatching { byName[name]?.delete() } }
+            // Sweep .partial leftovers from process death; they never
+            // counted toward retention (hunt9 M9).
+            byName.keys.filter { AutoBackupRules.isAutoBackupPartialName(it) }
+                .forEach { name -> runCatching { byName[name]?.delete() } }
         }
     }
 
@@ -1686,6 +1804,34 @@ internal class BackupImportHolder(
                     totalBytes = temp.length().takeIf { size -> size > 0 },
                 )
             }
+            // Preserve the destination's current bytes before the
+            // truncating open (hunt9 L12): SAF has no atomic rename,
+            // so a failed copy restores the previous file from this
+            // snapshot instead of leaving a partial one. Bounded;
+            // an unreadable/oversized destination exports as before.
+            val previous = runCatching {
+                val snapshot = java.io.File.createTempFile(
+                    "seriee-export-prev-", ".bin", app.cacheDir
+                )
+                val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+                    snapshot.outputStream().use { sink ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_DECRYPTED_BACKUP_BYTES) {
+                                throw IllegalStateException("destination too large to snapshot")
+                            }
+                            sink.write(buffer, 0, read)
+                        }
+                        total
+                    }
+                } ?: throw IllegalStateException("destination unreadable")
+                if (copied == 0L) { snapshot.delete(); null } else snapshot
+            }.getOrNull()
+            try {
             val out = context.contentResolver.openOutputStream(uri, "wt")
                 ?: error(app.getString(R.string.error_open_output))
             out.use { destination ->
@@ -1706,6 +1852,21 @@ internal class BackupImportHolder(
                     }
                 }
                 destination.flush()
+            }
+            } catch (error: Throwable) {
+                // Copy failed after truncation: put the previous
+                // destination bytes back (best effort), then report.
+                if (previous != null) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { dest ->
+                            previous.inputStream().use { it.copyTo(dest) }
+                            dest.flush()
+                        }
+                    }
+                }
+                throw error
+            } finally {
+                previous?.delete()
             }
         } finally {
             temp.delete()
@@ -1740,7 +1901,10 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         password: CharArray? = null,
-        reportProcess: Boolean = false
+        reportProcess: Boolean = false,
+        // Internal/temp exports (pre-update, QR migration) are not a
+        // durable user backup and must not silence the reminder (M3).
+        markAsUserBackup: Boolean = true
     ): Result<Int> {
         // Direct (unguarded) callers — crash-recovery export, migration
         // send — must not archive against a running restore/export
@@ -1814,7 +1978,7 @@ internal class BackupImportHolder(
             if (it is CancellationException) throw it
         }
             .onSuccess {
-                markBackupExported()
+                if (markAsUserBackup) markBackupExported()
             }
     }
 
@@ -1846,6 +2010,7 @@ internal class BackupImportHolder(
         uri: Uri,
         password: CharArray? = null,
         reportProcess: Boolean = false,
+        markAsUserBackup: Boolean = true,
         onPhase: ((MigrationSendPhase) -> Unit)? = null
     ): Result<Int> {
         if (!reportProcess && processStatus != null) {
@@ -1857,6 +2022,9 @@ internal class BackupImportHolder(
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
+        val snapshotExtrasJson = extrasJsonWithSettings(snapshotExtras)
+        val snapshotThemeCode = settings.themeCode()
+        val snapshotStreak = repo.streakSnapshot()
         return withContext(Dispatchers.IO) {
             // Phase labels for the migration sender (loading audit
             // A8); other callers pass no callback and see no change.
@@ -1866,16 +2034,20 @@ internal class BackupImportHolder(
             onPhase?.invoke(MigrationSendPhase.Exporting)
             runCatching {
                 if (reportProcess) processCheckpoint()
-                val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
-                    .toByteArray(Charsets.UTF_8)
-                val extrasJson = extrasJsonWithSettings(snapshotExtras).toByteArray(Charsets.UTF_8)
-                val themePreset = settings.themeCode().toByteArray(Charsets.UTF_8)
+                val backupJson = repo.exportBackupJson(
+                    snapshotItems, snapshotHistory, snapshotStreak
+                ).toByteArray(Charsets.UTF_8)
+                val extrasJson = snapshotExtrasJson.toByteArray(Charsets.UTF_8)
+                val themePreset = snapshotThemeCode.toByteArray(Charsets.UTF_8)
                 try {
-                    val planned = planFullBackupExport(
+                    val plan = planFullBackupExportDetailed(
                         app.filesDir,
                         backupJson.size.toLong(),
-                        extrasJson.size.toLong()
+                        extrasJson.size.toLong(),
+                        themePresetBytes = themePreset.size.toLong()
                     )
+                    val planned = plan.files
+                    backupSkippedFileCount = plan.skippedFileNames.size
                     // Build the complete archive in a temp file first:
                     // opening the destination truncates it, so a failure
                     // while planning/writing/encrypting must happen
@@ -1953,7 +2125,7 @@ internal class BackupImportHolder(
             if (it is CancellationException) throw it
         }
             .onSuccess {
-                markBackupExported()
+                if (markAsUserBackup) markBackupExported()
             }
     }
 
@@ -2085,7 +2257,7 @@ internal class BackupImportHolder(
             var cancelled = false
             // Fingerprint before reading, so a file swapped during the
             // check mismatches at confirm time (hunt8 A2).
-            var fingerprint: Pair<Long?, Long?> = null to null
+            var fingerprint: Triple<Long?, Long?, String?> = Triple(null, null, null)
             var checkFailure: Throwable? = null
             try {
                 fingerprint = withContext(Dispatchers.IO) {
@@ -2131,6 +2303,7 @@ internal class BackupImportHolder(
                             createdAtMs = System.currentTimeMillis(),
                             sizeBytes = fingerprint.first,
                             modifiedMs = fingerprint.second,
+                            contentHash = fingerprint.third,
                         )
                     )
                 } else if (replace) {
@@ -2192,6 +2365,7 @@ internal class BackupImportHolder(
                                 createdAtMs = System.currentTimeMillis(),
                                 sizeBytes = fingerprint.first,
                                 modifiedMs = fingerprint.second,
+                                contentHash = fingerprint.third,
                             )
                         )
                     }
@@ -2489,6 +2663,10 @@ internal class BackupImportHolder(
             // (issue #296).
             val stagingDir = java.io.File(app.filesDir, ".restore-staging")
             try {
+                // H1: if recovery of an interrupted restore fails, the
+                // journal + originals in staging are the only copy and
+                // must survive this restore's cleanup untouched.
+                var recoveryFailed = false
                 val payloadResult = withContext(Dispatchers.IO) {
                     val parsed = runCatching {
                         try {
@@ -2496,7 +2674,12 @@ internal class BackupImportHolder(
                             // before touching staging (issue #296); a
                             // recovery failure aborts this restore rather
                             // than deleting unrestored originals.
-                            recoverInterruptedRestore(app.filesDir, stagingDir)
+                            try {
+                                recoverInterruptedRestore(app.filesDir, stagingDir)
+                            } catch (error: Throwable) {
+                                recoveryFailed = true
+                                throw error
+                            }
                             stagingDir.deleteRecursively()
                             // Leftover staging from versions that staged
                             // under cacheDir; reclaim the disk.
@@ -2560,7 +2743,11 @@ internal class BackupImportHolder(
                             )
                         }
                     }
-                    if (parsed.isFailure) stagingDir.deleteRecursively()
+                    if (parsed.isFailure && !recoveryFailed &&
+                        !stagingHoldsJournalOrOriginals(stagingDir)
+                    ) {
+                        stagingDir.deleteRecursively()
+                    }
                     parsed
                 }
 
@@ -2606,7 +2793,10 @@ internal class BackupImportHolder(
                             val (storedHistory, historyVersion) =
                                 repo.loadHistoryWithVersion()
                             val mergeOutcome = if (replace) null else
-                                mergeBackupItemsWithSummary(storedItems, imported)
+                                mergeBackupItemsWithSummary(
+                                    storedItems, imported,
+                                    checkpoint = { processCheckpoint() }
+                                )
                             val finalItems = (mergeOutcome?.items ?: imported)
                                 .distinctBy { it.id }
                             val historyOutcome = WatchHistoryRules.restoreOutcome(
@@ -2883,7 +3073,13 @@ internal class BackupImportHolder(
                 // staging is reclaimed unless data already committed
                 // (cancel is disabled then, so this is belt-and-braces).
                 if (!restoreDataCommitted) {
-                    withContext(Dispatchers.IO) { stagingDir.deleteRecursively() }
+                    withContext(Dispatchers.IO) {
+                        // Never delete a journal/originals a failed or
+                        // half-finished recovery still needs (H1).
+                        if (!stagingHoldsJournalOrOriginals(stagingDir)) {
+                            stagingDir.deleteRecursively()
+                        }
+                    }
                 }
                 throw error
             } finally {
@@ -2929,6 +3125,15 @@ internal class BackupImportHolder(
         processJob = backupImportJob
     }
 }
+
+/** True when staging still holds a commit journal or moved-aside
+ *  originals that recovery may need — such staging is never deleted
+ *  by generic cleanup (hunt9 H1). */
+internal fun stagingHoldsJournalOrOriginals(stagingDir: java.io.File): Boolean =
+    java.io.File(stagingDir, com.seriee.app.data.COMMIT_JOURNAL_NAME).isFile ||
+        stagingDir.listFiles().orEmpty().any { it.name.startsWith("original_") }
+
+internal const val MAX_FINGERPRINT_HASH_BYTES: Long = 256L * 1024 * 1024
 
 internal const val MAX_PLAIN_BACKUP_BYTES = 64 * 1024 * 1024
 

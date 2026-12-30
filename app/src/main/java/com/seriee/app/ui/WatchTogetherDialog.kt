@@ -124,6 +124,7 @@ fun WatchTogetherDialog(
     var showQr by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<WatchTogetherSync.Preview?>(null) }
+    var loadingPreview by remember { mutableStateOf(false) }
     val invalidPacket = stringResource(R.string.watch_together_invalid)
     val copiedText = stringResource(R.string.watch_together_copied)
     val qrTooBig = stringResource(R.string.watch_together_qr_too_big)
@@ -145,11 +146,21 @@ fun WatchTogetherDialog(
     )
 
     fun loadPacket(text: String) {
-        val packet = WatchTogetherSync.decode(text)
-        if (packet == null || packet.titles.isEmpty()) {
-            Toast.makeText(context, invalidPacket, Toast.LENGTH_LONG).show()
-        } else {
-            preview = WatchTogetherSync.preview(vm.items, packet)
+        // Decode + preview off the main thread (hunt10 H1).
+        val itemsSnapshot = vm.items
+        loadingPreview = true
+        scope.launch {
+            val built = withContext(Dispatchers.Default) {
+                val packet = WatchTogetherSync.decode(text)
+                if (packet == null || packet.titles.isEmpty()) null
+                else WatchTogetherSync.preview(itemsSnapshot, packet)
+            }
+            loadingPreview = false
+            if (built == null) {
+                Toast.makeText(context, invalidPacket, Toast.LENGTH_LONG).show()
+            } else {
+                preview = built
+            }
         }
     }
 
@@ -256,6 +267,13 @@ fun WatchTogetherDialog(
                     color = p.muted
                 )
 
+                if (loadingPreview) {
+                    Text(
+                        stringResource(R.string.watch_together_loading_preview),
+                        fontSize = 13.sp,
+                        color = p.muted
+                    )
+                }
                 val currentPreview = preview
                 if (currentPreview != null) {
                     Text(
@@ -301,18 +319,96 @@ fun WatchTogetherDialog(
                                 fontSize = 12.sp,
                                 color = p.muted
                             )
+                            val localItem = row.local
+                            val mergedItem = row.merged
+                            if (localItem != null && mergedItem != null &&
+                                row.hasChanges
+                            ) {
+                                val details = buildList {
+                                    if (mergedItem.rating != localItem.rating) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_detail_rating,
+                                                localItem.rating, mergedItem.rating
+                                            )
+                                        )
+                                    }
+                                    if (mergedItem.status != localItem.status) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_detail_status,
+                                                context.getString(localItem.status.labelRes),
+                                                context.getString(mergedItem.status.labelRes)
+                                            )
+                                        )
+                                    }
+                                    if (mergedItem.episodeRatings !=
+                                        localItem.episodeRatings
+                                    ) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_detail_episode_ratings,
+                                                localItem.episodeRatings.size,
+                                                mergedItem.episodeRatings.size
+                                            )
+                                        )
+                                    }
+                                    if (mergedItem.seasonRatings !=
+                                        localItem.seasonRatings
+                                    ) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_detail_season_ratings,
+                                                localItem.seasonRatings.size,
+                                                mergedItem.seasonRatings.size
+                                            )
+                                        )
+                                    }
+                                    if (mergedItem.rewatchCount !=
+                                        localItem.rewatchCount
+                                    ) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_detail_rewatch,
+                                                localItem.rewatchCount,
+                                                mergedItem.rewatchCount
+                                            )
+                                        )
+                                    }
+                                    if (row.titleOnlyMatch) {
+                                        add(
+                                            context.getString(
+                                                R.string.watch_together_title_match_note
+                                            )
+                                        )
+                                    }
+                                }
+                                details.forEach { detail ->
+                                    Text(
+                                        detail,
+                                        fontSize = 12.sp,
+                                        color = p.muted
+                                    )
+                                }
+                            }
                         }
                     }
+                    Text(
+                        stringResource(R.string.watch_together_anilist_note),
+                        fontSize = 12.sp,
+                        color = p.muted
+                    )
                     PrimaryButton(
                         text = stringResource(R.string.watch_together_apply),
                         enabled = currentPreview.changedCount > 0,
                         onClick = {
-                            val changed = vm.applyWatchTogether(currentPreview.packet)
-                            Toast.makeText(
-                                context,
-                                appliedFormat.format(changed),
-                                Toast.LENGTH_LONG
-                            ).show()
+                            vm.applyWatchTogether(currentPreview.packet) { changed ->
+                                Toast.makeText(
+                                    context,
+                                    appliedFormat.format(changed),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                             onDismiss()
                         }
                     )

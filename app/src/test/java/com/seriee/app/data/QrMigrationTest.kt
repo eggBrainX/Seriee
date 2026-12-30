@@ -68,6 +68,13 @@ class QrMigrationTest {
         assertNull(
             QrMigration.decode(pairing.copy(port = 0).encode(), now)
         )
+        // Well-known LAN service ports are never a Seriee receiver.
+        assertNull(
+            QrMigration.decode(pairing.copy(port = 80).encode(), now)
+        )
+        assertNull(
+            QrMigration.decode(pairing.copy(port = 443).encode(), now)
+        )
     }
 
     @Test
@@ -75,7 +82,10 @@ class QrMigrationTest {
         assertTrue(QrMigration.isPrivateIpv4("192.168.43.1"))
         assertTrue(QrMigration.isPrivateIpv4("10.0.0.5"))
         assertTrue(QrMigration.isPrivateIpv4("172.16.0.9"))
-        assertTrue(QrMigration.isPrivateIpv4("172.31.255.255"))
+        assertTrue(QrMigration.isPrivateIpv4("172.31.255.254"))
+        // Network/broadcast addresses are never a phone (hunt9 L4).
+        assertFalse(QrMigration.isPrivateIpv4("192.168.1.0"))
+        assertFalse(QrMigration.isPrivateIpv4("192.168.1.255"))
         assertFalse(QrMigration.isPrivateIpv4("172.15.0.1"))
         assertFalse(QrMigration.isPrivateIpv4("172.32.0.9"))
         assertFalse(QrMigration.isPrivateIpv4("8.8.8.8"))
@@ -146,9 +156,14 @@ class QrMigrationTest {
         // Even a valid proof is refused after the cap.
         assertFalse(gate.authenticate(proofValid = true, now))
 
-        // Malformed/incomplete handshakes count the same way.
+        // Junk connections no longer burn the real auth attempts
+        // (hunt10 M7): five garbage connections cannot kill pairing,
+        // but the separate junk cap still bounds abuse.
         val junk = QrMigration.PairingGate(pairing.expiresAtMs)
         repeat(QrMigration.MAX_AUTH_ATTEMPTS) { junk.recordHandshakeFailure() }
+        assertFalse(junk.attemptsExhausted())
+        assertTrue(junk.authenticate(proofValid = true, now))
+        repeat(QrMigration.MAX_JUNK_CONNECTIONS) { junk.recordHandshakeFailure() }
         assertTrue(junk.attemptsExhausted())
     }
 

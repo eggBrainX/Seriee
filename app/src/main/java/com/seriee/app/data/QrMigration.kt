@@ -73,6 +73,15 @@ internal object QrMigration {
     const val MAX_PAYLOAD_BYTES = 200L * 1024 * 1024 + 1024 * 1024
 
     const val MAX_AUTH_ATTEMPTS = 5
+
+    /** Junk (malformed/incomplete) connections tolerated before the
+     *  pairing dies (hunt10 M7): they no longer burn the 5 real auth
+     *  attempts, so five garbage connections cannot kill pairing. */
+    const val MAX_JUNK_CONNECTIONS = 50
+
+    /** Absolute transfer budget: trickling below the per-read
+     *  timeout cannot hold a session forever (hunt9 L4). */
+    const val TRANSFER_TIMEOUT_MS = 15 * 60 * 1000L
     const val MAX_TRANSFER_ATTEMPTS = 3
     const val MAX_CONFIRM_ATTEMPTS = 3
     const val SOCKET_TIMEOUT_MS = 30_000
@@ -138,7 +147,10 @@ internal object QrMigration {
         val host = fields.getValue("host")
         if (!isPrivateIpv4(host)) return null
         val port = fields.getValue("port").toIntOrNull() ?: return null
-        if (port !in 1..65535) return null
+        // Ephemeral ports only (hunt9 L4): the receiver binds port 0,
+        // so a crafted QR pointing at a LAN service's well-known port
+        // (router admin, printer) is never a Seriee receiver.
+        if (port !in 1024..65535) return null
         val token = fields.getValue("token")
         if (token.length != TOKEN_BYTES * 2 ||
             !token.all { it in '0'..'9' || it in 'a'..'f' }
@@ -167,6 +179,8 @@ internal object QrMigration {
         }
         if (nums.any { it > 255 }) return false
         val (a, b) = nums
+        // Network/broadcast addresses are never a phone.
+        if (nums[3] == 0 || nums[3] == 255) return false
         return a == 10 ||
             (a == 172 && b in 16..31) ||
             (a == 192 && b == 168)
@@ -216,6 +230,7 @@ internal object QrMigration {
     ) {
         private var consumed = false
         private var authFailures = 0
+        private var junkConnections = 0
         private var transferFailures = 0
         private var deadlineMs = expiresAtMs
 
@@ -229,6 +244,7 @@ internal object QrMigration {
         @Synchronized
         fun attemptsExhausted(): Boolean =
             authFailures >= MAX_AUTH_ATTEMPTS ||
+                junkConnections >= MAX_JUNK_CONNECTIONS ||
                 transferFailures >= MAX_TRANSFER_ATTEMPTS
 
         /**
@@ -249,10 +265,11 @@ internal object QrMigration {
             return true
         }
 
-        /** A connection that never produced a valid proof line. */
+        /** A connection that never produced a well-formed proof line:
+         *  junk, counted separately from real auth failures. */
         @Synchronized
         fun recordHandshakeFailure() {
-            if (!consumed) authFailures++
+            if (!consumed) junkConnections++
         }
 
         /** Wrong code, truncated/unauthentic payload, dropped peer. */
@@ -424,6 +441,7 @@ internal object QrMigration {
         val tokenBytes = pairing.token.hexToBytes()
         var authenticated = false
         try {
+            // tokenBytes wiped in the finally below.
             val handshakeDeadline = nowMs() + HANDSHAKE_TIMEOUT_MS
             val receiverNonce = randomHex(NONCE_BYTES)
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS.toInt()
@@ -513,6 +531,14 @@ internal object QrMigration {
                 )
             }
             val plainTotal = cipherTotal - GCM_TAG_BYTES
+            // Free-space check before writing up to ~201 MB (L4).
+            val usable = destination.parentFile?.usableSpace ?: Long.MAX_VALUE
+            if (usable < plainTotal + 32L * 1024 * 1024) {
+                throw MigrationException(
+                    "not enough free space", authenticated = true
+                )
+            }
+            val transferDeadline = nowMs() + TRANSFER_TIMEOUT_MS
             val cipher = sessionCipher(
                 Cipher.DECRYPT_MODE, tokenBytes, receiverNonce, senderNonce,
                 ivHex.hexToBytes()
@@ -522,6 +548,15 @@ internal object QrMigration {
             destination.outputStream().buffered().use { fileOut ->
                 val buffer = ByteArray(CHUNK_BYTES)
                 while (cipherReceived < cipherTotal) {
+                    val remainingMs = transferDeadline - nowMs()
+                    if (remainingMs <= 0) {
+                        throw MigrationException(
+                            "transfer deadline exceeded", authenticated = true
+                        )
+                    }
+                    socket.soTimeout = minOf(
+                        SOCKET_TIMEOUT_MS.toLong(), remainingMs
+                    ).toInt().coerceAtLeast(1)
                     val read = input.read(
                         buffer, 0,
                         minOf(buffer.size.toLong(), cipherTotal - cipherReceived)
@@ -572,6 +607,8 @@ internal object QrMigration {
                 runCatching { writeLine(output, "ERR") }
             }
             throw error
+        } finally {
+            tokenBytes.fill(0)
         }
     }
 
@@ -679,10 +716,15 @@ internal object QrMigration {
                 )
             }
             val iv = ByteArray(GCM_IV_BYTES).also(SecureRandom()::nextBytes)
-            val cipher = sessionCipher(
-                Cipher.ENCRYPT_MODE, pairing.token.hexToBytes(),
-                receiverNonce, senderNonce, iv
-            )
+            val tokenBytes = pairing.token.hexToBytes()
+            val cipher = try {
+                sessionCipher(
+                    Cipher.ENCRYPT_MODE, tokenBytes,
+                    receiverNonce, senderNonce, iv
+                )
+            } finally {
+                tokenBytes.fill(0)
+            }
             client.soTimeout = SOCKET_TIMEOUT_MS
             writeLine(output, "DATA ${total + GCM_TAG_BYTES} ${iv.toHex()}")
             var sent = 0L
@@ -698,6 +740,11 @@ internal object QrMigration {
                     sent += read
                     onProgress(sent, total)
                 }
+            }
+            if (sent != total || payload.length() != total) {
+                throw MigrationException(
+                    "payload changed during send", authenticated = true
+                )
             }
             output.write(cipher.doFinal())
             output.flush()
@@ -742,9 +789,13 @@ internal object QrMigration {
         hmac(key, message.toByteArray(Charsets.UTF_8))
 
     private fun hmac(key: ByteArray, message: ByteArray): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key, "HmacSHA256"))
-        return mac.doFinal(message)
+        try {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(key, "HmacSHA256"))
+            return mac.doFinal(message)
+        } finally {
+            key.fill(0) // derived/token bytes never linger (hunt10 L3)
+        }
     }
 
     /** HKDF-SHA256 session key: token is the IKM, nonces bind the session. */
@@ -763,12 +814,17 @@ internal object QrMigration {
         mac.update(info)
         mac.update(1.toByte())
         val key = mac.doFinal().copyOf(32)
+        prk.fill(0)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            mode,
-            SecretKeySpec(key, "AES"),
-            GCMParameterSpec(GCM_TAG_BYTES * 8, iv)
-        )
+        try {
+            cipher.init(
+                mode,
+                SecretKeySpec(key, "AES"),
+                GCMParameterSpec(GCM_TAG_BYTES * 8, iv)
+            )
+        } finally {
+            key.fill(0)
+        }
         cipher.updateAAD(
             "$MAGIC\n$receiverNonce\n$senderNonce".toByteArray(Charsets.UTF_8)
         )
