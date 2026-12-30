@@ -120,7 +120,7 @@ class AccessibilitySemanticsTest {
             }
         }
 
-        val button = composeRule.onNodeWithContentDescription("Add")
+        val button = composeRule.onNodeWithContentDescription("Add a title")
         button.assertHasClickAction()
         assertEquals(
             Role.Button,
@@ -134,7 +134,7 @@ class AccessibilitySemanticsTest {
             CatPlusButton(modifier = Modifier.size(64.dp), onClick = {})
         }
 
-        val button = composeRule.onNodeWithContentDescription("Add")
+        val button = composeRule.onNodeWithContentDescription("Add a title")
         button.assertHasClickAction()
         assertEquals(
             Role.Button,
@@ -152,7 +152,7 @@ class AccessibilitySemanticsTest {
             )
         }
 
-        val button = composeRule.onNodeWithContentDescription("Add")
+        val button = composeRule.onNodeWithContentDescription("Add a title")
         button.assertHasClickAction()
         assertEquals(
             Role.Button,
@@ -170,7 +170,7 @@ class AccessibilitySemanticsTest {
             )
         }
 
-        val button = composeRule.onNodeWithContentDescription("Add")
+        val button = composeRule.onNodeWithContentDescription("Add a title")
         button.assertHasClickAction()
         assertEquals(
             Role.Button,
