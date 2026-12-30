@@ -256,8 +256,7 @@ internal fun buildAiringIcs(
     )
     for (candidate in candidates) {
         val item = candidate.item
-        if (candidate.at < System.currentTimeMillis() - 60_000L) return false
-    val summary = icsSummary(candidate, labels)
+        val summary = icsSummary(candidate, labels)
         val description = String.format(
             Locale.getDefault(),
             labels.descriptionTemplate,
@@ -356,6 +355,7 @@ internal fun addEventToCalendar(
     candidate: CalendarEventCandidate,
     labels: IcsLabels
 ): Boolean {
+    if (candidate.at < System.currentTimeMillis() - 60_000L) return false
     val summary = icsSummary(candidate, labels)
     val description = String.format(
         Locale.getDefault(),
