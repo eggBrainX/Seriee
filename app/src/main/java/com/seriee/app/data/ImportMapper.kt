@@ -819,6 +819,10 @@ object ImportMapper {
             if (c == '<') {
                 val close = capped.indexOf('>', i + 1)
                 if (close < 0) break // unterminated tag: drop the rest
+                // A tag boundary separates text: without this, adjacent
+                // cells/paragraphs fuse ("16/16"+"9.0" -> "16/169.0"),
+                // which broke MDL HTML progress/status parsing.
+                out.append(' ')
                 i = close + 1
             } else {
                 out.append(c)
@@ -834,6 +838,7 @@ object ImportMapper {
             .replace("&apos;", "'")
             .replace("&nbsp;", " ")
             .replace(SPACES_REGEX, " ")
+            .replace(Regex(" ?\n ?"), "\n")
             .replace(BLANK_LINES_REGEX, "\n\n")
             .trim()
     }

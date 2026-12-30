@@ -204,6 +204,11 @@ class ImportMapperTest {
             "A & B\nnext line",
             ImportMapper.stripHtml("<b>A &amp; B</b><br/>next line")
         )
+        // Adjacent tags must not fuse neighbouring text (MDL HTML rows).
+        assertEquals(
+            "16/16 9.0",
+            ImportMapper.stripHtml("<td>16/16</td><td>9.0</td>")
+        )
         assertEquals("", ImportMapper.stripHtml(null))
         assertTrue(ImportMapper.normalize("Some: Show!!").startsWith("some show"))
     }
