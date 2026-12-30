@@ -309,44 +309,16 @@ internal class SettingsStateHolder(
 
     private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
     val uiScalePercent: Int get() = _uiScalePercent.value
-    /**
-     * Applies a pasted theme code in ONE atomic snapshot (hunt10
-     * H5). [preserveUnrelated] is the gallery path: presets carry
-     * defaults for fields the gallery never shows, so Neo/Metro/
-     * Cyber accents, Reduce Transparency and backdrop tuning keep
-     * the user's current values instead of resetting. Sparse codes
-     * otherwise leave unmentioned core fields at current values
-     * (hunt9, via the decode base).
-     * Returns false when the text is not a theme.
-     */
-    fun applyThemeCode(
-        raw: String?,
-        preserveUnrelated: Boolean = false,
-    ): Boolean {
-        val decoded = ThemePresetCodec.decode(raw) ?: return false
-        val current = _customExtras.value
-        val preset = if (preserveUnrelated) {
-            decoded.copy(
-                neoTone = _neoTone.value.name,
-                metroAccent = _metroAccent.value.name,
-                cyberAccent = _cyberAccent.value.name,
-                reduceTransparency = _reduceTransparency.value,
-                extras = decoded.extras.copy(
-                    imageDim = current.imageDim,
-                    imageBlur = current.imageBlur,
-                    surfaceOpacity = current.surfaceOpacity,
-                ),
-            )
-        } else {
-            ThemePresetCodec.decode(raw, currentThemePreset()) ?: decoded
-        }
-        // A code never carries the image file, so keep the one
-        // already on this device.
-        val extras = preset.extras.copy(
-            imagePath = current.imagePath,
-            imageEnabled = current.imageEnabled
-        )
-        if (!repo.saveThemePresetAtomic(preset, extras)) return false
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _tmdbKeyState by lazy { mutableStateOf(repo.loadTmdbKey()) }
+    private val _tmdbKey get() = _tmdbKeyState
+    val tmdbKey: String get() = _tmdbKey.value
+
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _omdbKeyState by lazy { mutableStateOf(repo.loadOmdbKey()) }
+    private val _omdbKey get() = _omdbKeyState
     val omdbKey: String get() = _omdbKey.value
 
     /** True when the encrypted secret store was unavailable and keys are
@@ -934,7 +906,8 @@ internal class SettingsStateHolder(
                 ),
             )
         } else {
-            decoded
+            // Sparse codes leave unmentioned core fields at current values.
+            ThemePresetCodec.decode(raw, currentThemePreset()) ?: decoded
         }
         // A code never carries the image file, so keep the one
         // already on this device.

@@ -58,8 +58,8 @@ class SeasonParsingTest {
             2,
             detectSeasonNumber("Attack on Titan Final Season Part 2", listOf("SnK 4"), null)
         )
-        // The query is the last resort only.
-        assertEquals(4, detectSeasonNumber("Some Show", emptyList(), "Some Show Season 4"))
+        // The query is never a season source (hunt9 #18).
+        assertNull(detectSeasonNumber("Some Show", emptyList(), "Some Show Season 4"))
         assertNull(detectSeasonNumber("Arcane", emptyList(), null))
     }
 
