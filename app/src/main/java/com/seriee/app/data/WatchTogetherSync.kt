@@ -256,7 +256,7 @@ object WatchTogetherSync {
      * local id (same-library packets), then a unique normalised
      * title+type match. Ambiguous title matches never guess.
      */
-    private val NORMALIZE_REGEX = Regex("[^\p{L}\p{N}]+")
+    private val NORMALIZE_REGEX = Regex("[^\\p{L}\\p{N}]+")
 
     /** Pre-normalised indexes (hunt10 H1): no per-title Regex compile
      *  or entries x library scan. */

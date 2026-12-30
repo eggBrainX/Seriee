@@ -309,7 +309,7 @@ fun BackupRestoreDialog(
         val password = if (encrypted) exportPassword.toCharArray() else null
         // Clear Compose password state once copied (hunt9 L5).
         exportPassword = ""
-        exportPasswordConfirm = 
+        exportPasswordConfirm = ""
         // Holder-owned job: closing the sheet no longer cancels the
         // export; the global banner keeps it visible (issue #535).
         exportBusy = false
