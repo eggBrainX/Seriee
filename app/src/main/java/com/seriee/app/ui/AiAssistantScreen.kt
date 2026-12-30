@@ -3,6 +3,8 @@ package com.seriee.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -205,7 +207,8 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                             onSaveKey = { key ->
                                 vm.saveAiApiKey(key)
                                 hasKey = key.isNotBlank()
-                            }
+                            },
+                            loadKey = { vm.loadAiApiKey() }
                         )
                         Spacer(Modifier.height(10.dp))
                     }
@@ -322,15 +325,50 @@ fun AiAssistantDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiSetupSection(
     config: AiConfig,
     hasKey: Boolean,
     onConfig: (AiConfig) -> Unit,
-    onSaveKey: (String) -> Unit
+    onSaveKey: (String) -> Unit,
+    loadKey: () -> String
 ) {
     val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
     var keyDraft by remember { mutableStateOf("") }
+    var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var connectionStatus by remember { mutableStateOf<String?>(null) }
+    var connectionBusy by remember { mutableStateOf(false) }
+    val testOkTemplate = stringResource(R.string.ai_test_ok)
+    val testFailTemplate = stringResource(R.string.ai_test_failed)
+    val modelsLoadedTemplate = stringResource(R.string.ai_models_loaded)
+
+    fun runConnectionAction(test: Boolean) {
+        if (connectionBusy) return
+        connectionBusy = true
+        connectionStatus = null
+        val snapshot = config
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val key = loadKey()
+                    if (test) AiClient.testConnection(snapshot, key)
+                    else AiClient.listModels(snapshot, key).also { fetchedModels = it }.size
+                }
+            }
+            connectionBusy = false
+            connectionStatus = result.fold(
+                onSuccess = { count ->
+                    if (test) testOkTemplate.format(snapshot.effectiveModel, count)
+                    else modelsLoadedTemplate.format(count)
+                },
+                onFailure = { e ->
+                    testFailTemplate.format((e as? AiException)?.message ?: "network")
+                }
+            )
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -358,7 +396,11 @@ private fun AiSetupSection(
                 FilterChip(
                     label = provider.label,
                     selected = config.provider == provider,
-                    onClick = { onConfig(config.copy(provider = provider)) }
+                    onClick = {
+                        fetchedModels = emptyList()
+                        connectionStatus = null
+                        onConfig(config.copy(provider = provider, model = ""))
+                    }
                 )
             }
         }
@@ -369,6 +411,38 @@ private fun AiSetupSection(
             placeholder = config.provider.defaultModel,
             label = stringResource(R.string.ai_model)
         )
+        val modelChoices = (config.provider.suggestedModels + fetchedModels).distinct()
+        if (modelChoices.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                modelChoices.forEach { model ->
+                    FilterChip(
+                        label = model,
+                        selected = config.effectiveModel == model,
+                        onClick = { onConfig(config.copy(model = model)) }
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                label = stringResource(R.string.ai_fetch_models),
+                selected = false,
+                enabled = hasKey && !connectionBusy,
+                onClick = { runConnectionAction(test = false) }
+            )
+            FilterChip(
+                label = stringResource(R.string.ai_test_connection),
+                selected = false,
+                enabled = hasKey && !connectionBusy,
+                onClick = { runConnectionAction(test = true) }
+            )
+        }
+        connectionStatus?.let { status ->
+            Text(status, fontSize = 13.sp, color = p.muted)
+        }
         if (config.provider == AiProvider.Custom) {
             FieldLabel(stringResource(R.string.ai_endpoint))
             SField(

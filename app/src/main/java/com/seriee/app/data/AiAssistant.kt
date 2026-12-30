@@ -21,8 +21,29 @@ import kotlinx.serialization.json.jsonPrimitive
  * prompt, a plan, an audit entry, a backup or a log line.
  */
 
-enum class AiProvider(val label: String, val defaultModel: String, val defaultEndpoint: String) {
-    Gemini("Gemini", "gemini-2.0-flash", "https://generativelanguage.googleapis.com/v1beta"),
+enum class AiProvider(
+    val label: String,
+    val defaultModel: String,
+    val defaultEndpoint: String,
+    val suggestedModels: List<String> = emptyList()
+) {
+    Gemini(
+        "Gemini",
+        "gemini-helium",
+        "https://generativelanguage.googleapis.com/v1beta",
+        listOf(
+            "gemini-helium",
+            "gemini-4-carbon",
+            "gemini-4-neon",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-pro-preview",
+            "gemini-3-flash-preview"
+        )
+    ),
     OpenAi("OpenAI", "gpt-4o-mini", "https://api.openai.com/v1"),
     Claude("Claude", "claude-3-5-haiku-latest", "https://api.anthropic.com/v1"),
     OpenRouter("OpenRouter", "openai/gpt-4o-mini", "https://openrouter.ai/api/v1"),
