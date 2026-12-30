@@ -305,6 +305,8 @@ fun SerieeApp(
     onWidgetDestHandled: () -> Unit = {},
     quickAdd: ShareQuickAddRequest? = null,
     onQuickAddHandled: () -> Unit = {},
+    ocrImages: List<android.net.Uri> = emptyList(),
+    onOcrImagesHandled: () -> Unit = {},
     // False while the splash is still up: the lock gate's automatic
     // biometric prompt waits for it instead of firing over the splash.
     lockAutoPromptReady: Boolean = true
@@ -667,6 +669,29 @@ fun SerieeApp(
             shell.showForm = true
         }
         onQuickAddHandled()
+    }
+
+    // Images shared for poster OCR: deferred while locked and until
+    // the library has loaded, like quick add. The dialog copies them
+    // into its private cache queue immediately (share grants expire).
+    var showOcrImport by rememberSaveable { mutableStateOf(false) }
+    var ocrImportUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(ocrImages, appLocked, vm.isLoaded) {
+        if (appLocked || !vm.isLoaded || ocrImages.isEmpty()) return@LaunchedEffect
+        ocrImportUris = ocrImages.map { it.toString() }
+        showOcrImport = true
+        onOcrImagesHandled()
+    }
+    if (showOcrImport) {
+        ScreenshotImportDialog(
+            vm = vm,
+            onDismiss = {
+                showOcrImport = false
+                ocrImportUris = emptyList()
+            },
+            initialUris = ocrImportUris.map { android.net.Uri.parse(it) },
+            onInitialUrisConsumed = { ocrImportUris = emptyList() },
+        )
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back
@@ -1677,6 +1702,7 @@ fun SerieeApp(
                 initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
                 existing = vm.items,
                 prefill = if (shell.editingId == null) quickAddPrefill else null,
+                vm = vm,
                 onDismiss = {
                     shell.showForm = false
                     quickAddPrefill = null

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -280,14 +281,40 @@ fun ImportSheet(
                     }
                 }
 
-                // Screenshot import (issue #446): on-device OCR of a list
-                // screenshot from another app; image never leaves the device.
-                TextButton(
-                    onClick = { showScreenshotImport = true },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth()
+                // Read from image: a big themed tile (the old bare
+                // text link was easy to miss), on-device OCR of
+                // posters/screenshots, batch queue included.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (loading) 0.5f else 1f)
+                        .themedSurface(RoundedCornerShape(16.dp), p.chip)
+                        .clickable(enabled = !loading, role = Role.Button) {
+                            showScreenshotImport = true
+                        }
+                        .padding(16.dp)
                 ) {
-                    Text(stringResource(R.string.screenshot_import_open))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.ImageSearch,
+                            contentDescription = null,
+                            tint = p.primaryForeground,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                stringResource(R.string.screenshot_import_open),
+                                color = p.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                stringResource(R.string.screenshot_import_open_desc),
+                                color = p.muted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
                 }
 
                 // Two rows of two: four labels in one segmented row

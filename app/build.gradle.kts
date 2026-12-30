@@ -230,6 +230,13 @@ dependencies {
     // every device with no model download and no Play services
     // dependency — the image never leaves the device either way.
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // CJK script models for poster titles (Japanese/Korean/Chinese):
+    // bundled like Latin, so OCR stays offline with no model download.
+    // Each script adds its own native libraries to the APK (per-ABI
+    // splits keep the per-device cost to one architecture).
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     // QR encode/decode on-device (theme gallery #421, shared watchlists
     // #441, watch-together #448): ZXing core only for encode/decode;
     // CameraX powers the live scanner (CAMERA permission requested only

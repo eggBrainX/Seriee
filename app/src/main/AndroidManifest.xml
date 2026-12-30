@@ -282,6 +282,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Read poster in Seriee: other apps share one or many
+                 images and Seriee OCRs the titles on-device, queueing
+                 a batch sequentially. Shared images are untrusted:
+                 they are only decoded (bounds-sampled) and read as
+                 text, never executed or navigated to. -->
+            <intent-filter android:label="@string/share_target_ocr_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_target_ocr_label">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <!-- seriee://quick-add?url=<encoded title link> deep link.
                  Same untrusted-hint handling as the share intent; the
                  widget seriee://item links still require the launch

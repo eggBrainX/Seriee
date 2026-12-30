@@ -1229,10 +1229,10 @@
     <string name="import_anilist_privacy">Public lists only. The username is sent to graphql.anilist.co and is not stored.</string>
     <string name="import_mal_pick">Choose .xml or .xml.gz export</string>
     <string name="import_mal_help">Export it from MyAnimeList → Profile → Export. The file stays on your device.</string>
-    <string name="screenshot_import_open">Import from a screenshot</string>
-    <string name="screenshot_import_title">Import from screenshot</string>
-    <string name="screenshot_import_privacy">Pick a screenshot of a watch list from another app. Text is read on this device only — the image is never uploaded or saved. Only the titles you confirm are searched.</string>
-    <string name="screenshot_import_pick">Choose screenshot</string>
+    <string name="screenshot_import_open">Read from image</string>
+    <string name="screenshot_import_title">Read from image</string>
+    <string name="screenshot_import_privacy">Pick posters or screenshots, or share them to Seriee. Text is read on this device only (English, Indonesian, Japanese, Korean, Chinese) — images are kept only in the app-private cache while a batch is in progress, then deleted. Only the titles you confirm are searched.</string>
+    <string name="screenshot_import_pick">Choose images</string>
     <string name="screenshot_import_camera">Take a photo</string>
     <string name="screenshot_import_recognizing">Reading text…</string>
     <string name="screenshot_import_matching">Matching titles…</string>
@@ -1245,6 +1245,20 @@
     <string name="screenshot_import_add">Match &amp; add</string>
     <string name="screenshot_import_no_titles">No titles found in that image. Try a clearer screenshot of the list itself.</string>
     <string name="screenshot_import_failed">Could not read that image. Try another screenshot.</string>
+    <string name="screenshot_import_open_desc">Poster or screenshot — one or many, titles read on this device</string>
+    <string name="screenshot_import_pick_desc">One poster, or a whole batch to review in order</string>
+    <string name="screenshot_import_queue_progress">Image %1$d of %2$d</string>
+    <string name="screenshot_import_tap_title_area">Title missed? Tap the title area on the image to re-read just that region.</string>
+    <string name="screenshot_import_review">Review matches</string>
+    <string name="screenshot_import_read_as">Read as: %1$s</string>
+    <string name="screenshot_import_no_match">No match found — edit the title and review again.</string>
+    <string name="screenshot_import_confident">Confident match</string>
+    <string name="screenshot_import_add_next">Add &amp; next image</string>
+    <string name="screenshot_import_add_all_confident">Add all confident</string>
+    <string name="screenshot_import_auto_adding">Adding confident matches…</string>
+    <string name="screenshot_import_skip_image">Skip image</string>
+    <string name="screenshot_import_back">Back</string>
+    <string name="share_target_ocr_label">Read poster in Seriee</string>
     <string name="screenshot_import_added">Added</string>
     <string name="screenshot_import_skipped">Already in library</string>
     <string name="screenshot_import_unmatched">No match found for</string>
@@ -2288,4 +2302,5 @@
     <string name="ai_action_list">List</string>
     <string name="ai_welcome">Hi! I can add, edit, fix, delete, suggest and list titles — always as a plan you approve first.</string>
     <string name="changelog_134">AI assistant: a sparkle button right of the bell opens a full-screen assistant with Chat, Plan and History tabs. Bring your own API key for Gemini, OpenAI, Claude, OpenRouter or a custom OpenAI-compatible endpoint — the key is stored encrypted on this device only, never in backups or logs. The AI can add, edit, fix, delete, suggest and list titles, but only as a structured plan you review and approve; destructive or mass plans need an extra confirmation, applied plans land in an audit history with Undo, and you control what is shared (library snapshot on/off, allow add/edit/delete, assistant on/off) after a clear privacy disclosure. Every component follows the active theme</string>
+    <string name="changelog_133">Read from image, expert edition: a big themed tile in Import collection and the add form, and Seriee now appears in the share sheet as Read poster in Seriee for one image or a whole batch. Images queue sequentially (Image 1/N) with review per image — candidates with a confidence percent, add and next, skip, back, or add all confident matches in the rest of the queue; progress resumes after rotation or process death. OCR is still fully on-device but much stronger on posters: preprocessing (upscale, contrast, sharpen, binarized variant), overlapping crops, sideways passes for vertical titles, Japanese/Korean/Chinese script models beside Latin, tap-the-title-area re-reads, and fuzzy candidate scoring against AniList/TMDB/TVMaze/OMDb. Images live only in the app-private cache while a batch runs, then are deleted; every new component follows the active theme</string>
 </resources>

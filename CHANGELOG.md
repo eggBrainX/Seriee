@@ -6,6 +6,18 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+- **Read from image (expert OCR + batch share)**: big themed tile in Import
+  collection and the add form; Seriee appears in the share sheet as "Read
+  poster in Seriee" for `ACTION_SEND`/`ACTION_SEND_MULTIPLE` images. Batches
+  queue sequentially (Image x/N) with per-image review — confidence percent
+  per candidate, add & next / skip / back / add all confident — and resume
+  after rotation/process death (app-private cache copies, deleted when the
+  queue ends). On-device OCR gains preprocessing (upscale/contrast/sharpen/
+  binarize), overlapping crops, sideways vertical-title passes, bundled
+  Japanese/Korean/Chinese ML Kit script models beside Latin,
+  tap-the-title-area re-reads, and fuzzy candidate scoring. Every new
+  component follows the active theme.
+
 ### Added
 
 - **AI assistant**: a sparkle button right of the bell opens a

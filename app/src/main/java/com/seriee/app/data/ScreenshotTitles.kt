@@ -108,12 +108,18 @@ object ScreenshotTitles {
         val aTokens = a.split(' ').toSet()
         val bTokens = b.split(' ').toSet()
         val overlap = aTokens.intersect(bTokens).size.toDouble()
-        if (overlap == 0.0) return 0.0
         // Coverage of the larger token set: "Naruto" vs "Naruto
         // Shippuden" and "Dark" vs "Dark Matter" score 0.5, below the
         // match threshold — a shared prefix word is not the same show.
         // No raw string-prefix bonus ("Star" must not match "Stargate").
-        return overlap / maxOf(aTokens.size, bTokens.size)
+        val tokenScore = if (overlap == 0.0) 0.0
+            else overlap / maxOf(aTokens.size, bTokens.size)
+        // OCR typos ("Moon Harb0r", one wrong CJK glyph) share few
+        // whole tokens, so a character-level score backs the token
+        // score up — discounted, and still length-aware, so a short
+        // prefix of a longer title stays below the threshold.
+        val charScore = levenshteinRatio(a.replace(" ", ""), b.replace(" ", "")) * 0.97
+        return maxOf(tokenScore, charScore)
     }
 
     /** Minimum [similarity] for a metadata hit to count as a match. */
@@ -197,6 +203,64 @@ object ScreenshotTitles {
             .filter { it !== best && !sameWork(it) }
             .maxOfOrNull { it.score } ?: 0.0
         return if (isConfidentMatch(best.score, runnerUp)) best.hit else null
+    }
+
+    /** One metadata hit scored against an OCR candidate, for review UI. */
+    data class ScoredCandidate(
+        val hit: MetadataResult,
+        /** 0.0..1.0 fuzzy confidence against title + alt titles. */
+        val confidence: Double,
+        /** Clears the auto-add bar (threshold + margin, see [confidentMatch]). */
+        val confident: Boolean,
+    )
+
+    /**
+     * Ranks [hits] for [candidate] best-first with a confidence each,
+     * so the review step can show "Moon Harbor — 92%" and let the user
+     * pick an alternative instead of silently auto-adding or dropping.
+     * Duplicate works from several sources collapse to their best hit.
+     */
+    fun rankCandidates(
+        candidate: String,
+        hits: List<MetadataResult>,
+        limit: Int = 3,
+    ): List<ScoredCandidate> {
+        val confident = confidentMatch(candidate, hits)
+        val scored = hits.map { hit ->
+            val confidence = (listOf(hit.title) + hit.altTitles)
+                .maxOfOrNull { similarity(candidate, it) } ?: 0.0
+            ScoredCandidate(
+                hit = hit,
+                confidence = confidence,
+                confident = confident != null &&
+                    hit.source == confident.source &&
+                    hit.sourceId == confident.sourceId &&
+                    hit.title == confident.title,
+            )
+        }.sortedByDescending { it.confidence }
+        val seen = mutableSetOf<String>()
+        return scored.filter { entry ->
+            val key = normalize(entry.hit.title) + "|" + entry.hit.type
+            seen.add(key)
+        }.take(limit)
+    }
+
+    /** 1.0 for identical strings, falling with edit distance. */
+    fun levenshteinRatio(a: String, b: String): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        if (a == b) return 1.0
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            }
+            val tmp = prev; prev = curr; curr = tmp
+        }
+        val distance = prev[b.length]
+        return 1.0 - distance.toDouble() / maxOf(a.length, b.length)
     }
 
     /**
