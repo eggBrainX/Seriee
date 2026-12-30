@@ -97,6 +97,55 @@ class AiAssistantTest {
     }
 
     @Test
+    fun editDistributesProgressAcrossSeasons() {
+        val multi = MediaItem(
+            id = "m",
+            title = "Two Seasons",
+            type = MediaType.Series,
+            status = WatchStatus.Watching,
+            poster = "",
+            currentEp = 15,
+            totalEp = 24,
+            rating = 4,
+            seasons = listOf(
+                Season(number = 1, currentEp = 12, totalEp = 12),
+                Season(number = 2, currentEp = 3, totalEp = 12)
+            )
+        )
+        val edited = applyAiPlan(
+            items = listOf(multi),
+            plan = AiPlan(
+                message = "",
+                actions = listOf(AiAction.Edit(id = "m", currentEp = 20))
+            ),
+            config = AiConfig(),
+            nowMillis = 2_000L,
+            newId = { "unused" }
+        ).items.single()
+        // Watched distributes in order: S1 stays full, S2 absorbs the rest.
+        assertEquals(12, edited.effectiveSeasons[0].currentEp)
+        assertEquals(8, edited.effectiveSeasons[1].currentEp)
+        assertEquals(20, edited.watchedEpisodes)
+        assertEquals(24, edited.totalEpisodes)
+
+        val retotalled = applyAiPlan(
+            items = listOf(multi),
+            plan = AiPlan(
+                message = "",
+                actions = listOf(AiAction.Edit(id = "m", totalEp = 30))
+            ),
+            config = AiConfig(),
+            nowMillis = 2_000L,
+            newId = { "unused" }
+        ).items.single()
+        // Total delta lands on the last season; progress untouched.
+        assertEquals(12, retotalled.effectiveSeasons[0].totalEp)
+        assertEquals(18, retotalled.effectiveSeasons[1].totalEp)
+        assertEquals(15, retotalled.watchedEpisodes)
+        assertEquals(30, retotalled.totalEpisodes)
+    }
+
+    @Test
     fun undoRestoresEditedAndDeletedAndRemovesAdded() {
         var nextId = 0
         val plan = AiPlan(

@@ -319,13 +319,46 @@ fun applyAiPlan(
                         val total = action.totalEp ?: current.totalEp
                         val watched = (action.currentEp ?: current.currentEp)
                             .coerceIn(0, total.coerceAtLeast(1))
-                        val seasons = current.effectiveSeasons.mapIndexed { index, season ->
-                            if (index == 0) {
-                                season.copy(
-                                    currentEp = watched.coerceAtMost(season.totalEp.coerceAtLeast(1)),
-                                    totalEp = action.totalEp ?: season.totalEp
-                                )
-                            } else season
+                        val baseSeasons = current.effectiveSeasons
+                        val seasons = if (baseSeasons.size <= 1) {
+                            baseSeasons.mapIndexed { index, season ->
+                                if (index == 0) {
+                                    season.copy(
+                                        currentEp = watched.coerceAtMost(season.totalEp.coerceAtLeast(1)),
+                                        totalEp = action.totalEp ?: season.totalEp
+                                    )
+                                } else season
+                            }
+                        } else {
+                            // Multi-season: the plan schema speaks flat
+                            // aggregates, but watched/total are derived
+                            // as season sums - writing both onto season 1
+                            // would corrupt them. Distribute watched in
+                            // order and put the total delta on the last
+                            // season; untouched dimensions keep theirs.
+                            var remainingWatched = watched
+                            val totalDelta = if (action.totalEp != null) {
+                                total - baseSeasons.sumOf { it.totalEp.coerceAtLeast(1) }
+                            } else {
+                                0
+                            }
+                            baseSeasons.mapIndexed { index, season ->
+                                val newTotal = if (index == baseSeasons.lastIndex) {
+                                    (season.totalEp + totalDelta).coerceAtLeast(0)
+                                } else {
+                                    season.totalEp
+                                }
+                                val seasonWatched = if (action.currentEp != null) {
+                                    val w = remainingWatched
+                                        .coerceAtMost(newTotal.coerceAtLeast(1))
+                                    remainingWatched -= w
+                                    w
+                                } else {
+                                    season.currentEp
+                                        .coerceIn(0, newTotal.coerceAtLeast(1))
+                                }
+                                season.copy(currentEp = seasonWatched, totalEp = newTotal)
+                            }
                         }
                         val edited = current.copy(
                             title = action.title ?: current.title,
