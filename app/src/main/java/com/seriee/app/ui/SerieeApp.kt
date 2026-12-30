@@ -44,10 +44,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
@@ -3121,7 +3123,7 @@ private fun navSlotWeights(position: Float, count: Int): FloatArray =
     // Active expansion is capped at 0.55 (was 1.0) so inactive slots get
     // closer to the 48dp touch target (#186). The center Add slot
     // (issue #601) is not a page: it keeps a fixed wider weight for the
-    // add button + label and never expands. Library <-> Insights
+    // raised add tile and never expands. Library <-> Insights
     // crosses it, so those two slots trade expansion at half slope
     // across the crossing — the total weight (and thus every slot
     // width) stays constant instead of breathing mid-swipe.
@@ -3183,6 +3185,23 @@ private fun NavSlots(
     }
 }
 
+/**
+ * Center Add button geometry (owner request): no visible "Add" label,
+ * the tile is larger than the other tab buttons (58dp vs the 52dp bar
+ * content / 48dp active pill) and raised so its top edge protrudes
+ * above the tab bar container. TalkBack still announces it via the
+ * add-button styles' own content description.
+ */
+internal const val NAV_ADD_BUTTON_SIZE_DP = 58f
+internal const val NAV_ADD_BUTTON_RAISE_DP = 11f
+internal const val NAV_BAR_CONTENT_HEIGHT_DP = 52f
+internal const val NAV_BAR_VERTICAL_PADDING_DP = 5f
+
+/** How far the raised Add tile sticks out above the bar's top edge. */
+internal fun navAddButtonProtrusionDp(): Float =
+    NAV_ADD_BUTTON_SIZE_DP / 2f + NAV_ADD_BUTTON_RAISE_DP -
+        (NAV_BAR_CONTENT_HEIGHT_DP / 2f + NAV_BAR_VERTICAL_PADDING_DP)
+
 @Composable
 private fun SerieeNavBar(
     // Position in nav-slot space (NavMapping.slotPosition), not pager
@@ -3224,15 +3243,20 @@ private fun SerieeNavBar(
         }
     }
 
-    Box(
-        modifier = modifier
-            .glassChrome(p, if (p.isCyber) RoundedCornerShape(22.dp) else CircleShape)
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-    ) {
+    Box(modifier = modifier) {
+        // Bar surface as its own layer: glassChrome clips to the bar
+        // shape, and the raised center Add tile must protrude above
+        // that shape instead of being cut off by it.
         Box(
             Modifier
+                .matchParentSize()
+                .glassChrome(p, if (p.isCyber) RoundedCornerShape(22.dp) else CircleShape)
+        )
+        Box(
+            Modifier
+                .padding(horizontal = 6.dp, vertical = NAV_BAR_VERTICAL_PADDING_DP.dp)
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(NAV_BAR_CONTENT_HEIGHT_DP.dp)
         ) {
             // Single source of motion: the pager position itself. Slot widths,
             // the pill and the label reveals are all pure functions of it, so
@@ -3372,28 +3396,23 @@ private fun SerieeNavBar(
                         // Role.Button via the add button itself, no
                         // selected state, opens the existing add form.
                         // The user's chosen add-button style (cat etc.)
-                        // moves here from the old FAB.
-                        Column(
+                        // moves here from the old FAB. No visible label:
+                        // the tile is larger than the other tab buttons
+                        // and raised so it protrudes above the bar
+                        // (requiredSize + offset overflow the 52dp slot
+                        // instead of being coerced into it). TalkBack
+                        // still reads the style's "Add" description.
+                        Box(
                             modifier = Modifier.fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            contentAlignment = Alignment.Center
                         ) {
                             SerieeAddButton(
                                 style = fabStyle,
-                                modifier = Modifier.testTag(tag).size(36.dp),
+                                modifier = Modifier
+                                    .testTag(tag)
+                                    .offset(y = (-NAV_ADD_BUTTON_RAISE_DP).dp)
+                                    .requiredSize(NAV_ADD_BUTTON_SIZE_DP.dp),
                                 onClick = onAdd
-                            )
-                            Text(
-                                if (p.isMetro) label.lowercase() else label,
-                                maxLines = 1,
-                                softWrap = false,
-                                fontFamily = if (p.isNeoBrutalist || p.isCyber) {
-                                    FontFamily.Monospace
-                                } else FontFamily.Default,
-                                fontSize = ((if (p.isNeoBrutalist || p.isCyber) 10f else 11f) *
-                                    navLabelScale).sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = p.text.copy(alpha = 0.78f)
                             )
                         }
                         return@forEachIndexed
