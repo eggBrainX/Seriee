@@ -2604,7 +2604,9 @@ class SerieeRepository(context: Context) {
             allowAdd = o.optBoolean("allowAdd", true),
             allowEdit = o.optBoolean("allowEdit", true),
             allowDelete = o.optBoolean("allowDelete", false),
-            privacyAck = o.optBoolean("privacyAck", false)
+            privacyAck = o.optBoolean("privacyAck", false),
+            safetyMode = AiSafetyMode.fromName(o.optString("safetyMode")),
+            voiceReply = o.optBoolean("voiceReply", false)
         )
     }
 
@@ -2619,6 +2621,8 @@ class SerieeRepository(context: Context) {
             put("allowEdit", config.allowEdit)
             put("allowDelete", config.allowDelete)
             put("privacyAck", config.privacyAck)
+            put("safetyMode", config.safetyMode.name)
+            put("voiceReply", config.voiceReply)
         }
         prefs.edit().putString(KEY_AI_CONFIG, o.toString()).apply()
     }
@@ -2645,6 +2649,7 @@ class SerieeRepository(context: Context) {
                 addedIds = (0 until addedArr.length()).map { addedArr.optString(it) }
                     .filter { it.isNotBlank() },
                 before = before,
+                themeBefore = o.optString("themeBefore"),
                 undone = o.optBoolean("undone", false)
             )
         }
@@ -2658,6 +2663,7 @@ class SerieeRepository(context: Context) {
                 put("atMillis", entry.atMillis)
                 put("summary", entry.summary)
                 put("addedIds", JSONArray(entry.addedIds))
+                put("themeBefore", entry.themeBefore)
                 put("before", JSONArray().apply {
                     entry.before.forEach { (index, item) ->
                         put(JSONObject().apply {
@@ -2670,6 +2676,66 @@ class SerieeRepository(context: Context) {
             })
         }
         prefs.edit().putString(KEY_AI_AUDIT, arr.toString()).apply()
+    }
+
+    /** Preference memory (feature 13): plain settings, user-deletable. */
+    fun loadAiMemories(): List<AiMemoryEntry> {
+        val raw = prefs.safeGetString(KEY_AI_MEMORY, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val text = o.optString("text").trim()
+            if (text.isEmpty()) null else AiMemoryEntry(
+                id = o.optString("id"),
+                text = text,
+                atMillis = o.optLong("atMillis")
+            )
+        }
+    }
+
+    fun saveAiMemories(entries: List<AiMemoryEntry>) {
+        val arr = JSONArray()
+        entries.take(100).forEach { entry ->
+            arr.put(JSONObject().apply {
+                put("id", entry.id)
+                put("text", entry.text)
+                put("atMillis", entry.atMillis)
+            })
+        }
+        prefs.edit().putString(KEY_AI_MEMORY, arr.toString()).apply()
+    }
+
+    /** Scheduled assistant checks (feature 14). */
+    fun loadAiScheduledTasks(): List<AiScheduledTask> {
+        val raw = prefs.safeGetString(KEY_AI_SCHEDULED, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val text = o.optString("text").trim()
+            if (text.isEmpty()) null else AiScheduledTask(
+                id = o.optString("id"),
+                text = text,
+                intervalDays = o.optInt("intervalDays", 7).coerceIn(1, 90),
+                lastRunMillis = o.optLong("lastRunMillis"),
+                enabled = o.optBoolean("enabled", true)
+            )
+        }
+    }
+
+    fun saveAiScheduledTasks(tasks: List<AiScheduledTask>) {
+        val arr = JSONArray()
+        tasks.take(50).forEach { task ->
+            arr.put(JSONObject().apply {
+                put("id", task.id)
+                put("text", task.text)
+                put("intervalDays", task.intervalDays)
+                put("lastRunMillis", task.lastRunMillis)
+                put("enabled", task.enabled)
+            })
+        }
+        prefs.edit().putString(KEY_AI_SCHEDULED, arr.toString()).apply()
     }
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
@@ -3785,6 +3851,8 @@ class SerieeRepository(context: Context) {
         const val KEY_AI_API_KEY = "ai_api_key"
         const val KEY_AI_CONFIG = "seriee_ai_config"
         const val KEY_AI_AUDIT = "seriee_ai_audit"
+        const val KEY_AI_MEMORY = "seriee_ai_memory"
+        const val KEY_AI_SCHEDULED = "seriee_ai_scheduled"
         const val MAX_AI_AUDIT_ENTRIES = 30
         const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
         const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"

@@ -71,7 +71,11 @@ data class AiConfig(
     val allowAdd: Boolean = true,
     val allowEdit: Boolean = true,
     val allowDelete: Boolean = false,
-    val privacyAck: Boolean = false
+    val privacyAck: Boolean = false,
+    /** Read-only / suggest-only / edit-with-approval (feature 16). */
+    val safetyMode: AiSafetyMode = AiSafetyMode.EditWithApproval,
+    /** Speak assistant replies aloud (feature 12). */
+    val voiceReply: Boolean = false
 ) {
     val effectiveModel: String get() = model.trim().ifBlank { provider.defaultModel }
     val effectiveEndpoint: String
@@ -105,7 +109,9 @@ sealed interface AiAction {
         val tags: List<String>? = null,
         val currentEp: Int? = null,
         val totalEp: Int? = null,
-        val description: String? = null
+        val description: String? = null,
+        val reminderEnabled: Boolean? = null,
+        val pinned: Boolean? = null
     ) : AiAction {
         override fun describe(items: List<MediaItem>): String {
             val name = items.firstOrNull { it.id == id }?.title ?: id
@@ -126,6 +132,28 @@ sealed interface AiAction {
         override fun describe(items: List<MediaItem>) = "Suggest: $text"
     }
 
+    /** Apply a Seriee theme code (feature 7). Undo restores the old code. */
+    data class Theme(val code: String) : AiAction {
+        override fun describe(items: List<MediaItem>) = "Apply theme $code"
+    }
+
+    /** Switch an existing automation rule (feature 8). */
+    data class Automation(val rule: String, val enabled: Boolean) : AiAction {
+        override fun describe(items: List<MediaItem>) =
+            "${if (enabled) "Enable" else "Disable"} automation $rule"
+    }
+
+    /** Remember a user preference (feature 13). Visible + deletable. */
+    data class Remember(val text: String) : AiAction {
+        override fun describe(items: List<MediaItem>) = "Remember: $text"
+    }
+
+    /** Create a recurring assistant check (feature 14). */
+    data class Schedule(val text: String, val intervalDays: Int) : AiAction {
+        override fun describe(items: List<MediaItem>) =
+            "Every $intervalDays day(s): $text"
+    }
+
     /** Ask to list titles, optionally filtered by status. Read-only. */
     data class ListTitles(val status: WatchStatus? = null) : AiAction {
         override fun describe(items: List<MediaItem>) =
@@ -135,7 +163,11 @@ sealed interface AiAction {
 
 data class AiPlan(val message: String, val actions: List<AiAction> = emptyList()) {
     val mutatingActions: List<AiAction>
-        get() = actions.filter { it is AiAction.Add || it is AiAction.Edit || it is AiAction.Delete }
+        get() = actions.filter {
+            it is AiAction.Add || it is AiAction.Edit || it is AiAction.Delete ||
+                it is AiAction.Theme || it is AiAction.Automation ||
+                it is AiAction.Remember || it is AiAction.Schedule
+        }
 
     /** Destructive or mass plans need the extra confirmation tap. */
     val needsExtraConfirm: Boolean
@@ -155,6 +187,8 @@ data class AiAuditEntry(
     val addedIds: List<String> = emptyList(),
     /** Pre-change snapshots of edited/deleted titles, with their index. */
     val before: List<Pair<Int, MediaItem>> = emptyList(),
+    /** Theme code before a Theme action applied, for Undo. */
+    val themeBefore: String = "",
     val undone: Boolean = false
 )
 
@@ -175,6 +209,9 @@ private fun JsonObject.str(key: String): String? =
     this[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
 private fun JsonObject.int(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull
+
+private fun JsonObject.bool(key: String): Boolean? =
+    this[key]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
 
 private fun JsonObject.strList(key: String): List<String>? =
     (this[key] as? JsonArray)?.mapNotNull {
@@ -220,8 +257,20 @@ fun parseAiPlan(reply: String): AiPlan {
                     tags = obj.strList("tags"),
                     currentEp = obj.int("currentEp")?.coerceIn(0, 10_000),
                     totalEp = obj.int("totalEp")?.coerceIn(1, 10_000),
-                    description = obj.str("description")?.take(2_000)
+                    description = obj.str("description")?.take(2_000),
+                    reminderEnabled = obj.bool("reminderEnabled"),
+                    pinned = obj.bool("pinned")
                 )
+            }
+            "theme" -> obj.str("code")?.take(4096)
+                ?.takeIf { ThemePresetCodec.decode(it) != null }
+                ?.let { AiAction.Theme(it) }
+            "automation" -> obj.str("rule")
+                ?.let { AutomationRule.fromName(it) }
+                ?.let { AiAction.Automation(it.name, obj.bool("enabled") ?: true) }
+            "remember" -> obj.str("text")?.take(500)?.let { AiAction.Remember(it) }
+            "schedule" -> obj.str("text")?.take(500)?.let {
+                AiAction.Schedule(it, (obj.int("intervalDays") ?: 7).coerceIn(1, 90))
             }
             "delete" -> obj.str("id")?.let { AiAction.Delete(it) }
             "suggest" -> obj.str("text")?.take(1_000)?.let { AiAction.Suggest(it) }
@@ -238,13 +287,22 @@ fun parseAiPlan(reply: String): AiPlan {
  * status, rating, progress, tags). Episode notes, file paths, poster
  * URLs and every secret stay on the device.
  */
-fun buildAiSystemPrompt(config: AiConfig, items: List<MediaItem>): String {
+fun buildAiSystemPrompt(
+    config: AiConfig,
+    items: List<MediaItem>,
+    context: AiScreenContext = AiScreenContext(),
+    memories: List<AiMemoryEntry> = emptyList()
+): String {
     val scopes = buildList {
         if (config.allowAdd) add("add")
         if (config.allowEdit) add("edit/fix")
         if (config.allowDelete) add("delete")
         add("suggest")
         add("list")
+        add("theme")
+        add("automation")
+        add("remember")
+        add("schedule")
     }.joinToString(", ")
     val snapshot = if (config.shareLibrary && items.isNotEmpty()) {
         val lines = items.take(MAX_SNAPSHOT_ITEMS).joinToString("\n") { item ->
@@ -267,10 +325,24 @@ fun buildAiSystemPrompt(config: AiConfig, items: List<MediaItem>): String {
           {"kind":"fix","id":"existing id","currentEp":0,"totalEp":12},
           {"kind":"delete","id":"existing id"},
           {"kind":"suggest","text":"..."},
-          {"kind":"list","status":"optional"}
+          {"kind":"list","status":"optional"},
+          {"kind":"theme","code":"seriee-theme:1;..."},
+          {"kind":"automation","rule":"StaleFinaleOnHold|TopRatedFavorites|CompletedLeavesWatchlist|NewEpisodePin|ComingSoonAired","enabled":true},
+          {"kind":"remember","text":"preference to remember"},
+          {"kind":"schedule","text":"recurring check","intervalDays":7}
         ]}
         Rules: at most ${AiPlan.MAX_ACTIONS} actions; edit/fix/delete must use ids from the library snapshot; never invent ids; for pure questions or recommendations use message plus suggest/list actions only; the user reviews and approves the plan before anything is applied, so explain changes in message.
-    """.trimIndent() + snapshot
+    """.trimIndent() +
+        (context.promptLine().takeIf { it.isNotBlank() }?.let { "\n\n$it" } ?: "") +
+        (if (memories.isEmpty()) "" else
+            "\n\nRemembered user preferences:\n" +
+                memories.take(30).joinToString("\n") { "- ${it.text}" }) +
+        "\n\nYou can also: identify attached media and propose its full " +
+        "detail info as an add action; audit the library; import messy " +
+        "lists; explain recommendations from ratings; plan watching; " +
+        "design themes; recap without spoilers beyond the user's " +
+        "progress; translate titles/synopses; report statistics and " +
+        "data health. Safety mode: ${config.safetyMode.name}." + snapshot
 }
 
 private const val MAX_SNAPSHOT_ITEMS = 300
@@ -300,9 +372,11 @@ fun applyAiPlan(
         }
     }
 
+    val readOnly = config.safetyMode != AiSafetyMode.EditWithApproval
     for (action in plan.actions) {
         when (action) {
             is AiAction.Add -> when {
+                readOnly -> skipped += "Add \"${action.title}\" (safety mode ${config.safetyMode.name})"
                 !config.allowAdd -> skipped += "Add \"${action.title}\" (add is off)"
                 result.any { it.title.equals(action.title, ignoreCase = true) } ->
                     skipped += "Add \"${action.title}\" (already in library)"
@@ -331,6 +405,8 @@ fun applyAiPlan(
             is AiAction.Edit -> {
                 val current = result.firstOrNull { it.id == action.id }
                 when {
+                    readOnly ->
+                        skipped += "${action.describe(items)} (safety mode ${config.safetyMode.name})"
                     !config.allowEdit ->
                         skipped += "${action.describe(items)} (edit is off)"
                     current == null ->
@@ -389,6 +465,9 @@ fun applyAiPlan(
                             currentEp = watched,
                             totalEp = total,
                             description = action.description ?: current.description,
+                            reminderEnabled = action.reminderEnabled
+                                ?: current.reminderEnabled,
+                            pinned = action.pinned ?: current.pinned,
                             seasons = seasons,
                             updatedAt = nowMillis
                         )
@@ -400,6 +479,8 @@ fun applyAiPlan(
             is AiAction.Delete -> {
                 val current = result.firstOrNull { it.id == action.id }
                 when {
+                    readOnly ->
+                        skipped += "${action.describe(items)} (safety mode ${config.safetyMode.name})"
                     !config.allowDelete ->
                         skipped += "${action.describe(items)} (delete is off)"
                     current == null ->
@@ -411,6 +492,16 @@ fun applyAiPlan(
                     }
                 }
             }
+            is AiAction.Theme, is AiAction.Automation,
+            is AiAction.Remember, is AiAction.Schedule ->
+                if (readOnly) {
+                    skipped += "${action.describe(items)} (safety mode ${config.safetyMode.name})"
+                } else {
+                    // Applied by the caller (theme/automation/memory/
+                    // schedule live outside the item list); recorded
+                    // here so audit + summary cover the whole plan.
+                    applied += action.describe(items)
+                }
             is AiAction.Suggest, is AiAction.ListTitles -> applied += action.describe(items)
         }
     }

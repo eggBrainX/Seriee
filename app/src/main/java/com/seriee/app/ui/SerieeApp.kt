@@ -1689,7 +1689,17 @@ fun SerieeApp(
     // AI assistant (issue #611): full-screen Chat / Plan / History,
     // opened from the sparkle button right of the bell.
     if (showAiAssistant && vm.aiAssistantEnabled && !appLocked) {
-        AiAssistantDialog(vm = vm, onDismiss = { showAiAssistant = false })
+        AiAssistantDialog(
+            vm = vm,
+            onDismiss = { showAiAssistant = false },
+            screenContext = com.seriee.app.data.AiScreenContext(
+                tab = listOf("Progress", "Library", "Insights", "Discover")
+                    .getOrElse(shell.tab) { "" },
+                detailTitle = vm.items.firstOrNull { it.id == shell.detailId }
+                    ?.title.orEmpty(),
+                detailId = shell.detailId.orEmpty()
+            )
+        )
     }
 
     if (shell.showForm && !appLocked) {
