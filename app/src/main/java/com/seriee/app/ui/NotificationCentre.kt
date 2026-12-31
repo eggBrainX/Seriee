@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.AiringRules
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 
@@ -46,20 +47,32 @@ data class NotificationEntry(
 fun notificationCentreEntries(
     context: Context,
     items: List<MediaItem>,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    history: List<WatchEvent> = emptyList()
 ): Pair<List<NotificationEntry>, List<NotificationEntry>> {
     val airing = items
         .filter {
-            !it.notificationsMuted && AiringRules.isOngoing(it) && it.nextAirAt != null &&
+            // Reminder-disabled titles do not belong in a reminder
+            // centre (hunt9 #22); past airings bounded to 7 days.
+            !it.notificationsMuted && it.reminderEnabled &&
+                AiringRules.isOngoing(it) && it.nextAirAt != null &&
+                it.nextAirAt >= now - 7L * 86_400_000L &&
                 (it.status == WatchStatus.Watching || it.status == WatchStatus.OnHold ||
                     it.status == WatchStatus.ComingSoon)
         }
-        .sortedBy { it.nextAirAt }
+        .sortedWith(
+            compareBy<MediaItem> { if ((it.nextAirAt ?: 0L) >= now) 0 else 1 }
+                .thenBy { it.nextAirAt }
+        )
+        .take(50)
         .map { item ->
             NotificationEntry(
                 item = item,
                 detail = listOfNotNull(
-                    item.nextEpisode?.let { "E$it" },
+                    item.nextEpisode?.let { ep ->
+                        item.nextEpisodeSeason?.let { season -> "S${season}E$ep" }
+                            ?: "E$ep"
+                    },
                     item.nextAirAt?.let { ts ->
                         // A nextAirAt on a past local day already aired;
                         // labelling it "today" forever was issue #288.
@@ -78,16 +91,26 @@ fun notificationCentreEntries(
             )
         }
     val quietCutoff = now - 21L * 86_400_000L
+    // Quiet is measured from watch history, not updatedAt: a poster
+    // or rating edit must not reset the quiet clock (hunt9 #22).
+    val lastWatchById = history.asSequence()
+        .filter { it.watchedAt in 1..now }
+        .groupBy { it.itemId }
+        .mapValues { (_, events) -> events.maxOf { it.watchedAt } }
+    val airingIds = airing.map { it.item.id }.toSet()
     val quiet = items
         .filter {
-            !it.notificationsMuted &&
+            !it.notificationsMuted && it.id !in airingIds &&
                 (it.status == WatchStatus.Watching || it.status == WatchStatus.OnHold) &&
-                it.watchedEpisodes > 0 && it.watchedEpisodes < it.totalEpisodes &&
-                it.updatedAt in 1 until quietCutoff
+                it.watchedEpisodes > 0 &&
+                (it.totalEpisodes == 0 || it.watchedEpisodes < it.totalEpisodes) &&
+                (lastWatchById[it.id] ?: it.updatedAt) in 1 until quietCutoff
         }
-        .sortedBy { it.updatedAt }
+        .sortedBy { lastWatchById[it.id] ?: it.updatedAt }
+        .take(50)
         .map { item ->
-            val days = ((now - item.updatedAt) / 86_400_000L).toInt()
+            val days = ((now - (lastWatchById[item.id] ?: item.updatedAt)) /
+                86_400_000L).toInt()
             NotificationEntry(
                 item = item,
                 detail = context.getString(
@@ -103,11 +126,16 @@ fun notificationCentreEntries(
 fun NotificationCentreDialog(
     items: List<MediaItem>,
     onDismiss: () -> Unit,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    history: List<WatchEvent> = emptyList()
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val (airing, quiet) = remember(items, context) { notificationCentreEntries(context, items) }
+    // Re-tick so "today/in N days" rolls over at midnight.
+    val now = rememberNow()
+    val (airing, quiet) = remember(items, context, history, now) {
+        notificationCentreEntries(context, items, now, history)
+    }
 
     AlertDialog(
         shape = themedMenuShape(p),

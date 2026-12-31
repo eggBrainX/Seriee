@@ -111,7 +111,7 @@ class SerieeRepositoryWriteBehindTest {
     fun `recordWatchToday from two instances does not double-count the day`() {
         val a = SerieeRepository(context)
         val b = SerieeRepository(context)
-        val today = java.time.LocalDate.of(2026, 12, 10)
+        val today = java.time.LocalDate.now()
         a.recordWatchToday(today.minusDays(1))
         val afterWidget = b.recordWatchToday(today)
         val afterVm = a.recordWatchToday(today)

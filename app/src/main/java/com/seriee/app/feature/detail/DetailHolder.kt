@@ -172,7 +172,16 @@ internal class DetailHolder(
                     .exactReleaseDate(m) != null ||
                     com.seriee.app.data.AiringRules.isOngoing(m)
                 val newStatus = !m.reminderEnabled && canRemind
-                val updated = m.copy(reminderEnabled = newStatus)
+                // Explicit toggle-off is an opt-out; inability to arm
+                // (TBA) is not (hunt9 #5).
+                val updated = m.copy(
+                    reminderEnabled = newStatus,
+                    reminderOptOut = when {
+                        newStatus -> false
+                        m.reminderEnabled -> true
+                        else -> m.reminderOptOut
+                    }
+                )
                 if (newStatus) {
                     com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, updated)
                 } else {

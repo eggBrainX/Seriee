@@ -789,10 +789,15 @@ fun applyAiPlan(
                     renameClash -> skipped +=
                         "${action.describe(items)} (another title already has that name)"
                     else -> {
-                        snapshotBefore(
-                            items.firstOrNull { it.id == action.id } ?: current
+                        snapshotBefore(items.firstOrNull { it.id == action.id } ?: current)
+                        snapshotBefore(items.first { it.id == action.id })
+                        val edited = applyEdit(current, action, nowMillis).copy(
+                            reminderOptOut = when (action.reminderEnabled) {
+                                true -> false
+                                false -> true
+                                null -> current.reminderOptOut
+                            }
                         )
-                        val edited = applyEdit(current, action, nowMillis)
                         result = result.map { if (it.id == action.id) edited else it }
                         recordAfter(edited)
                         applied += action.describe(items)

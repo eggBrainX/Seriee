@@ -410,6 +410,11 @@ fun MediaFormDialog(
     var reminderEnabled by rememberSaveable {
         mutableStateOf(initial?.reminderEnabled ?: (initial?.status == WatchStatus.ComingSoon))
     }
+    // Explicit user toggle only: precision/fetch changes that cannot
+    // arm a reminder must not become a permanent opt-out (hunt9 #5).
+    var reminderOptOut by rememberSaveable {
+        mutableStateOf(initial?.reminderOptOut ?: false)
+    }
     fun pickExactDate(selected: Long) {
         releaseDate = selected
         schedulePrecision = com.seriee.app.data.SchedulePrecision.Exact
@@ -775,7 +780,7 @@ fun MediaFormDialog(
             // Source-provided schedule: not manual, refetch may move it.
             scheduleManual = false
             scheduleTouched = false
-            reminderEnabled = fs.reminderEnabled ?: false
+            reminderEnabled = (fs.reminderEnabled ?: false) && !reminderOptOut
         }
         airing = r.airing
         airingStarted = r.airingStarted
@@ -1050,6 +1055,7 @@ fun MediaFormDialog(
                             null
                         },
                         scheduleManual = scheduleTouched || scheduleManual,
+                        reminderOptOut = reminderOptOut && !reminderEnabled,
                         reminderEnabled = reminderEnabled &&
                             ((schedulePrecision ==
                                 com.seriee.app.data.SchedulePrecision.Exact &&
@@ -1493,6 +1499,7 @@ fun MediaFormDialog(
                                 checked = reminderEnabled,
                                 onCheckedChange = {
                                     reminderEnabled = it
+                                    reminderOptOut = !it
                                     val currentRelease = releaseDate
                                     if (it && !(airing && airingStarted) &&
                                         (schedulePrecision !=

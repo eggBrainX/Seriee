@@ -37,6 +37,8 @@
     <string name="unified_search_hint">Type to search your library. External sources (AniList, TVMaze, TMDB, OMDb as available) are searched from 2 characters.</string>
     <string name="unified_search_loading">Searching external sources…</string>
     <string name="unified_search_failed">External search failed. Check your connection and try again.</string>
+    <string name="unified_search_failed_sources">Search failed on %1$s. Check your connection and try again.</string>
+    <string name="unified_search_partial_failed">Some sources failed (%1$s) — showing partial results.</string>
     <string name="unified_search_no_results">No results for "%1$s"</string>
     <string name="unified_search_add">Add %1$s to library</string>
     <string name="unified_search_added">Added</string>
@@ -357,6 +359,18 @@
     <string name="no_schedule">No schedule</string>
     <string name="already_aired">Already aired</string>
     <string name="airs_in_days">Airing in %1$d days</string>
+    <string name="reminder_episode_upcoming_title">Episode %1$d airs %2$s</string>
+    <string name="reminder_upcoming_title">%1$s airs %2$s</string>
+    <string name="reminder_upcoming_body">%1$s \"%2$s\" airs %3$s.</string>
+    <string name="ongoing_season_aired_a11y">Season %1$d, %2$d aired</string>
+    <plurals name="airs_in_days_plural">
+        <item quantity="one">Airing in %1$d day</item>
+        <item quantity="other">Airing in %1$d days</item>
+    </plurals>
+    <plurals name="stale_reminder_body_plural">
+        <item quantity="one">Paused for %1$d day • %2$d/%3$d episodes. Pick it back up when you\'re ready.</item>
+        <item quantity="other">Paused for %1$d days • %2$d/%3$d episodes. Pick it back up when you\'re ready.</item>
+    </plurals>
     <string name="airs_in_hours">Airing in %1$d hours</string>
     <string name="airs_in_minutes">Airing in %1$d minutes</string>
     <string name="airs_soon">Airing soon</string>
@@ -911,6 +925,7 @@
         <item>@string/changelog_131</item>
         <item>@string/changelog_139</item>
         <item>@string/changelog_141</item>
+        <item>@string/changelog_142</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -2415,4 +2430,5 @@
     <string name="changelog_139">AI assistant security hardening: API keys, models, endpoints and privacy acknowledgement are now kept per provider, so switching provider can never send another provider\'s key to the wrong host, and redirects are refused. Plan previews show every field old → new (theme colours and automation impact included) before you approve; read-only and suggest-only modes truly cannot apply changes, and theme/automation/memory/schedule each have their own permission. Sharing off now really sends no library, context or memory. Non-Latin titles are no longer mistaken for duplicates, attachments are size-checked while loading, AI deletes keep posters for Undo, and Undo covers theme/automation/memory/scheduled checks without overwriting your later edits. Scheduled checks now run in the background and notify you, chat survives rotation, and every component follows the active theme</string>
     <string name="changelog_143">Widgets, reminders, calendar and accessibility hardening: widget and tile +1 now mark exactly the episode shown (double and stale taps are ignored), enabling app lock blanks widgets immediately, reminder chains re-arm locally before any network refresh, snooze tomorrow is computed when tapped, and notifications can no longer replace each other. Airing Today and Tonight include premieres, weekly projections and schedule overrides; calendar export carries weekly occurrences, all-day releases and update-safe events. TalkBack gets named sliders and switches, chart descriptions and headings, system Remove animations is honoured, and cold start, pager, QR scanning and settings saves are lighter. Every component follows the active theme</string>
     <string name="changelog_140">Bug hunt 9 fixes (OCR and interface): Read from image can no longer be used while the app is locked, a second share joins the queue instead of being lost, Add all confident honours your unchecked and edited rows on every image, skipping during review cannot skip the next image, dropped images are reported, and tall images cannot crash OCR. Bottom bar tabs keep 48dp touch targets and the indicator follows RTL, Progress controls wrap on narrow screens with Spin and Marathon in the floating pill, Library selection stays reachable with a Back exit, Detail and Calendar survive rotation, Discover confirms survive rotation, and dialogs, switches, sliders and the Add button follow the active theme in every theme family.</string>
+    <string name="changelog_142">Reminder, search, Discover, Insights and settings hardening: reminders you turned off stay off when a Coming Soon date is found, early reminders say when the episode actually airs, timezone changes re-arm alarms, catch-up notices are per title, and the daily Coming Soon check now runs in the background too. Unified search clears stale results instantly, folds accents (pokemon finds Pokémon), classifies anime from every source, and honestly names failed sources instead of claiming no results. Discover charts page completely, honour server retry delays and roll over with the season and day; adult titles are filtered at the source. Insights, challenges and Wrapped ignore future-dated history, streaks expire and recompute after undo, and marathon pace changes no longer rewrite the past. Theme codes and gallery presets apply atomically without resetting unrelated appearance choices, settings state always matches what is stored, and every changed component follows the active theme</string>
 </resources>

@@ -65,8 +65,16 @@ internal class SnapshotSharedPreferences(
 ) : SharedPreferences {
 
     private val lock = Any()
-    private val values: MutableMap<String, Any> =
-        LinkedHashMap(initial.filterValues { it != null }.mapValues { it.value!! })
+    // Hunt10 M11: unsupported/poison values are sanitised at ingress
+    // so in-memory state always equals what persist can write. A
+    // Double becomes Float; a Set keeps only its strings; anything
+    // else is dropped here instead of vanishing on restart or
+    // making every persist throw.
+    private val values: MutableMap<String, Any> = LinkedHashMap(
+        initial.mapNotNull { (key, value) ->
+            sanitizeSnapshotValue(value)?.let { key to it }
+        }.toMap()
+    )
 
     /** Generation of the most recent flush; guarded by [lock]. */
     private var latestGeneration = 0L
@@ -117,7 +125,24 @@ internal class SnapshotSharedPreferences(
                     snap = LinkedHashMap<String, Any?>(values)
                 }
             }
-            if (!runCatching { persist(snap) }.getOrDefault(false)) return false
+            // Hunt9 #21: a failed apply() persist retries with
+            // backoff instead of waiting for the next edit.
+            var persisted = false
+            for (attempt in 0..2) {
+                if (runCatching { persist(snap) }.getOrDefault(false)) {
+                    persisted = true
+                    break
+                }
+                if (attempt < 2) {
+                    try {
+                        Thread.sleep(200L * (attempt + 1))
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+            if (!persisted) return false
             val rewrite = synchronized(lock) {
                 if (gen > highestPersistedGeneration) highestPersistedGeneration = gen
                 // A newer generation was persisted inline while this
@@ -183,8 +208,15 @@ internal class SnapshotSharedPreferences(
     ) = Unit
 
     private inner class EditorImpl : SharedPreferences.Editor {
-        private val puts = LinkedHashMap<String, Any>()
-        private val removals = HashSet<String>()
+        // Hunt10 M11: editors are synchronised and cleared after a
+        // flush, so reuse cannot re-apply stale puts over newer edits.
+        private val editorLock = Any()
+        private val puts: MutableMap<String, Any> =
+            java.util.Collections.synchronizedMap(LinkedHashMap())
+        private val removals: MutableSet<String> =
+            java.util.Collections.newSetFromMap(
+                java.util.concurrent.ConcurrentHashMap()
+            )
         private var clearAll = false
 
         override fun putString(key: String, value: String?): SharedPreferences.Editor =
@@ -217,13 +249,21 @@ internal class SnapshotSharedPreferences(
         override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
 
         /** Applies the edit to memory and stamps it with the next generation, atomically. */
-        private fun flushToMemory(): Pair<Long, Map<String, Any?>> = synchronized(lock) {
-            if (clearAll) values.clear()
-            values.keys.removeAll(removals)
-            values.putAll(puts)
-            onFlush(puts.keys.toSet(), removals.toSet(), clearAll)
-            ++latestGeneration to LinkedHashMap<String, Any?>(values)
-        }
+        private fun flushToMemory(): Pair<Long, Map<String, Any?>> =
+            synchronized(editorLock) {
+                synchronized(lock) {
+                    if (clearAll) values.clear()
+                    values.keys.removeAll(removals)
+                    values.putAll(puts)
+                    onFlush(puts.keys.toSet(), removals.toSet(), clearAll)
+                    val result = ++latestGeneration to
+                        LinkedHashMap<String, Any?>(values)
+                    puts.clear()
+                    removals.clear()
+                    clearAll = false
+                    result
+                }
+            }
 
         override fun apply() {
             val generation = synchronized(lock) {
@@ -244,9 +284,13 @@ internal class SnapshotSharedPreferences(
                 return runPersist(generation, snapshot, commit = true)
             }
             return try {
+                // Hunt10 M11: bounded wait — a locked/slow DataStore
+                // must not ANR the caller forever. The queued persist
+                // still runs; false tells the caller it is not yet
+                // durable.
                 persistExecutor.submit(
                     Callable { runPersist(generation, snapshot, commit = true) }
-                ).get()
+                ).get(10, java.util.concurrent.TimeUnit.SECONDS)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 false
@@ -255,6 +299,13 @@ internal class SnapshotSharedPreferences(
             }
         }
     }
+}
+
+internal fun sanitizeSnapshotValue(value: Any?): Any? = when (value) {
+    is Boolean, is Int, is Long, is Float, is String -> value
+    is Double -> value.toFloat()
+    is Set<*> -> value.filterIsInstance<String>().toSet()
+    else -> null
 }
 
 /** Writes one snapshot entry into a Preferences edit, preserving its type. Unsupported types are dropped. */
@@ -266,7 +317,9 @@ internal fun MutablePreferences.putTyped(key: String, value: Any?) {
         is Long -> this[longPreferencesKey(key)] = value
         is Float -> this[floatPreferencesKey(key)] = value
         is String -> this[stringPreferencesKey(key)] = value
-        is Set<*> -> this[stringSetPreferencesKey(key)] = value as Set<String>
+        is Double -> this[floatPreferencesKey(key)] = value.toFloat()
+        is Set<*> -> this[stringSetPreferencesKey(key)] =
+            value.filterIsInstance<String>().toSet()
         else -> Unit
     }
 }
@@ -353,13 +406,44 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
          * and is merged exactly as before.
          */
         private var legacyStampPath: String? = null
-        private var legacyStamp: Pair<Long, Long>? = null
+        private var legacyStamp: String? = null
 
         private fun legacyFile(context: Context): File =
             File(context.applicationInfo.dataDir, "shared_prefs/seriee.xml")
 
-        private fun stampOf(file: File): Pair<Long, Long> =
-            file.lastModified() to file.length()
+        private fun stampOf(file: File): String {
+            // Hunt9 #21: (mtime, length) missed a same-length
+            // same-millisecond rewrite. Include a content hash for
+            // the (normally tiny/empty) legacy file.
+            val hash = if (file.isFile && file.length() in 1..1_048_576) {
+                runCatching { file.readBytes().contentHashCode() }.getOrDefault(0)
+            } else 0
+            return "${file.lastModified()}:${file.length()}:$hash"
+        }
+
+        /**
+         * Removes merged legacy entries, honouring the secret-loss
+         * window (hunt9 #21): secret keys stay in the legacy file
+         * until the repository's secret migration flag is durable —
+         * before that, the in-memory snapshot is their only other
+         * copy and process death would lose them. Returns false
+         * when the removal commit failed (caller retries later and
+         * must not treat the legacy file as dealt with, hunt10 H4).
+         */
+        private fun removeLegacyEntries(
+            legacy: SharedPreferences?,
+            keys: Set<String>,
+            secretMigrationDone: Boolean,
+        ): Boolean {
+            if (legacy == null || keys.isEmpty()) return true
+            val removable = keys.filter {
+                secretMigrationDone || it !in SETTINGS_SECRET_KEYS
+            }
+            if (removable.isEmpty()) return true
+            val removal = legacy.edit()
+            removable.forEach { removal.remove(it) }
+            return removal.commit()
+        }
 
         fun get(context: Context): SettingsStore {
             val appContext = context.applicationContext
@@ -377,24 +461,28 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         if (legacyStampPath != path || legacyStamp != stampBefore) {
                             val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
                             val pending = legacy.all.filterValues { it != null }
-                            // Delete the legacy source only once the
-                            // merged snapshot is durable: a failed commit
-                            // keeps the entries (and the old stamp, so
-                            // the next get() retries) instead of losing
-                            // them between the two stores.
-                            val merged = pending.isEmpty() ||
-                                existing.mergeExternalEntries(pending)
-                            if (merged && pending.isNotEmpty()) {
-                                // Remove only what was merged: an entry
-                                // written concurrently (the startup warm
-                                // thread races nothing in production, but
-                                // tests seed this file) must survive for
-                                // the next check instead of being cleared.
-                                val removal = legacy.edit()
-                                pending.keys.forEach { removal.remove(it) }
-                                removal.commit()
+                            // Hunt10 H4: post-migration DataStore is
+                            // the truth. Legacy entries only fill keys
+                            // the snapshot lacks (crash between write
+                            // and legacy removal holds identical
+                            // values); they never revert newer
+                            // settings. Secret keys always merge into
+                            // memory so migration can read them.
+                            val toMerge = pending.filterKeys { key ->
+                                key in SETTINGS_SECRET_KEYS ||
+                                    !existing.prefs.contains(key)
                             }
-                            if (merged) {
+                            val merged = toMerge.isEmpty() ||
+                                existing.mergeExternalEntries(toMerge)
+                            val secretDone = runCatching {
+                                existing.prefs.getBoolean(
+                                    "seriee_legacy_secret_keys_migrated_v1", false
+                                )
+                            }.getOrDefault(false)
+                            val removed = merged && removeLegacyEntries(
+                                legacy, pending.keys, secretDone
+                            )
+                            if (merged && (removed || pending.isEmpty())) {
                                 // Record the pre-check stamp: if the file
                                 // changed while we inspected it, the next
                                 // get() sees a different stamp and re-checks.
@@ -406,7 +494,31 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                     }
                 }
                 val dataStore = PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    corruptionHandler = ReplaceFileCorruptionHandler { exception ->
+                        // Hunt9 #21: preserve the corrupt file for
+                        // recovery instead of silently resetting
+                        // every setting, and log it.
+                        runCatching {
+                            val file = settingsFile(appContext)
+                            if (file.isFile) {
+                                file.copyTo(
+                                    File(
+                                        file.parentFile,
+                                        "settings.corrupt-" +
+                                            System.currentTimeMillis() + ".pb"
+                                    ),
+                                    overwrite = false,
+                                )
+                            }
+                        }
+                        Log.w(
+                            "SettingsStore",
+                            "Settings DataStore corrupt " +
+                                "(${exception.javaClass.simpleName}); " +
+                                "original preserved, defaults in use",
+                        )
+                        emptyPreferences()
+                    },
                 ) { settingsFile(appContext) }
                 val created = createInternal(
                     dataStore,
@@ -485,10 +597,13 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 }
             }
             if (!alreadyMigrated && migrationPersisted && legacyPending.isNotEmpty()) {
-                // Already durable in DataStore via the edit above.
-                val removal = legacy?.edit()
-                legacyPending.keys.forEach { removal?.remove(it) }
-                removal?.commit()
+                // Non-secrets are durable in DataStore via the edit
+                // above. Secrets were stripped from that edit, so
+                // they stay in the legacy file until the repository
+                // migrates them into the secret store (hunt9 #21).
+                removeLegacyEntries(
+                    legacy, legacyPending.keys, secretMigrationDone = false
+                )
             }
             val prefs = SnapshotSharedPreferences(
                 initial = snapshot,
@@ -513,13 +628,20 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             )
             val store = SettingsStore(prefs)
             if (alreadyMigrated && legacyPending.isNotEmpty()) {
-                // Merge (persisted synchronously) first, then remove the
-                // legacy entries — never the other way round, and not at
-                // all when the merge commit failed.
-                if (store.mergeExternalEntries(legacyPending)) {
-                    val removal = legacy?.edit()
-                    legacyPending.keys.forEach { removal?.remove(it) }
-                    removal?.commit()
+                // Hunt10 H4: fill only missing keys (+ secrets into
+                // memory); stale legacy values never revert newer
+                // DataStore settings. Removal only after a durable
+                // merge, secrets only after secret migration.
+                val toMerge = legacyPending.filterKeys { key ->
+                    key in SETTINGS_SECRET_KEYS || !prefs.contains(key)
+                }
+                if (toMerge.isEmpty() || store.mergeExternalEntries(toMerge)) {
+                    val secretDone = runCatching {
+                        prefs.getBoolean(
+                            "seriee_legacy_secret_keys_migrated_v1", false
+                        )
+                    }.getOrDefault(false)
+                    removeLegacyEntries(legacy, legacyPending.keys, secretDone)
                 }
             }
             return store

@@ -120,7 +120,7 @@ class SeasonalChartTest {
         assertEquals("TOP", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = true, today = today))
         // 2. HOT when the next episode is imminent (within a week).
         val tomorrow = today.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        assertEquals("HOT", chartBadge(plain.copy(nextAirAt = tomorrow, format = "OVA"), isTopPopularity = false, today = today))
+        assertEquals("HOT", chartBadge(plain.copy(nextAirAt = tomorrow, format = "OVA"), isTopPopularity = false, today = today, now = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()))
         // Past or far-future nextAirAt is not HOT (#516).
         assertEquals("OVA", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = false, today = today))
         val farFuture = today.plusDays(60).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

@@ -417,7 +417,15 @@ data class MediaItem(
      */
     val scheduleManual: Boolean = false,
     /** When a schedule refetch last checked this title; 0 = never. */
-    val scheduleCheckedAt: Long = 0L
+    val scheduleCheckedAt: Long = 0L,
+    /**
+     * The user explicitly turned this title's reminder off. Distinct
+     * from [reminderEnabled] being false merely because a TBA /
+     * month-year schedule has no instant to arm yet: a refetch that
+     * finds an exact date arms the reminder only when this is false,
+     * so an explicit opt-out is never silently undone (hunt9 #5).
+     */
+    val reminderOptOut: Boolean = false
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

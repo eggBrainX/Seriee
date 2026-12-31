@@ -95,6 +95,23 @@ class ReminderReceiver : BroadcastReceiver() {
 
     private fun notify(context: Context, item: MediaItem, episode: Int, season: Int = 0) {
         val typeLabel = context.getString(item.type.labelRes)
+        // Hunt9 #10: say when it actually airs. Early timings
+        // (DayBefore / OneHourBefore / MorningOf) and snoozed re-fires
+        // used to claim "airs today / now airing" regardless, using
+        // the alarm's stale episode extra even after the user watched
+        // it or the schedule moved.
+        val now = System.currentTimeMillis()
+        val airAt = item.nextAirAt
+            ?: com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
+        val seasonRow = com.seriee.app.data.OngoingSeasonRules.reminderSeason(item)
+        val alreadyWatched = episode > 0 && seasonRow != null &&
+            seasonRow.currentEp >= episode &&
+            (season == 0 || seasonRow.number == season)
+        if (alreadyWatched) return
+        val upcoming = airAt != null && airAt > now + 5 * 60_000L
+        val whenLabel = airAt?.let {
+            ReminderScheduler.formatShortDateTime(context, it)
+        }.orEmpty()
 
         ReminderScheduler.createNotificationChannel(context)
 
@@ -104,10 +121,20 @@ class ReminderReceiver : BroadcastReceiver() {
         val content = reminderNotificationContent(
             context,
             reminderRedactionRequired(context),
-            title = if (episode > 0) context.getString(R.string.airing_episode_today_title, episode)
-                else context.getString(R.string.airing_today_title, item.title),
-            text = if (episode > 0) context.getString(R.string.airing_episode_today_body, typeLabel, item.title)
-                else context.getString(R.string.airing_today_body, typeLabel, item.title),
+            title = when {
+                upcoming && episode > 0 ->
+                    context.getString(R.string.reminder_episode_upcoming_title, episode, whenLabel)
+                upcoming ->
+                    context.getString(R.string.reminder_upcoming_title, item.title, whenLabel)
+                episode > 0 -> context.getString(R.string.airing_episode_today_title, episode)
+                else -> context.getString(R.string.airing_today_title, item.title)
+            },
+            text = when {
+                upcoming ->
+                    context.getString(R.string.reminder_upcoming_body, typeLabel, item.title, whenLabel)
+                episode > 0 -> context.getString(R.string.airing_episode_today_body, typeLabel, item.title)
+                else -> context.getString(R.string.airing_today_body, typeLabel, item.title)
+            },
         )
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)

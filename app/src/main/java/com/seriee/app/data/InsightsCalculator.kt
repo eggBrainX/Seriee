@@ -105,7 +105,17 @@ object InsightsCalculator {
             watchedEpisodes = watchedEpisodes,
             moviesWatched = moviesWatched,
             completedTitles = completed,
-            completionRate = if (items.isEmpty()) 0 else completed * 100 / items.size,
+            // Hunt10 M6: denominator is started titles only — adding
+            // planned titles must not lower "completion". Rounded,
+            // not floored.
+            completionRate = run {
+                val started = items.count {
+                    it.status != WatchStatus.PlanToWatch &&
+                        it.status != WatchStatus.ComingSoon
+                }
+                if (started == 0) 0
+                else (completed * 100f / started).roundToInt().coerceIn(0, 100)
+            },
             averageRating = if (ratings.isEmpty()) 0f
             else (ratings.sum().toFloat() / ratings.size * 10f).roundToInt() / 10f,
             ratedTitles = ratings.size,
@@ -119,13 +129,18 @@ object InsightsCalculator {
             seriesEstimatedMinutes = seriesEstimatedMinutes,
             movieEstimatedMinutes = movieEstimatedMinutes,
             dailyCounts = dailyCounts(history, watchDays, now, zone),
-            recent = history.sortedByDescending { it.watchedAt }.take(RECENT_LIMIT),
+            // Hunt10 M1: future-dated events (clock-skew retention)
+            // are not "already watched" anywhere.
+            recent = history.filter { it.watchedAt in 1..now }
+                .sortedByDescending { it.watchedAt }.take(RECENT_LIMIT),
             genreOutcomes = genreOutcomes(items),
-            episodesLast90Days = episodesSince(history, now - 90L * 86_400_000L),
+            episodesLast90Days = episodesSince(
+                history, now - 90L * 86_400_000L, now
+            ),
             // Retained history only (500 events / 365 days) — the UI
             // labels this as the last year, not all time (issue #371).
             episodesAllTime = history
-                .filter { it.type == MediaType.Series }
+                .filter { it.type == MediaType.Series && it.watchedAt in 1..now }
                 .sumOf { it.count.coerceAtLeast(1).toLong() }
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             monthlyCounts = monthlyCounts(history, now, zone)
@@ -159,14 +174,22 @@ object InsightsCalculator {
      * each rewatch is one more pass over the whole title, so it adds the
      * title's episode total on top of current progress.
      */
-    private fun episodesIncludingRewatches(item: MediaItem): Long =
-        item.watchedEpisodes.toLong() +
-            item.rewatchCount.coerceAtLeast(0).toLong() * item.totalEpisodes.toLong()
+    private fun episodesIncludingRewatches(item: MediaItem): Long {
+        // Hunt10 M6: a rewatch of an unknown-total title still
+        // watched episodes — one pass is at least the watched count,
+        // and a shrunk total never undercounts a completed pass.
+        val knownTotal = if (item.seasons.isNotEmpty()) {
+            item.seasons.sumOf { it.totalEp.coerceAtLeast(0) }
+        } else item.totalEp.coerceAtLeast(0)
+        val perPass = maxOf(knownTotal, item.watchedEpisodes)
+        return item.watchedEpisodes.toLong() +
+            item.rewatchCount.coerceAtLeast(0).toLong() * perPass.toLong()
+    }
 
-    private fun episodesSince(history: List<WatchEvent>, cutoff: Long): Int =
-        // Episode aggregates count series events only; a movie watch is
-        // not an episode (issue #371).
-        history.filter { it.type == MediaType.Series && it.watchedAt >= cutoff }
+    private fun episodesSince(history: List<WatchEvent>, cutoff: Long, now: Long): Int =
+        history.filter {
+            it.type == MediaType.Series && it.watchedAt in cutoff..now
+        }
             .sumOf { it.count.coerceAtLeast(1).toLong() }
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
@@ -181,9 +204,9 @@ object InsightsCalculator {
         val counts = months.associate { month ->
             "%04d-%02d".format(month.year, month.monthValue) to 0
         }.toMutableMap()
-        history.filter { it.type == MediaType.Series }.forEach { event ->
-            // Absurd timestamps are dropped at parse (issue #195); guard
-            // anyway so one in memory cannot crash the Insights tab.
+        history.filter {
+            it.type == MediaType.Series && it.watchedAt in 1..now
+        }.forEach { event ->
             val date = runCatching {
                 Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
             }.getOrNull() ?: return@forEach

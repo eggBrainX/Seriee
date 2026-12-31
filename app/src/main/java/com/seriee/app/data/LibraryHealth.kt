@@ -297,6 +297,8 @@ fun mergeDuplicateGroup(items: List<MediaItem>, groupIds: List<String>): List<Me
         merged.copy(
             id = acc.id,
             reminderEnabled = acc.reminderEnabled || other.reminderEnabled,
+            reminderOptOut = acc.reminderOptOut && other.reminderOptOut &&
+                !acc.reminderEnabled && !other.reminderEnabled,
             notificationsMuted = acc.notificationsMuted || other.notificationsMuted,
             collection = acc.collection.ifBlank { other.collection },
             posterLanguage = acc.posterLanguage ?: other.posterLanguage,

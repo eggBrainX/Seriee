@@ -94,6 +94,11 @@ internal class DiscoverStateHolder(
     val discoverPartialFailed: Boolean
         get() = discoverMode == 1 && seasonalPartialFailed
     private val discoverLoadedAt = mutableMapOf<Int, Long>()
+    // Hunt10 M8: cache identity — This Season is only fresh for the
+    // season it was loaded in; Trending only for its local day.
+    private val discoverLoadedIdentity = mutableMapOf<Int, String>()
+    private val discoverRetryUntil = mutableMapOf<Int, Long>()
+    private val chartRetryUntil = mutableMapOf<String, Long>()
     private val discoverFailedAt = mutableMapOf<Int, Long>()
     private val discoverFailedModes = mutableSetOf<Int>()
     /** In-flight paging progress per mode, restored on mode return. */
@@ -131,6 +136,15 @@ internal class DiscoverStateHolder(
     // stale season refetches once it passes the TTL.
     var chartSelection by mutableStateOf(SeasonalSelection.current())
         private set
+    /** True while the selection still tracks "current season". */
+    private var chartSelectionIsCurrent = true
+
+    /** Re-anchors a tracking selection after a season boundary. */
+    private fun reanchorChartSelection() {
+        if (!chartSelectionIsCurrent) return
+        val current = SeasonalSelection.current()
+        if (current != chartSelection) chartSelection = current
+    }
     var chartSort by mutableStateOf(SeasonalSort.POPULARITY)
         private set
     var chartTypeFilter by mutableStateOf(ChartTypeFilter.ALL)
@@ -246,15 +260,27 @@ internal class DiscoverStateHolder(
     fun selectChartSeason(season: AnimeSeason) =
         selectChartSelection(chartSelection.copy(season = season))
 
-    fun shiftChartYear(delta: Int) =
-        selectChartSelection(chartSelection.copy(year = chartSelection.year + delta))
+    fun shiftChartYear(delta: Int) = selectChartSelection(
+        chartSelection.copy(
+            year = (chartSelection.year + delta).coerceIn(
+                SeasonalSelection.MIN_CHART_YEAR,
+                SeasonalSelection.current().year + 1,
+            )
+        )
+    )
 
     /** Steps whole seasons, wrapping years (FALL 2026 + 1 = WINTER 2027). */
     fun shiftChartSeason(steps: Int) =
         selectChartSelection(chartSelection.shifted(steps))
 
-    fun selectChartYear(year: Int) =
-        selectChartSelection(chartSelection.copy(year = year))
+    fun selectChartYear(year: Int) = selectChartSelection(
+        chartSelection.copy(
+            year = year.coerceIn(
+                SeasonalSelection.MIN_CHART_YEAR,
+                SeasonalSelection.current().year + 1,
+            )
+        )
+    )
 
     fun selectChartSort(sort: SeasonalSort) {
         chartSort = sort
@@ -269,8 +295,16 @@ internal class DiscoverStateHolder(
     }
 
     private fun selectChartSelection(selection: SeasonalSelection) {
-        if (selection == chartSelection) return
-        chartSelection = selection
+        val clamped = selection.copy(
+            year = selection.year.coerceIn(
+                SeasonalSelection.MIN_CHART_YEAR,
+                SeasonalSelection.current().year + 1,
+            )
+        )
+        chartSelectionIsCurrent = clamped == SeasonalSelection.current()
+        if (clamped == chartSelection) return
+        chartSelection = clamped
+        val selection = clamped
         // Filters survive season/year changes: the active-filter summary
         // and the empty state's reset action keep a no-match grid explained.
         // Failed/partial/progress state belongs to the selection (B4/B5):
@@ -285,7 +319,14 @@ internal class DiscoverStateHolder(
         loadChart()
     }
 
+    private fun discoverIdentity(mode: Int): String = if (mode == 1) {
+        SeasonalSelection.current().cacheKey
+    } else {
+        java.time.LocalDate.now().toString()
+    }
+
     fun loadChart(force: Boolean = false) {
+        reanchorChartSelection()
         if (discoverLoading && !chartLoading) {
             // Shared AniList gate (hunt8 C12): run after the
             // Discover load finishes instead of paging in parallel.
@@ -304,6 +345,14 @@ internal class DiscoverStateHolder(
         val selection = chartSelection
         val key = selection.cacheKey
         val now = nowMs()
+        // Server-requested retry delay blocks even force-refresh
+        // spam against a rate-limited AniList (hunt10 M9).
+        if (RefreshPolicy.isDiscoverRetryBlocked(chartRetryUntil[key] ?: 0L, now)) {
+            chartFailed = true
+            chartDeferred = !force && !backgroundLoadAllowed() &&
+                chartResults.isEmpty()
+            return
+        }
         val cached = chartCache[key]
         // A fresh complete cache must not shield a later partial/failed
         // refresh from auto-retry (hunt8 C2): once the failure backoff
@@ -396,7 +445,12 @@ internal class DiscoverStateHolder(
                             chartFailed = true
                         }
                     }
-                }.onFailure {
+                }.onFailure { error ->
+                    chartRetryUntil[key] = RefreshPolicy.discoverRetryUntil(
+                        nowMs(),
+                        (error as? com.seriee.app.data.MetadataHttpException)
+                            ?.retryAfterMs,
+                    )
                     chartFailedAt[key] = nowMs()
                     chartFailedKeys.add(key)
                     if (chartSelection == selection) chartFailed = true
@@ -456,6 +510,7 @@ internal class DiscoverStateHolder(
     }
 
     fun loadDiscover(force: Boolean = false) {
+        reanchorChartSelection()
         if (discoverMode == 2) {
             loadChart(force)
             return
@@ -473,6 +528,14 @@ internal class DiscoverStateHolder(
             return
         }
         val now = nowMs()
+        if (RefreshPolicy.isDiscoverRetryBlocked(discoverRetryUntil[mode] ?: 0L, now)) {
+            discoverFailed = true
+            // Deferred only while the Data Saver gate is closed;
+            // gate opening clears it even inside retry backoff.
+            discoverDeferred = !force && !backgroundLoadAllowed() &&
+                discoverResultsFor(mode).isEmpty()
+            return
+        }
         // Fresh cache first, like the chart (B3): a lineup that loaded
         // successfully — even an empty one — is not "deferred" just
         // because the network turned metered afterwards. But a fresh
@@ -481,6 +544,7 @@ internal class DiscoverStateHolder(
         val discoverRetryDue = mode in discoverFailedModes &&
             !RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)
         if (!force && !discoverRetryDue &&
+            discoverLoadedIdentity[mode] == discoverIdentity(mode) &&
             RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)
         ) {
             discoverDeferred = false
@@ -518,10 +582,17 @@ internal class DiscoverStateHolder(
                     trendingLoader().onSuccess {
                         discoverTrending = it
                         discoverLoadedAt[mode] = nowMs()
+                        discoverLoadedIdentity[mode] = discoverIdentity(mode)
+                        discoverRetryUntil.remove(mode)
                         discoverFailedAt.remove(mode)
                         discoverFailedModes.remove(mode)
                         if (discoverMode == mode) discoverFailed = false
-                    }.onFailure {
+                    }.onFailure { error ->
+                        discoverRetryUntil[mode] = RefreshPolicy.discoverRetryUntil(
+                            nowMs(),
+                            (error as? com.seriee.app.data.MetadataHttpException)
+                                ?.retryAfterMs,
+                        )
                         // Stamp the failure for backoff and surface it even when
                         // a cached list is shown (as a stale-data banner), so a
                         // silent failure no longer looks like fresh data (#289).
@@ -544,6 +615,8 @@ internal class DiscoverStateHolder(
                         if (outcome.complete) {
                             discoverSeasonal = outcome.results
                             discoverLoadedAt[mode] = nowMs()
+                            discoverLoadedIdentity[mode] = discoverIdentity(mode)
+                            discoverRetryUntil.remove(mode)
                             discoverFailedAt.remove(mode)
                             discoverFailedModes.remove(mode)
                             seasonalPartialFailed = false
@@ -562,7 +635,12 @@ internal class DiscoverStateHolder(
                             }
                             if (discoverMode == mode) discoverFailed = true
                         }
-                    }.onFailure {
+                    }.onFailure { error ->
+                        discoverRetryUntil[mode] = RefreshPolicy.discoverRetryUntil(
+                            nowMs(),
+                            (error as? com.seriee.app.data.MetadataHttpException)
+                                ?.retryAfterMs,
+                        )
                         discoverFailedAt[mode] = nowMs()
                         discoverFailedModes.add(mode)
                         if (discoverMode == mode) discoverFailed = true

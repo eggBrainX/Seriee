@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,13 +118,14 @@ class ChallengesTest {
         )
         // Horror is new, Drama was already watched in November.
         assertEquals(1, progress(listOf(drama, horror), history, ChallengeId.NewGenre).current)
-        // First month ever: every watched genre is new.
+        // First retained month: no earlier history to compare
+        // against, so NewGenre is not free (hunt10 M4).
         val first = progress(
             listOf(drama), listOf(event("a", LocalDate.of(2026, 12, 1))),
             ChallengeId.NewGenre
         )
-        assertEquals(1, first.current)
-        assertTrue(first.done)
+        assertEquals(0, first.current)
+        assertFalse(first.done)
     }
 
     @Test
@@ -179,9 +181,9 @@ class ChallengesTest {
             listOf(YearMonth.of(2026, 12), YearMonth.of(2026, 11)),
             finish.map { it.month }
         )
-        // November's genre was new then; in December it no longer is.
+        // November is the first retained month: NewGenre not free.
         assertTrue(
-            badges.any { it.id == ChallengeId.NewGenre && it.month == YearMonth.of(2026, 11) }
+            badges.none { it.id == ChallengeId.NewGenre && it.month == YearMonth.of(2026, 11) }
         )
         assertTrue(
             badges.none { it.id == ChallengeId.NewGenre && it.month == month }

@@ -107,12 +107,15 @@ data class AutomationConfig(
 
     companion object {
         /** Bound on remembered actions; the oldest are forgotten first. */
-        const val MAX_ACTED_RECORDS = 2000
+        const val MAX_ACTED_RECORDS = 5000
 
         private val ACTED_ORDER = compareBy<AutomationActedRecord>(
             { it.actedAtMillis },
             { it.rule.name },
             { it.itemId },
+            // Deterministic tie-break (hunt9 #27): duplicate records
+            // with equal stamps kept an arbitrary fingerprint.
+            { it.fingerprint },
         )
 
         fun decodeRules(raw: String?): Set<AutomationRule> =
@@ -354,16 +357,24 @@ object AutomationRules {
         }
         acted = actedByKey.values.toSet()
         if (acted.size > AutomationConfig.MAX_ACTED_RECORDS) {
-            acted = acted
-                .sortedWith(
-                    compareBy<AutomationActedRecord>(
-                        { it.actedAtMillis },
-                        { it.rule.name },
-                        { it.itemId },
-                    )
-                )
+            // Evict lapsed-trigger records first (hunt9 #27): dropping
+            // the oldest live override re-fights a manual decision.
+            val byId = current.associateBy { it.id }
+            val (lapsed, live) = acted.partition { record ->
+                byId[record.itemId]?.let {
+                    !triggerInputsHold(record.rule, it, nowMillis)
+                } ?: true
+            }
+            acted = (live + lapsed.sortedBy { it.actedAtMillis })
+                .sortedBy { it.actedAtMillis }
                 .takeLast(AutomationConfig.MAX_ACTED_RECORDS)
                 .toSet()
+            // If live records alone exceed the cap, oldest live go
+            // last-resort (sortedBy above already applied).
+            if (live.size > AutomationConfig.MAX_ACTED_RECORDS) {
+                acted = live.sortedBy { it.actedAtMillis }
+                    .takeLast(AutomationConfig.MAX_ACTED_RECORDS).toSet()
+            }
         }
         return AutomationRunResult(current, actions, config.copy(acted = acted))
     }
@@ -386,7 +397,13 @@ object AutomationRules {
             // that is "something scheduled (just aired)", not nothing
             // scheduled. Only a missing next airing qualifies.
             val lastAired = item.lastAiredAt
-            item.watchedEpisodes < item.totalEpisodes &&
+            // Status is part of the trigger (hunt9 #14): cycling
+            // OnHold -> PlanToWatch -> Watching lapses the record in
+            // between, so the rule can act again; a direct
+            // OnHold -> Watching manual override still stands.
+            (item.status == WatchStatus.Watching ||
+                item.status == WatchStatus.OnHold) &&
+                item.watchedEpisodes < item.totalEpisodes &&
                 lastAired != null &&
                 nowMillis - lastAired > STALE_FINALE_MS &&
                 item.nextAirAt == null
@@ -408,15 +425,21 @@ object AutomationRules {
                 nowMillis - lastAired <= NEW_EPISODE_WINDOW_MS
         }
 
-        AutomationRule.ComingSoonAired ->
-            // Status term (hunt8 D15): without it the trigger never
-            // lapsed while airingStarted, so manually returning a
-            // title to Coming Soon was blocked forever by the old
-            // acted record. Leaving Coming Soon lapses the record;
-            // returning re-triggers as a fresh decision.
-            item.status == WatchStatus.ComingSoon &&
+        AutomationRule.ComingSoonAired -> {
+            // Status term (hunt8 D15) plus premiere evidence
+            // (hunt9 #14): a new-season ComingSoon title whose
+            // PREVIOUS season aired long ago must not transition
+            // before its premiere. A future exact release date, or a
+            // future episode-1 airtime, blocks the trigger however
+            // old lastAiredAt is.
+            val releaseDate = ReleaseSchedules.exactReleaseDate(item)
+            val futurePremiere = (releaseDate != null && releaseDate > nowMillis) ||
+                ((item.nextAirAt ?: 0L) > nowMillis &&
+                    (item.nextEpisode == null || item.nextEpisode <= 1))
+            item.status == WatchStatus.ComingSoon && !futurePremiere &&
                 (item.airingStarted ||
                     (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis)
+        }
     }
 
     /**

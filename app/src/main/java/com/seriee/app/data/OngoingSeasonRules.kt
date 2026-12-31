@@ -48,6 +48,10 @@ object OngoingSeasonRules {
         if (!item.airing && item.nextAirAt == null && item.lastAiredEpisode == null) return total
         val airingSeasonNo = item.nextEpisodeSeason ?: item.lastAiredEpisodeSeason
             ?: activeSeason(item)?.number ?: return total
+        // A next-episode season that does not exist locally (stale
+        // source data / season rows deleted) must not mark every
+        // earlier season fully aired (hunt9 #17).
+        if (item.effectiveSeasons.none { it.number == airingSeasonNo }) return total
         return when {
             season.number < airingSeasonNo -> total
             season.number > airingSeasonNo -> 0
@@ -101,9 +105,14 @@ object OngoingSeasonRules {
         val overrideDay = item.scheduleOverrideDay
         val overrideMinute = item.scheduleOverrideMinute
         if (overrideDay != null && overrideMinute != null) {
+            // Coerce the whole minute-of-day: a negative or over-range
+            // override from import/backup crashed LocalTime.of /
+            // withMinute (hour was coerced, minute was not).
+            val minuteOfDay = overrideMinute.coerceIn(0, 1439)
             return WeeklySchedule(
                 DayOfWeek.of(overrideDay.coerceIn(1, 7)),
-                LocalTime.of((overrideMinute / 60).coerceIn(0, 23), (overrideMinute % 60).coerceIn(0, 59)),
+                LocalTime.of(minuteOfDay / 60, minuteOfDay % 60),
+
                 manual = true,
             )
         }
@@ -121,9 +130,20 @@ object OngoingSeasonRules {
     fun projectedNextAir(item: MediaItem, now: Long, zone: ZoneId): Long? {
         val season = reminderSeason(item) ?: return null
         val aired = airedCount(item, season, now)
-        // Nothing left to air in this season and not following the next.
-        if (aired >= season.totalEp.coerceAtLeast(1) && !item.followNextSeason) {
+        // Hunt9 #4: never project phantom weekly episodes. When the
+        // season is finished (aired >= known total) the only real
+        // future instant is a source-reported nextAirAt — even when
+        // following the next season, whose premiere date is unknown
+        // until the source reports it. An unknown total (0) likewise
+        // cannot justify projecting past a stale airtime forever.
+        if (season.totalEp > 0 && aired >= season.totalEp) {
             return item.nextAirAt?.takeIf { it > now }
+        }
+        if (season.totalEp <= 0 && item.nextAirAt == null) {
+            // Unknown total and no source airtime: only a future
+            // exact release date (handled by reminderTarget's
+            // fallback) is real; a past lastAiredAt is not a chain.
+            return null
         }
         item.nextAirAt?.takeIf { it > now }?.let { stored ->
             return applyOverride(item, stored, zone)
@@ -146,9 +166,15 @@ object OngoingSeasonRules {
         val minute = item.scheduleOverrideMinute ?: return at
         val dt = Instant.ofEpochMilli(at).atZone(zone)
         val targetDay = DayOfWeek.of(day.coerceIn(1, 7))
-        val shift = (targetDay.value - dt.dayOfWeek.value + 7) % 7
+        // Nearest slot in the same week, not always forward: an
+        // override day earlier in the week used to shift +6 days,
+        // possibly past the real airing (hunt9 #17).
+        var shift = (targetDay.value - dt.dayOfWeek.value + 7) % 7
+        if (shift > 3) shift -= 7
+        val minuteOfDay = minute.coerceIn(0, 1439)
         return dt.plusDays(shift.toLong())
-            .withHour((minute / 60).coerceIn(0, 23)).withMinute((minute % 60).coerceIn(0, 59))
+            .withHour(minuteOfDay / 60).withMinute(minuteOfDay % 60)
+
             .withSecond(0).withNano(0).toInstant().toEpochMilli()
     }
 

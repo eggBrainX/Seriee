@@ -61,6 +61,9 @@ object ReminderScheduler {
         val exact: Boolean,
         val season: Int? = null,
         val timing: String = "",
+        // Hunt9 #9: local-time targets (MorningOf/DayBefore/weekly)
+        // are zone-dependent; a zone change must not hit the cache.
+        val zoneId: String = "",
     )
 
     private val armedReminders = ConcurrentHashMap<String, ArmedReminder>()
@@ -112,6 +115,8 @@ object ReminderScheduler {
                 .getStringSet(ARMED_KEY, emptySet())?.toMutableSet() ?: mutableSetOf()
         }.getOrDefault(mutableSetOf())
 
+    private val persistLock = Any()
+
     private fun persistArmedId(context: Context, itemId: String, armed: Boolean) {
         synchronized(scheduleLock) {
             if (armedBatchDepth > 0 && armedBatchLoaded) {
@@ -120,6 +125,9 @@ object ReminderScheduler {
                 return
             }
         }
+        // Hunt9 #11: concurrent boot/main/widget threads read-modify-
+        // wrote the whole set and lost each other's ids.
+        synchronized(persistLock) {
         runCatching {
             synchronized(scheduleLock) {
                 val ids = persistedArmedIds(context)
@@ -130,6 +138,7 @@ object ReminderScheduler {
                 }
             }
         }.onFailure { err -> AppLogger.w("Reminder", "Could not persist armed ids", err) }
+        }
     }
 
     /**
@@ -248,7 +257,7 @@ object ReminderScheduler {
         val seasonNo = if (item.status != WatchStatus.ComingSoon) {
             com.seriee.app.data.OngoingSeasonRules.reminderSeason(item)?.number
         } else null
-        val desired = ArmedReminder(target, item.title, item.type.name, episode, exact, seasonNo, item.reminderTiming.name)
+        val desired = ArmedReminder(target, item.title, item.type.name, episode, exact, seasonNo, item.reminderTiming.name, java.time.ZoneId.systemDefault().id)
         if (armedReminders[item.id] == desired &&
             existingReminderPendingIntent(context, item.id) != null
         ) {
@@ -400,6 +409,16 @@ object ReminderScheduler {
             Intent(context, ReminderReceiver::class.java),
             itemId.hashCode(),
         )
+        // Hunt9 #10: cancelling a reminder also cancels its snooze
+        // alarm, or a muted/deleted title still wakes the device.
+        cancelPending(
+            context,
+            alarmManager,
+            Intent(context, ReminderReceiver::class.java).apply {
+                data = Uri.parse("seriee://reminder/snoozed/${Uri.encode(itemId)}")
+            },
+            ("snoozed:$itemId").hashCode(),
+        )
     }
 
     private fun cancelPending(
@@ -506,9 +525,12 @@ object ReminderScheduler {
                 context.getString(R.string.schedule_tba_label)
             }
         com.seriee.app.data.SchedulePrecision.MonthYear -> {
+            // Hunt9 #27: never format year 0 for a year-less schedule.
+            val year = schedule.year
+                ?: return context.getString(R.string.schedule_tba_label)
             val cal = java.util.Calendar.getInstance()
             cal.clear()
-            cal.set(java.util.Calendar.YEAR, schedule.year ?: 0)
+            cal.set(java.util.Calendar.YEAR, year)
             cal.set(java.util.Calendar.MONTH, (schedule.month ?: 1) - 1)
             formatter("MMM yyyy").format(cal.time)
         }
@@ -572,7 +594,9 @@ object ReminderScheduler {
         val days = CountdownRules.daysCeil(now, ts)
 
         return when {
-            days > 0 -> context.getString(R.string.airs_in_days, days)
+            days > 0 -> context.resources.getQuantityString(
+                R.plurals.airs_in_days_plural, days, days
+            )
             hours > 0 -> context.getString(R.string.airs_in_hours, hours)
             minutes > 0 -> context.getString(R.string.airs_in_minutes, minutes)
             else -> context.getString(R.string.airs_soon)

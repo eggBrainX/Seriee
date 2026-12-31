@@ -36,7 +36,8 @@ class VetroFeaturesTest {
         airing: Boolean = false,
         airingStarted: Boolean = false,
         nextAirAt: Long? = null,
-        notificationsMuted: Boolean = false
+        notificationsMuted: Boolean = false,
+        reminderEnabled: Boolean = false
     ) = MediaItem(
         id = id,
         title = id,
@@ -50,7 +51,8 @@ class VetroFeaturesTest {
         airing = airing,
         airingStarted = airingStarted,
         nextAirAt = nextAirAt,
-        notificationsMuted = notificationsMuted
+        notificationsMuted = notificationsMuted,
+        reminderEnabled = reminderEnabled
     )
 
     private fun event(count: Int, watchedAt: Long) =
@@ -89,7 +91,7 @@ class VetroFeaturesTest {
     fun notificationCentreExcludesMutedAndListsAiringAndQuiet() {
         val airing = item(
             "airing", airing = true, airingStarted = true,
-            nextAirAt = now + 2 * day, currentEp = 3
+            nextAirAt = now + 2 * day, currentEp = 3, reminderEnabled = true
         )
         val mutedAiring = item(
             "muted", airing = true, airingStarted = true,

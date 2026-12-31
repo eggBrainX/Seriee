@@ -32,7 +32,10 @@ private val ROMAN_SEASONS = mapOf(
  * there), then the query. The part number is only the fallback.
  */
 internal fun detectSeasonNumber(title: String?, synonyms: List<String>, query: String?): Int? {
-    val texts = listOfNotNull(title) + synonyms + listOfNotNull(query)
+    // Hunt9 #18: the search QUERY must not label a result — searching
+    // "…Season 2" mislabelled a Season 1 hit. Only the entry's own
+    // title/synonyms carry its season identity.
+    val texts = listOfNotNull(title) + synonyms
     for (text in texts) parseExplicitSeasonNumber(text)?.let { return it }
     for (text in texts) parseSeasonNumberFromText(text)?.let { return it }
     return null
@@ -152,10 +155,21 @@ internal suspend fun collectSeasonalChartPages(
         }
         val (results, hasNext, total) = fetched
         pages += results
-        val partial = mergeChartPages(pages)
+        // Hunt10 L1: cap the lineup itself — an over-delivering page
+        // made "showing X of Y" exceed the stated cap. An empty page
+        // (all rows mapped to null) with hasNextPage is not complete:
+        // keep paging within the cap instead of caching a truncated
+        // lineup as fresh.
+        val partial = mergeChartPages(pages).take(cap)
         totalCount = total?.takeIf { it > 0 }?.coerceAtMost(cap)
             ?.coerceAtLeast(partial.size) ?: totalCount
-        val hasMore = hasNext && results.isNotEmpty() && page < maxPages.coerceAtLeast(1)
+        val hasMore = hasNext && page < maxPages.coerceAtLeast(1) &&
+            partial.size < cap
+        if (hasNext && !hasMore && page >= maxPages.coerceAtLeast(1)) {
+            // Cap reached with more pages beyond it: complete at cap.
+        } else if (hasNext && results.isEmpty() && page >= maxPages.coerceAtLeast(1)) {
+            complete = false
+        }
         onProgress(
             partial,
             SeasonalChartProgress(
@@ -168,11 +182,11 @@ internal suspend fun collectSeasonalChartPages(
         if (!hasMore) break
         page++
     }
-    val results = mergeChartPages(pages)
+    val results = mergeChartPages(pages).take(cap)
     return SeasonalChartOutcome(
         results = results,
         complete = complete,
-        totalCount = totalCount?.coerceAtLeast(results.size),
+        totalCount = totalCount?.coerceIn(results.size, cap),
     )
 }
 
@@ -232,13 +246,38 @@ data class MetadataResult(
 
 /** AniList GraphQL `Page` envelope for search/Discover/fetchAiring. All fields nullable with defaults to mirror the old `opt*` tolerance. */
 @Serializable
-internal data class AniListPageResponseDto(val data: AniListDataDto? = null)
+internal data class AniListGraphQlErrorDto(val message: String? = null)
+
+/**
+ * Hunt10 M10: a 200 GraphQL response can carry `errors` with null or
+ * partial data. Decoding that as an empty success cached "nothing to
+ * discover" for the whole TTL; it is a failure instead.
+ */
+internal fun throwIfGraphQlErrors(errors: List<AniListGraphQlErrorDto>) {
+    if (errors.isNotEmpty()) {
+        throw IllegalStateException(
+            "AniList GraphQL error: " +
+                errors.mapNotNull { it.message }.joinToString("; ").take(300)
+        )
+    }
+}
+
+@Serializable
+internal data class AniListPageResponseDto(
+    val data: AniListDataDto? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val errors: List<AniListGraphQlErrorDto> = emptyList(),
+)
 
 @Serializable
 internal data class AniListDataDto(val Page: AniListPageDto? = null)
 
 @Serializable
-internal data class AniListMediaResponseDto(val data: AniListMediaDataDto? = null)
+internal data class AniListMediaResponseDto(
+    val data: AniListMediaDataDto? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val errors: List<AniListGraphQlErrorDto> = emptyList(),
+)
 
 @Serializable
 internal data class AniListMediaDataDto(val Media: AniListMediaDto? = null)
@@ -356,7 +395,9 @@ internal fun parseAniListPageWithTotal(
     json: String,
     query: String,
 ): Triple<List<MetadataResult>, Boolean, Int?> {
-    val page = decodeNetworkJson<AniListPageResponseDto>(json).data?.Page
+    val decoded = decodeNetworkJson<AniListPageResponseDto>(json)
+    throwIfGraphQlErrors(decoded.errors)
+    val page = decoded.data?.Page
     val media = page?.media.orEmpty()
     return Triple(
         media.mapNotNull { mapAniListMedia(it, query) },
@@ -366,7 +407,8 @@ internal fun parseAniListPageWithTotal(
 }
 
 internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataResult? {
-    val id = media.id?.toString()?.takeIf { it.isNotEmpty() } ?: return null
+    // Hunt10 L3: negative/zero AniList ids are not identities.
+    val id = media.id?.takeIf { it > 0 }?.toString() ?: return null
     val english = media.title?.english.stringOrEmpty()
     val romaji = media.title?.romaji.stringOrEmpty()
     val native = media.title?.native.stringOrEmpty()
@@ -386,13 +428,14 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         .mapNotNull { it.name?.trim()?.takeIf { name -> name.isNotEmpty() } }
         .distinct()
         .toList()
-    val totalFromSource = media.episodes?.takeIf { it > 0 }
+    val totalFromSource = media.episodes?.takeIf { it in 1..100_000 }
     val nextEpisodeRaw = media.nextAiringEpisode?.episode?.takeIf { it > 0 }
-    // Long-running ongoing shows (e.g. ONE PIECE) leave `episodes` null. Their
-    // next-airing episode is still a usable lower bound for the season count,
-    // so the form gets that number instead of falling back to its 12-episode
-    // default.
-    val inferredTotal = totalFromSource ?: nextEpisodeRaw?.takeIf { it > 1 }
+    // Hunt9 #18: the next-episode number is NOT a season total.
+    // Storing it as exact made isFinale always true for long-runners
+    // and the progress denominator wrong. Unknown stays unknown
+    // (empty counts); the form's own default applies only if the
+    // user adds it without a total.
+    val inferredTotal = totalFromSource
     val isMovie = media.format.equals("MOVIE", ignoreCase = true)
     val mediaType = if (isMovie) MediaType.Movie else MediaType.Series
     // AniList models each season as its own entry ("…Season 4"). Its `season`
@@ -418,7 +461,10 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         // Only STREAMING links are playback candidates — INFO (wiki/official sites)
         // or SOCIAL links must not become the item's streamUrl via applyFetch.
         if (!link.type.equals("STREAMING", ignoreCase = true)) continue
-        if (url.isNotBlank()) streams.add(StreamCandidate(site.ifBlank { "Official" }, url))
+        // Hunt10 L3: only http(s) stream candidates may be opened.
+        if (url.startsWith("https://") || url.startsWith("http://")) {
+            streams.add(StreamCandidate(site.ifBlank { "Official" }, url))
+        }
     }
     val year = media.startDate?.year?.takeIf { it > 0 }?.toString() ?: ""
     val startAt = startDateMillis(media.startDate)
@@ -472,7 +518,7 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         nextEpisode = info.nextEpisode,
         nextEpisodeSeason = info.nextEpisodeSeason ?: 1,
         nextAirAt = info.nextAirAt,
-        episodeDurationMin = media.duration?.coerceAtLeast(0) ?: 0,
+        episodeDurationMin = media.duration?.coerceIn(0, 24 * 60) ?: 0,
         popularity = media.popularity?.coerceAtLeast(0) ?: 0,
         averageScore = media.averageScore?.coerceIn(0, 100) ?: 0,
     )
@@ -576,20 +622,29 @@ internal fun parseTvmazeSchedule(episodes: List<TvmazeEpisodeDto>, now: Long): T
     var lastAiredSeason: Int? = null
     for (ep in episodes) {
         val season = ep.season ?: 0
-        if (season > 0) bySeason[season] = (bySeason[season] ?: 0) + 1
+        // Hunt9 #18: specials (season 0) never count toward aired /
+        // next-episode math and can never become nextEpisodeSeason=0.
+        if (season <= 0) continue
+        bySeason[season] = (bySeason[season] ?: 0) + 1
         val air = parseAirstampMillis(ep.airstamp.orEmpty())
         if (air == null) continue
+        val number = ep.number ?: 0
         if (air <= now) {
             airedCount++
-            val number = ep.number ?: 0
-            if (season > 0 && number > 0 && (lastAiredAt == null || air >= lastAiredAt!!)) {
+            // Same-timestamp episodes: highest episode wins, not
+            // list order.
+            if (number > 0 && (lastAiredAt == null || air > lastAiredAt!! ||
+                    (air == lastAiredAt && number > (lastAiredEpisode ?: 0)))
+            ) {
                 lastAiredAt = air
                 lastAiredEpisode = number
                 lastAiredSeason = season
             }
-        } else if (nextAirAt == null || air < nextAirAt!!) {
+        } else if (nextAirAt == null || air < nextAirAt!! ||
+            (air == nextAirAt && number > 0 && number < (nextEpisode ?: Int.MAX_VALUE))
+        ) {
             nextAirAt = air
-            nextEpisode = (ep.number ?: 0).takeIf { it > 0 }
+            nextEpisode = number.takeIf { it > 0 }
             nextSeason = season
         }
     }
@@ -639,6 +694,9 @@ internal fun airingFromAniList(
         // still in the future. nextEpisode == 1 is the only clear
         // not-started signal.
         airingStarted = when {
+            // Ep 1 whose airtime already passed has started (hunt9 #18).
+            nextEpisode == 1 && nextAiringAtMillis != null ->
+                nextAiringAtMillis <= System.currentTimeMillis()
             nextEpisode != null -> nextEpisode > 1
             startAtMillis != null -> startAtMillis <= System.currentTimeMillis()
             else -> true
@@ -654,7 +712,25 @@ internal fun airingFromAniList(
         nextEpisodeSeason = nextEpisodeSeason,
         nextAirAt = nextAiringAtMillis ?: startAtMillis,
     )
-    else -> AiringInfo(airing = false, airingStarted = true, nextEpisodeSeason = nextEpisodeSeason)
+    // Hunt9 #18: HIATUS means it started; CANCELLED only counts as
+    // started when something actually aired (next ep > 1 or a past
+    // start); unknown statuses claim nothing.
+    status.equals("HIATUS", ignoreCase = true) ->
+        AiringInfo(airing = false, airingStarted = true, nextEpisodeSeason = nextEpisodeSeason)
+    status.equals("FINISHED", ignoreCase = true) ->
+        AiringInfo(airing = false, airingStarted = true, nextEpisodeSeason = nextEpisodeSeason)
+    status.equals("CANCELLED", ignoreCase = true) -> AiringInfo(
+        airing = false,
+        airingStarted = (nextEpisode ?: 0) > 1 ||
+            (startAtMillis != null && startAtMillis <= System.currentTimeMillis()),
+        nextEpisodeSeason = nextEpisodeSeason,
+    )
+    else -> AiringInfo(
+        airing = false,
+        airingStarted = (nextEpisode ?: 0) > 1 ||
+            (startAtMillis != null && startAtMillis <= System.currentTimeMillis()),
+        nextEpisodeSeason = nextEpisodeSeason,
+    )
 }
 
 private fun addAltTitle(target: MutableList<String>, raw: String?) {
@@ -780,6 +856,7 @@ internal data class TmdbProviderDto(
 @Serializable
 internal data class OmdbSearchDto(
     val Response: String? = null,
+    val Error: String? = null,
     @Serializable(with = LenientListSerializer::class)
     val Search: List<OmdbSearchItemDto> = emptyList(),
 )
@@ -811,6 +888,101 @@ internal data class OmdbSeasonDto(
     val Response: String? = null,
     val Episodes: List<JsonElement> = emptyList(),
 )
+
+/**
+ * One metadata search's full outcome (hunt9 #7): results plus which
+ * sources failed, so "no results" (every source answered, none
+ * matched) is distinguishable from "search failed" (offline, 429,
+ * bad key) and a partial failure no longer silently hides a source.
+ */
+data class SearchOutcome(
+    val results: List<MetadataResult>,
+    val failedSources: List<String> = emptyList(),
+    /** Sources that answered 429, with the server's retry delay. */
+    val rateLimitedSources: List<String> = emptyList(),
+    val retryAfterMs: Long? = null,
+) {
+    val allFailed: Boolean get() = results.isEmpty() && failedSources.isNotEmpty()
+}
+
+/** HTTP failure carrying status + server-requested retry delay (hunt10 M9). */
+internal class MetadataHttpException(
+    val code: Int,
+    val retryAfterMs: Long?,
+    message: String,
+) : IllegalStateException(message)
+
+/** Retry-After (seconds or HTTP-date) / AniList X-RateLimit-Reset. */
+internal fun parseRetryAfterMs(
+    retryAfter: String?,
+    rateLimitReset: String?,
+    now: Long,
+): Long? {
+    retryAfter?.trim()?.toLongOrNull()?.let { seconds ->
+        return (seconds.coerceIn(0, 86_400) * 1000L)
+    }
+    retryAfter?.trim()?.takeIf { it.isNotEmpty() }?.let { date ->
+        runCatching {
+            java.time.ZonedDateTime.parse(
+                date, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+            ).toInstant().toEpochMilli() - now
+        }.getOrNull()?.let { return it.coerceIn(0, 86_400_000L) }
+    }
+    rateLimitReset?.trim()?.toLongOrNull()?.let { epochSeconds ->
+        return (epochSeconds * 1000L - now).coerceIn(0, 86_400_000L)
+    }
+    return null
+}
+
+/** Named-source search: failures are reported, never swallowed. */
+internal suspend fun runNamedSearchSources(
+    sources: List<Pair<String, suspend () -> List<MetadataResult>>>,
+    onPartial: ((results: List<MetadataResult>, pendingSources: List<String>) -> Unit)? = null,
+): SearchOutcome = coroutineScope {
+    val slots = arrayOfNulls<List<MetadataResult>>(sources.size)
+    val failures = arrayOfNulls<Exception>(sources.size)
+    val lock = Any()
+    sources.mapIndexed { index, (_, source) ->
+        async {
+            try {
+                val outcome = source()
+                synchronized(lock) {
+                    slots[index] = outcome
+                    onPartial?.invoke(
+                        slots.filterNotNull().flatten(),
+                        sources.indices.filter { slots[it] == null && failures[it] == null }
+                            .map { sources[it].first },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Hunt10 L4: a disconnect-IOException from cancellation
+                // must not masquerade as a source failure/result.
+                currentCoroutineContext().ensureActive()
+                synchronized(lock) {
+                    failures[index] = e
+                    onPartial?.invoke(
+                        slots.filterNotNull().flatten(),
+                        sources.indices.filter { slots[it] == null && failures[it] == null }
+                            .map { sources[it].first },
+                    )
+                }
+            }
+        }
+    }.awaitAll()
+    val failed = sources.indices.filter { failures[it] != null }.map { sources[it].first }
+    val rateLimited = sources.indices
+        .filter { (failures[it] as? MetadataHttpException)?.code == 429 }
+        .map { sources[it].first }
+    SearchOutcome(
+        results = slots.filterNotNull().flatten(),
+        failedSources = failed,
+        rateLimitedSources = rateLimited,
+        retryAfterMs = failures.filterIsInstance<MetadataHttpException>()
+            .mapNotNull { it.retryAfterMs }.maxOrNull(),
+    )
+}
 
 /**
  * Runs every search source concurrently and concatenates the results in
@@ -898,6 +1070,13 @@ internal suspend fun <T, R> List<T>.mapBoundedParallel(
  * cards and far cheaper to download/decode/cache than `original`, which can
  * be several megapixels. Falls back to `original` only when no medium exists.
  */
+/** Validated TMDB poster CDN URL; a hostile poster_path cannot escape the host. */
+internal fun tmdbPosterPathUrl(path: String?): String {
+    val raw = path?.trim().orEmpty()
+    if (!raw.matches(Regex("^/[A-Za-z0-9._/-]+$")) || ".." in raw) return ""
+    return "https://image.tmdb.org/t/p/w500$raw"
+}
+
 internal fun tvmazePosterUrl(image: TvmazeImageDto?): String =
     image?.medium?.takeIf { it.isNotBlank() } ?: image?.original.orEmpty()
 
@@ -913,6 +1092,13 @@ internal fun systemRegion(locale: Locale = Locale.getDefault()): String =
         ?: "US"
 
 class MetadataRepository {
+
+    private val searchCache =
+        LinkedHashMap<String, Pair<Long, SearchOutcome>>(16, 0.75f, true)
+
+    private companion object {
+        const val SEARCH_CACHE_TTL_MS = 5 * 60_000L
+    }
 
     /**
      * One AniList `Page` request for an already-collected `id_in` list:
@@ -938,11 +1124,12 @@ class MetadataRepository {
                 }
             """.trimIndent()),
         )
-        val media = postJson<AniListPageResponseDto>("https://graphql.anilist.co", body)
-            .data?.Page?.media.orEmpty()
+        val decoded = postJson<AniListPageResponseDto>("https://graphql.anilist.co", body)
+        throwIfGraphQlErrors(decoded.errors)
+        val media = decoded.data?.Page?.media.orEmpty()
         val out = LinkedHashMap<String, AiringInfo>()
         for (m in media) {
-            val id = m.id?.toString()?.takeIf { it.isNotEmpty() } ?: continue
+            val id = m.id?.takeIf { it > 0 }?.toString() ?: continue
             out[id] = airingFromAniList(
                 status = m.status.orEmpty(),
                 nextEpisode = m.nextAiringEpisode?.episode?.takeIf { it > 0 },
@@ -1005,9 +1192,12 @@ class MetadataRepository {
                                 "nextAiringEpisode { episode airingAt } } }"
                         ),
                     )
-                    val media = decodeNetworkJson<AniListMediaResponseDto>(
+                    val decoded = decodeNetworkJson<AniListMediaResponseDto>(
                         postJsonText("https://graphql.anilist.co", body)
-                    ).data?.Media ?: return@withContext ScheduleFetch.Failed
+                    )
+                    throwIfGraphQlErrors(decoded.errors)
+                    val media = decoded.data?.Media
+                        ?: return@withContext ScheduleFetch.Failed
                     val next = media.nextAiringEpisode
                     // A next-episode airtime is the premiere only when
                     // nothing has aired yet; later episodes must not
@@ -1105,10 +1295,50 @@ class MetadataRepository {
         region: String = systemRegion(),
         posterLanguage: PosterLanguage = PosterLanguage.Original,
         onPartial: ((results: List<MetadataResult>, pendingSources: List<String>) -> Unit)? = null
-    ): Result<List<MetadataResult>> =
+    ): Result<List<MetadataResult>> {
+        val outcome = searchWithOutcome(query, tmdbKey, omdbKey, region, posterLanguage, onPartial)
+        return when {
+            outcome.results.isNotEmpty() -> Result.success(outcome.results)
+            // Genuine no-match: every source answered. Success with an
+            // empty list, not a fake "check your connection" failure.
+            outcome.failedSources.isEmpty() -> Result.success(emptyList())
+            else -> Result.failure(
+                IllegalStateException(
+                    "Search failed: ${outcome.failedSources.joinToString()}"
+                )
+            )
+        }
+    }
+
+    suspend fun searchWithOutcome(
+        query: String,
+        tmdbKey: String? = null,
+        omdbKey: String? = null,
+        region: String = systemRegion(),
+        posterLanguage: PosterLanguage = PosterLanguage.Original,
+        onPartial: ((results: List<MetadataResult>, pendingSources: List<String>) -> Unit)? = null
+    ): SearchOutcome =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
-            if (trimmed.isBlank()) return@withContext Result.failure(IllegalArgumentException("blank query"))
+            if (trimmed.isBlank()) return@withContext SearchOutcome(emptyList())
+            // Hunt9 #26 / hunt10 M9: short-lived result cache so
+            // repeat queries do not re-burn OMDb/TMDB quota. Keyed by
+            // query + which credentialed sources are configured (key
+            // hashes only, never the keys themselves).
+            val cacheKey = listOf(
+                trimmed.lowercase(), region, posterLanguage.name,
+                tmdbKey?.trim()?.hashCode()?.toString() ?: "-",
+                omdbKey?.trim()?.hashCode()?.toString() ?: "-",
+            ).joinToString("|")
+            synchronized(searchCache) {
+                val hit = searchCache[cacheKey]
+                if (hit != null &&
+                    System.currentTimeMillis() - hit.first < SEARCH_CACHE_TTL_MS
+                ) {
+                    onPartial?.invoke(hit.second.results, emptyList())
+                    return@withContext hit.second
+                }
+            }
             // All sources run concurrently (each has a 15 s timeout, so the
             // old sequential chain could take the sum of all four on a bad
             // network); results keep source-priority order: AniList, then
@@ -1126,17 +1356,19 @@ class MetadataRepository {
                 val key = omdbKey.trim()
                 sources += "OMDb" to { searchOmdb(trimmed, key) }
             }
-            // With a partial callback the UI shows each source as it
-            // lands (and names the ones still pending); without one the
-            // behaviour is the original wait-for-all search.
-            val results = if (onPartial != null) {
-                runSearchSourcesStreaming(sources, onPartial)
-            } else {
-                runSearchSources(sources.map { it.second })
+            val outcome = runNamedSearchSources(sources, onPartial)
+            // Cache only complete answers; a partial failure must
+            // retry the missing source next time.
+            if (outcome.failedSources.isEmpty()) {
+                synchronized(searchCache) {
+                    searchCache[cacheKey] =
+                        System.currentTimeMillis() to outcome
+                    while (searchCache.size > 20) {
+                        searchCache.remove(searchCache.keys.first())
+                    }
+                }
             }
-            if (results.isEmpty()) {
-                Result.failure(IllegalStateException("No results"))
-            } else Result.success(results)
+            outcome
         }
 
     /** F5 (Discover): currently trending anime on AniList. */
@@ -1188,6 +1420,8 @@ class MetadataRepository {
                     maxPages = maxPages,
                     perPage = perPage,
                     fetchPage = { page ->
+                        // Pace sequential chart pages (hunt10 M9).
+                        if (page > 1) kotlinx.coroutines.delay(350)
                         anilistPageWithTotal(
                             """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC, isAdult: false""",
                             perPage = perPage,
@@ -1245,9 +1479,10 @@ class MetadataRepository {
         val body = encodeGraphQlRequest("""
                 query (${'$'}search: String) {
                   Page(page: 1, perPage: 10) {
-                    media(search: ${'$'}search, type: ANIME, sort: SEARCH_MATCH) {
+                    media(search: ${'$'}search, type: ANIME, sort: SEARCH_MATCH, isAdult: false) {
                       id title { english romaji native } synonyms
-                      coverImage { large } description genres episodes duration format status
+                      coverImage { large } description genres episodes duration format status popularity averageScore
+                      tags { name rank isAdult }
                       startDate { year month day }
                       nextAiringEpisode { airingAt episode }
                       externalLinks { url site type }
@@ -1278,18 +1513,20 @@ class MetadataRepository {
     private suspend fun searchTVMaze(query: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val entries = decodeNetworkJsonList<TvmazeSearchEntryDto>(getJsonText("https://api.tvmaze.com/search/shows?q=$encoded"))
+        // Hunt10 L3: filter invalid ids/titles BEFORE the top-3 cut.
+        val valid = entries.map { it.asShow() }.filter { show ->
+            (show.id ?: 0) > 0 && !show.name.isNullOrBlank()
+        }
         // The per-hit episode fetches overlap (bounded, order preserved).
-        return entries.take(3).mapBoundedParallel(3) { entry ->
-            val show = entry.asShow()
-            val id = show.id?.toString().orEmpty()
+        return valid.take(3).mapBoundedParallel(3) { show ->
+            val id = show.id.toString()
             val title = show.name.orEmpty()
-            if (id.isBlank() || title.isBlank()) return@mapBoundedParallel null
             val poster = tvmazePosterUrl(show.image)
             val description = stripHtml(show.summary.orEmpty())
             val tags = show.genres.map { it.trim() }.filter { it.isNotEmpty() }
             val status = show.status.orEmpty()
             val premiered = show.premiered.orEmpty()
-            val year = if (premiered.length >= 4) premiered.take(4) else ""
+            val year = premiered.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) } ?: ""
 
             // Episodes give season structure and the schedule (next future episode).
             val schedule = fetchTvmazeEpisodes(id)
@@ -1297,7 +1534,16 @@ class MetadataRepository {
             val seasonCounts = schedule.seasonEpisodeCounts
             val seasonEpisodeCounts = if (seasonCounts.isEmpty()) listOf(1) else seasonCounts.map { it.second }
             val seasonNumbers = if (seasonCounts.isEmpty()) listOf(1) else seasonCounts.map { it.first }
-            val upcoming = !info.airingStarted && info.nextAirAt != null
+            // Hunt10 L3: unaired + no schedule is still upcoming
+            // when the premiere is future / in development.
+            val premiereSchedule = ReleaseSchedule.fromIsoDate(show.premiered)
+            val upcoming = !info.airingStarted &&
+                (info.nextAirAt != null ||
+                    ReleaseSchedules.isUpcoming(
+                        premiereSchedule, System.currentTimeMillis()
+                    ) ||
+                    status.equals("In Development", ignoreCase = true) ||
+                    status.equals("To Be Determined", ignoreCase = true))
 
             MetadataResult(
                 source = "TVMaze",
@@ -1311,7 +1557,14 @@ class MetadataRepository {
                 year = year,
                 type = MediaType.Series,
                 seasonNumbers = seasonNumbers,
-                releaseAt = if (upcoming) info.nextAirAt else null,
+                releaseAt = if (upcoming) {
+                    info.nextAirAt ?: premiereSchedule.releaseDate
+                } else null,
+                releasePrecision = if (info.nextAirAt != null) {
+                    SchedulePrecision.Exact
+                } else premiereSchedule.precision,
+                releaseYear = premiereSchedule.year,
+                releaseMonth = premiereSchedule.month,
                 upcoming = upcoming,
                 airing = info.airing,
                 airingStarted = info.airingStarted,
@@ -1332,19 +1585,21 @@ class MetadataRepository {
     }
 
     private suspend fun searchTmdb(query: String, key: String, region: String, posterLanguage: PosterLanguage = PosterLanguage.Original): List<MetadataResult> =
-        coroutineScope {
+        // Hunt9 #18: supervisor so one side failing cannot cancel
+        // the other; both failing still throws (source failure).
+        kotlinx.coroutines.supervisorScope {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val encodedKey = URLEncoder.encode(key, "UTF-8")
             // Movie and TV searches (and each hit's detail calls) overlap;
             // results keep the old movie-then-TV order.
             val movies = async {
                 val movieJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/movie?api_key=$encodedKey&query=$encoded&include_adult=false")
-                movieJson.results.take(5).mapBoundedParallel(5) { item ->
+                movieJson.results.filter { (it.id ?: 0) > 0 && (it.title.orEmpty().ifBlank { it.original_title.orEmpty() }).isNotBlank() }.take(5).mapBoundedParallel(5) { item ->
                     val id = item.id?.toString().orEmpty()
                     val title = item.title.orEmpty().ifBlank { item.original_title.orEmpty() }
                     val posterPath = item.poster_path.orEmpty()
                     val poster = tmdbPosterUrl(key, "movie", id, posterLanguage)
-                        ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                        ?: tmdbPosterPathUrl(posterPath)
                     // TMDB search does not include genre names, only ids — skip tags.
                     val releaseSchedule = ReleaseSchedule.fromIsoDate(item.release_date)
                     val releaseAt = releaseSchedule.releaseDate
@@ -1375,12 +1630,12 @@ class MetadataRepository {
             }
             val tv = async {
                 val tvJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/tv?api_key=$encodedKey&query=$encoded&include_adult=false")
-                tvJson.results.take(5).mapBoundedParallel(5) { item ->
+                tvJson.results.filter { (it.id ?: 0) > 0 && (it.name.orEmpty().ifBlank { it.original_name.orEmpty() }).isNotBlank() }.take(5).mapBoundedParallel(5) { item ->
                     val id = item.id?.toString().orEmpty()
                     val title = item.name.orEmpty().ifBlank { item.original_name.orEmpty() }
                     val posterPath = item.poster_path.orEmpty()
                     val poster = tmdbPosterUrl(key, "tv", id, posterLanguage)
-                        ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                        ?: tmdbPosterPathUrl(posterPath)
                     val firstAir = item.first_air_date.orEmpty()
                     val releaseSchedule = ReleaseSchedule.fromIsoDate(firstAir)
                     val releaseAt = releaseSchedule.releaseDate
@@ -1388,8 +1643,8 @@ class MetadataRepository {
                     val allSeasons = fetchTmdbSeasons(key, id)
                     // TMDB returns the whole show; if the query/title names one season
                     // ("re:zero season 4") expose only that season so Pick Folder lands on it.
+                    // Title only: the query must not label a result.
                     val wantedSeason = parseSeasonNumberFromText(title)
-                        ?: parseSeasonNumberFromText(query)
                     val pickedSeasons = if (wantedSeason != null && allSeasons.any { it.first == wantedSeason }) {
                         allSeasons.filter { it.first == wantedSeason }
                     } else allSeasons
@@ -1418,7 +1673,14 @@ class MetadataRepository {
                     )
                 }
             }
-            movies.await() + tv.await()
+            val movieOutcome = runCatching { movies.await() }
+            val tvOutcome = runCatching { tv.await() }
+            if (movieOutcome.isFailure && tvOutcome.isFailure) {
+                throw movieOutcome.exceptionOrNull()
+                    ?: IllegalStateException("TMDB search failed")
+            }
+            movieOutcome.getOrDefault(emptyList()) +
+                tvOutcome.getOrDefault(emptyList())
         }
 
     /**
@@ -1432,19 +1694,32 @@ class MetadataRepository {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val encodedKey = URLEncoder.encode(key, "UTF-8")
         val searchJson = getJson<OmdbSearchDto>("https://www.omdbapi.com/?apikey=$encodedKey&s=$encoded")
-        if (!searchJson.Response.equals("True", ignoreCase = true)) return emptyList()
+        if (!searchJson.Response.equals("True", ignoreCase = true)) {
+            // "Movie not found" is a genuine no-match; an invalid key
+            // or quota error is a source failure (hunt9 #7).
+            val error = searchJson.Error.orEmpty()
+            if (error.isNotBlank() &&
+                !error.contains("not found", ignoreCase = true)
+            ) throw IllegalStateException("OMDb: $error")
+            return emptyList()
+        }
         // Per-hit detail calls overlap (bounded, order preserved).
         return searchJson.Search.take(5).mapBoundedParallel(5) { item ->
             val imdbId = item.imdbID.orEmpty().trim()
             if (imdbId.isBlank()) return@mapBoundedParallel null
-            val detail = runCatching {
+            val detail = try {
                 getJson<OmdbDetailDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&plot=short")
-            }.getOrNull() ?: return@mapBoundedParallel null
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                ?: return@mapBoundedParallel null
             if (!detail.Response.equals("True", ignoreCase = true)) return@mapBoundedParallel null
 
             val title = detail.Title.orEmpty().ifBlank { item.Title.orEmpty() }
             if (title.isBlank()) return@mapBoundedParallel null
             val typeStr = detail.Type.orEmpty().ifBlank { item.Type.orEmpty() }
+            // Hunt10 L3: games/episodes are not series.
+            if (!typeStr.equals("movie", ignoreCase = true) &&
+                !typeStr.equals("series", ignoreCase = true)
+            ) return@mapBoundedParallel null
             val mediaType = if (typeStr.equals("movie", ignoreCase = true)) MediaType.Movie else MediaType.Series
             val yearRaw = detail.Year.orEmpty().ifBlank { item.Year.orEmpty() }
             val year = yearRaw.take(4).takeIf { it.all(Char::isDigit) } ?: ""
@@ -1461,9 +1736,13 @@ class MetadataRepository {
                 mediaType == MediaType.Movie -> Pair(listOf(1), listOf(1))
                 else -> {
                     val totalSeasons = detail.totalSeasons.orEmpty().toIntOrNull()
+                        ?.takeIf { it in 1..200 }
                     if (totalSeasons == 1) {
                         val count = fetchOmdbSeasonEpisodeCount(encodedKey, imdbId, 1)
-                        if (count != null) Pair(listOf(count), listOf(1)) else Pair(listOf(1), listOf(1))
+                        // Hunt9 #18: a failed count is unknown, not a
+                        // fabricated 1-episode season.
+                        if (count != null) Pair(listOf(count), listOf(1))
+                        else Pair(emptyList(), emptyList())
                     } else Pair(emptyList(), emptyList())
                 }
             }
@@ -1488,11 +1767,16 @@ class MetadataRepository {
 
     /** Episode count of one season via ?i=&Season=n (Episodes array length), or null. */
     private suspend fun fetchOmdbSeasonEpisodeCount(encodedKey: String, imdbId: String, season: Int): Int? {
-        return runCatching {
+        // Cancellation propagates; other failures are "unknown".
+        return try {
             val json = getJson<OmdbSeasonDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&Season=$season")
-            if (!json.Response.equals("True", ignoreCase = true)) return@runCatching null
+            if (!json.Response.equals("True", ignoreCase = true)) return null
             json.Episodes.size.takeIf { it > 0 }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** OMDb Released looks like "24 Sep 2008" (English names, arbitrary day padding). */
@@ -1521,7 +1805,7 @@ class MetadataRepository {
                     "?api_key=${URLEncoder.encode(key, "UTF-8")}&include_image_language=$code,null"
             )
             selectTmdbPosterPath(images.posters, language)
-                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+                ?.let { tmdbPosterPathUrl(it).takeIf { url -> url.isNotEmpty() } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1541,7 +1825,7 @@ class MetadataRepository {
                     "?api_key=${URLEncoder.encode(key, "UTF-8")}"
             )
             detail.poster_path?.takeIf { it.isNotBlank() }
-                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+                ?.let { tmdbPosterPathUrl(it).takeIf { url -> url.isNotEmpty() } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1583,8 +1867,9 @@ class MetadataRepository {
                             "query { Media(id: $numericId, type: ANIME) { coverImage { extraLarge large } } }"
                         ),
                     )
-                    val media = decodeNetworkJson<AniListMediaResponseDto>(postJsonText("https://graphql.anilist.co", body))
-                        .data?.Media
+                    val decoded = decodeNetworkJson<AniListMediaResponseDto>(postJsonText("https://graphql.anilist.co", body))
+                    throwIfGraphQlErrors(decoded.errors)
+                    val media = decoded.data?.Media
                     media?.coverImage?.extraLarge?.takeIf { it.isNotBlank() }
                         ?: media?.coverImage?.large?.takeIf { it.isNotBlank() }
                 }
@@ -1600,7 +1885,11 @@ class MetadataRepository {
                             "https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}" +
                                 "&i=${URLEncoder.encode(id, "UTF-8")}"
                         )
-                        detail.Poster?.takeUnless { it.isBlank() || it.equals("N/A", ignoreCase = true) }
+                        // Hunt10 L3: a Response=False body has no poster.
+                        if (!detail.Response.equals("True", ignoreCase = true)) null
+                        else detail.Poster?.takeUnless {
+                            it.isBlank() || it.equals("N/A", ignoreCase = true)
+                        }
                     }
                 }
                 else -> null
@@ -1616,14 +1905,16 @@ class MetadataRepository {
     private suspend fun fetchTmdbSeasons(key: String, tvId: String): List<Pair<Int, Int>> {
         return try {
             val detail = getJson<TmdbSeasonsDto>("https://api.themoviedb.org/3/tv/${URLEncoder.encode(tvId, "UTF-8")}?api_key=${URLEncoder.encode(key, "UTF-8")}")
-            val out = mutableListOf<Pair<Int, Int>>()
-            for (s in detail.seasons) {
+            // Hunt10 L3: dedupe season rows, cap absurd counts.
+            detail.seasons.mapNotNull { s ->
                 val seasonNumber = s.season_number ?: 0
-                if (seasonNumber <= 0) continue
                 val epCount = s.episode_count ?: 0
-                if (epCount > 0) out.add(seasonNumber to epCount)
-            }
-            out.sortedBy { it.first }
+                if (seasonNumber in 1..200 && epCount in 1..100_000) {
+                    seasonNumber to epCount
+                } else null
+            }.groupBy { it.first }
+                .map { (season, rows) -> season to rows.maxOf { it.second } }
+                .sortedBy { it.first }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1642,7 +1933,10 @@ class MetadataRepository {
             for (p in regionObj.flatrate) {
                 val name = p.provider_name.orEmpty()
                 // TMDB flatrate has no direct watch URL; point to TMDB title page where providers are listed.
-                val url = p.link.orEmpty().ifBlank { fallbackUrl }
+                val rawLink = p.link.orEmpty()
+                val url = if (rawLink.startsWith("https://") ||
+                    rawLink.startsWith("http://")
+                ) rawLink else fallbackUrl
                 if (name.isNotBlank() && url.isNotBlank()) out.add(StreamCandidate(name, url))
             }
             out
@@ -1676,7 +1970,12 @@ class MetadataRepository {
         }
         try {
             currentCoroutineContext().ensureActive()
-            return block()
+            val result = block()
+            // Hunt10 L4: cancellation disconnects the socket and the
+            // blocked read throws IOException, which generic catches
+            // turned into empty/null results written after cancel.
+            currentCoroutineContext().ensureActive()
+            return result
         } finally {
             handle?.dispose()
         }
@@ -1692,6 +1991,8 @@ class MetadataRepository {
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "Seriee (Android)")
         // Conditional revalidation for repeat metadata GETs (TVMaze in
         // particular): a 304 reuses the previously bounded body instead
         // of downloading it again. Credentialed URLs are never cached.
@@ -1705,17 +2006,29 @@ class MetadataRepository {
             }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBoundedText() }.orEmpty()
+            val retryAfterMs = parseRetryAfterMs(
+                conn.getHeaderField("Retry-After"),
+                conn.getHeaderField("X-RateLimit-Reset"),
+                System.currentTimeMillis(),
+            )
             if (code in 200..299) {
                 HttpConditionalCache.put(
                     urlStr,
                     conn.getHeaderField("ETag"),
                     conn.getHeaderField("Last-Modified"),
                     text,
+                    conn.getHeaderField("Cache-Control"),
                 )
+            } else {
+                // Hunt10 H3: an error response evicts any stale entry
+                // so a later 304 cannot resurrect the old body.
+                HttpConditionalCache.evict(urlStr)
             }
             conn.disconnect()
             if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code: ${text.take(500)}")
+                throw MetadataHttpException(
+                    code, retryAfterMs, "HTTP $code: ${text.take(500)}"
+                )
             }
             text
         }
@@ -1734,14 +2047,22 @@ class MetadataRepository {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "Seriee (Android)")
         return cancellableHttp(conn) {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBoundedText() }.orEmpty()
+            val retryAfterMs = parseRetryAfterMs(
+                conn.getHeaderField("Retry-After"),
+                conn.getHeaderField("X-RateLimit-Reset"),
+                System.currentTimeMillis(),
+            )
             conn.disconnect()
             if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code: ${text.take(500)}")
+                throw MetadataHttpException(
+                    code, retryAfterMs, "HTTP $code: ${text.take(500)}"
+                )
             }
             text
         }

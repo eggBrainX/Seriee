@@ -201,6 +201,7 @@ fun ThemeStudioDialog(
     // Every import path (gallery / scan / image / paste) funnels into
     // this preview-and-confirm gate before anything is applied (#421).
     var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingFromGallery by rememberSaveable { mutableStateOf(false) }
     var showGallery by rememberSaveable { mutableStateOf(false) }
     var showShareQr by remember { mutableStateOf(false) }
     var showScan by remember { mutableStateOf(false) }
@@ -599,6 +600,7 @@ fun ThemeStudioDialog(
         ThemeGalleryDialog(
             onApplyCode = { code ->
                 showGallery = false
+                pendingFromGallery = true
                 pendingImport = code
             },
             onDismiss = { showGallery = false }
@@ -626,7 +628,10 @@ fun ThemeStudioDialog(
                 preset = preset,
                 onConfirm = {
                     pendingImport = null
-                    val applied = vm.applyThemeCode(code)
+                    val applied = vm.applyThemeCode(
+                        code, preserveUnrelated = pendingFromGallery
+                    )
+                    pendingFromGallery = false
                     if (applied && preset.style != AppThemeStyle.Custom) {
                         // Coherent state (#329): Studio only edits the
                         // Custom theme, so a non-Custom code closes it

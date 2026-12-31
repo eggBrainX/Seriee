@@ -33,6 +33,7 @@ internal class AiringRefresher(
     suspend fun refresh(items: List<MediaItem>): AiringRefreshResult = withContext(Dispatchers.IO) {
         val checkedAt = now()
         val updates = LinkedHashMap<String, AiringInfo>()
+        val attemptedIds = LinkedHashSet<String>()
 
         fun isStale(item: MediaItem): Boolean =
             item.airingCheckedAt == 0L ||
@@ -61,25 +62,59 @@ internal class AiringRefresher(
             val normalized = item.sourceId.toIntOrNull()?.toString() ?: continue
             itemIdsBySourceId.getOrPut(normalized) { ArrayList() }.add(item.id)
         }
+        // Hunt9 #13: one chunk throwing (429) must not abort the
+        // whole pass and lose earlier chunks + all TVMaze checks.
         aniListIds.chunked(ANILIST_CHUNK).forEach { chunk ->
-            fetchAniList(chunk).forEach { (id, info) ->
+            val fetched = try {
+                fetchAniList(chunk)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            chunk.forEach { id -> itemIdsBySourceId[id]?.let { attemptedIds += it } }
+            fetched.forEach { (id, info) ->
                 itemIdsBySourceId[id]?.forEach { itemId -> updates[itemId] = info }
             }
         }
 
+        // Hunt9 #13: dedupe by sourceId (duplicates wasted cap
+        // slots) and rotate by oldest check first so permanently
+        // failing shows cannot starve every other TVMaze title
+        // forever — a failed check still stamps nothing, but titles
+        // never checked (checkedAt=0) and longest-unchecked go first,
+        // and soonest-airing breaks ties.
         val tvmaze = items.asSequence()
             .filter { it.source.equals("TVMaze", ignoreCase = true) && it.sourceId.isNotBlank() }
             .filter { isStale(it) }
-            .sortedWith(compareBy({ it.nextAirAt ?: Long.MAX_VALUE }, { it.id }))
+            .distinctBy { it.sourceId }
+            .sortedWith(
+                compareBy<MediaItem> { it.airingCheckedAt }
+                    .thenBy { it.nextAirAt ?: Long.MAX_VALUE }
+                    .thenBy { it.id }
+            )
             .take(TVMAZE_CAP)
             .toList()
         // Bounded parallelism: up to TVMAZE_PARALLEL shows in flight instead
         // of 10 sequential round trips (each is two HTTP calls).
+        // Every duplicate sharing a fetched sourceId gets the update.
+        val tvmazeIdsBySourceId = items
+            .filter { it.source.equals("TVMaze", ignoreCase = true) }
+            .groupBy({ it.sourceId }, { it.id })
+        tvmaze.forEach { attemptedIds += tvmazeIdsBySourceId[it.sourceId].orEmpty() }
         tvmaze.mapBoundedParallel(TVMAZE_PARALLEL) { item ->
-            fetchTvmaze(item.sourceId)?.let { item.id to it }
-        }.filterNotNull().forEach { (itemId, info) -> updates[itemId] = info }
+            try {
+                fetchTvmaze(item.sourceId)?.let { item.sourceId to it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }.filterNotNull().forEach { (sourceId, info) ->
+            tvmazeIdsBySourceId[sourceId]?.forEach { updates[it] = info }
+        }
 
-        AiringRefreshResult(updates, checkedAt)
+        AiringRefreshResult(updates, checkedAt, attemptedIds)
     }
 }
 
@@ -88,6 +123,12 @@ internal data class AiringRefreshResult(
     val updates: Map<String, AiringInfo>,
     /** When the fetch pass ran; applied to the new airing fields. */
     val checkedAt: Long,
+    /**
+     * Item ids a source was actually asked about, answered or not.
+     * Stamping their check time rotates permanently-failing titles
+     * behind unchecked ones instead of starving them (hunt9 #13).
+     */
+    val attemptedIds: Set<String> = emptySet(),
 )
 
 /**
@@ -104,7 +145,12 @@ internal object AiringApply {
 
     fun apply(items: List<MediaItem>, result: AiringRefreshResult): Applied {
         val merged = items.map { item ->
-            val info = result.updates[item.id] ?: return@map item
+            val info = result.updates[item.id]
+                ?: return@map if (item.id in result.attemptedIds &&
+                    item.airingCheckedAt < result.checkedAt
+                ) {
+                    item.copy(airingCheckedAt = result.checkedAt)
+                } else item
             val updated = AiringRules.withAiring(item, info, result.checkedAt)
             AiringRules.repairComingSoon(updated, result.checkedAt) ?: updated
         }

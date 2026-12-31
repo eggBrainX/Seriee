@@ -41,11 +41,17 @@ internal object StaleWatchingReminderRules {
     fun coerceDays(days: Int): Int = days.coerceIn(MIN_DAYS, MAX_DAYS)
 
     /** Only an unfinished, unmuted Watching title can go stale. */
-    fun isEligible(item: MediaItem): Boolean =
-        item.status == WatchStatus.Watching &&
-            !item.notificationsMuted &&
-            item.watchedEpisodes > 0 &&
-            item.watchedEpisodes < item.totalEpisodes
+    fun isEligible(item: MediaItem): Boolean {
+        if (item.status != WatchStatus.Watching || item.notificationsMuted) return false
+        if (item.watchedEpisodes <= 0) return false
+        // Hunt9 #12: an unknown total (0) is not "finished" — such
+        // titles were never eligible. Use the raw known total, not
+        // totalEpisodes' coerced-at-least-1 sum.
+        val knownTotal = if (item.type == com.seriee.app.data.MediaType.Movie) 1
+            else if (item.seasons.isNotEmpty()) item.seasons.sumOf { it.totalEp.coerceAtLeast(0) }
+            else item.totalEp.coerceAtLeast(0)
+        return knownTotal == 0 || item.watchedEpisodes < knownTotal
+    }
 
     /**
      * Newest watch-activity timestamp for [item], or null when neither
@@ -54,9 +60,12 @@ internal object StaleWatchingReminderRules {
      * skew amount), and absurd values are ignored.
      */
     fun lastActivityAt(item: MediaItem, history: List<WatchEvent>, now: Long): Long? {
+        // Hunt9 #12: future-dated events are ignored, not clamped to
+        // now — clamping re-anchored the baseline to "today" on every
+        // sweep and postponed the reminder by the full clock skew.
         val latestEvent = history
             .asSequence()
-            .filter { it.itemId == item.id && it.watchedAt > 0L }
+            .filter { it.itemId == item.id && it.watchedAt in 1..now }
             .maxOfOrNull { it.watchedAt }
         val baseline = latestEvent ?: item.updatedAt.takeIf { it > 0L } ?: return null
         return minOf(baseline, now)
@@ -73,9 +82,10 @@ internal object StaleWatchingReminderRules {
         days: Int,
         now: Long,
         sentForActivityAt: Long?,
+        activityOverride: Long? = null,
     ): Long? {
         if (!isEligible(item)) return null
-        val activity = lastActivityAt(item, history, now) ?: return null
+        val activity = activityOverride ?: lastActivityAt(item, history, now) ?: return null
         if (sentForActivityAt != null && sentForActivityAt >= activity) return null
         // Calendar days in local time, then clamp to a reasonable local
         // hour (10:00) so a 03:00 last watch doesn't nudge at 03:00 and
@@ -93,8 +103,9 @@ internal object StaleWatchingReminderRules {
         days: Int,
         now: Long,
         sentForActivityAt: Long?,
+        activityOverride: Long? = null,
     ): Boolean {
-        val due = dueAt(item, history, days, now, sentForActivityAt) ?: return false
+        val due = dueAt(item, history, days, now, sentForActivityAt, activityOverride) ?: return false
         return now >= due
     }
 
@@ -153,7 +164,14 @@ object StaleWatchingReminderScheduler {
     private const val ARMED_PREFS = "stale_reminder_armed"
     private const val ARMED_KEY = "arms"
 
-    private fun loadPersistedArms(context: Context): MutableMap<String, PersistedStaleArm> {
+    // Hunt9 #11: persisted-arm read-modify-write is serialised so
+    // concurrent sweeps/receivers cannot lose each other's arms.
+    private val armsLock = Any()
+
+    private fun loadPersistedArms(context: Context): MutableMap<String, PersistedStaleArm> =
+        synchronized(armsLock) { loadPersistedArmsLocked(context) }
+
+    private fun loadPersistedArmsLocked(context: Context): MutableMap<String, PersistedStaleArm> {
         val raw = context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
             .getString(ARMED_KEY, null) ?: return mutableMapOf()
         return runCatching {
@@ -175,6 +193,7 @@ object StaleWatchingReminderScheduler {
     }
 
     private fun savePersistedArms(context: Context, arms: Map<String, PersistedStaleArm>) {
+        synchronized(armsLock) {
         runCatching {
             val json = JSONObject()
             arms.forEach { (id, arm) ->
@@ -183,6 +202,25 @@ object StaleWatchingReminderScheduler {
             context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
                 .edit().putString(ARMED_KEY, json.toString()).apply()
         }.onFailure { err -> AppLogger.w("Reminder", "Could not persist stale arms", err) }
+        }
+    }
+
+    /** Re-check alarm after a permission-off firing (hunt9 #12). */
+    fun scheduleRecheck(context: Context, itemId: String, now: Long) {
+        arm(context, itemId, now + 6 * 60 * 60_000L)
+    }
+
+    /** Anchored baseline for the receiver, mirroring scheduleAll. */
+    fun anchoredActivity(
+        context: Context, item: MediaItem, history: List<WatchEvent>, now: Long,
+    ): Long? {
+        val computed = StaleWatchingReminderRules.lastActivityAt(item, history, now)
+            ?: return null
+        val hasHistory = history.any { it.itemId == item.id && it.watchedAt in 1..now }
+        val anchored = loadPersistedArms(context)[item.id]?.activityAt
+        return if (!hasHistory && anchored != null && anchored in 1..now) {
+            minOf(computed, anchored)
+        } else computed
     }
 
     /**
@@ -232,12 +270,13 @@ object StaleWatchingReminderScheduler {
     ) {
         val liveIds = items.mapTo(HashSet()) { it.id }
         if (!enabled) {
-            items.forEach { cancel(context, it.id) }
-            // Hunt5 D-M5: alarms for deleted titles are unreachable
-            // from the library list; the persisted arm map knows them.
-            loadPersistedArms(context).keys
-                .filter { it !in liveIds }
-                .forEach { cancel(context, it) }
+            // Hunt9 #26: one persisted-map load/clear for the whole
+            // disabled sweep, not a load+save per title.
+            val orphanIds = loadPersistedArms(context).keys.filter { it !in liveIds }
+            savePersistedArms(context, emptyMap())
+            (items.map { it.id } + orphanIds).forEach {
+                cancel(context, it, updatePersisted = false)
+            }
             return
         }
         // Drop markers for titles that no longer exist so the device-local
@@ -254,22 +293,40 @@ object StaleWatchingReminderScheduler {
 
         var overdueIndex = 0
         var persistedDirty = false
+        // Hunt9 #26: group history once and precompute each title's
+        // activity — the sort selector and dueAt used to rescan the
+        // whole history per comparison / per title.
+        val historyByItem = history.groupBy { it.itemId }
+        fun activityOf(item: MediaItem): Long? {
+            val events = historyByItem[item.id].orEmpty()
+            val computed = StaleWatchingReminderRules.lastActivityAt(item, events, now)
+                ?: return null
+            // Hunt9 #12: with no watch history the baseline falls back
+            // to updatedAt, which any edit (rating/poster) moves. The
+            // persisted arm anchors the first-seen baseline so later
+            // edits do not reset the stale clock.
+            val hasHistory = events.any { it.watchedAt in 1..now }
+            val anchored = persisted[item.id]?.activityAt
+            return if (!hasHistory && anchored != null && anchored in 1..now) {
+                minOf(computed, anchored)
+            } else computed
+        }
+        val activityById = items.associate { it.id to activityOf(it) }
         // Oldest activity first, so the longest-paused title is reminded
         // first when several are already overdue.
-        val ordered = items.sortedBy {
-            StaleWatchingReminderRules.lastActivityAt(it, history, now) ?: Long.MAX_VALUE
-        }
+        val ordered = items.sortedBy { activityById[it.id] ?: Long.MAX_VALUE }
         for (item in ordered) {
+            val activity = activityById[item.id]
             val due = StaleWatchingReminderRules.dueAt(
-                item, history, days, now, prunedSent[item.id]
+                item, historyByItem[item.id].orEmpty(), days, now,
+                prunedSent[item.id], activityOverride = activity,
             )
             if (due == null) {
                 if (persisted.remove(item.id) != null) persistedDirty = true
                 cancel(context, item.id, updatePersisted = false)
                 continue
             }
-            val activity = StaleWatchingReminderRules.lastActivityAt(item, history, now)
-                ?: continue
+            if (activity == null) continue
             val desired = ArmedStaleReminder(activity, days)
             val persistedArm = persisted[item.id]
                 ?.takeIf { it.activityAt == activity && it.days == days }
@@ -429,6 +486,8 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             items.map { if (it.id == id) it.copy(notificationsMuted = true) else it }
         }
         StaleWatchingReminderScheduler.cancel(context, id)
+        // Hunt9 #11: muting also cancels the airing alarm + snooze.
+        ReminderScheduler.cancelReminder(context, id)
         NotificationManagerCompat.from(context)
             .cancel(
                 reminderNotificationTag(REMINDER_NS_STALE, id),
@@ -455,7 +514,8 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
         val days = repo.loadStaleWatchingReminderDays()
         val sent = repo.loadStaleWatchingReminderSent()
         val now = System.currentTimeMillis()
-        if (!StaleWatchingReminderRules.shouldNotify(item, history, days, now, sent[id])) {
+        val anchored = StaleWatchingReminderScheduler.anchoredActivity(context, item, history, now)
+        if (!StaleWatchingReminderRules.shouldNotify(item, history, days, now, sent[id], anchored)) {
             // Not (or no longer) due — e.g. watched from a widget after
             // this alarm was armed. Reconcile so the next period is armed
             // from the new activity baseline.
@@ -466,11 +526,16 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             )
             return
         }
-        val activity = StaleWatchingReminderRules.lastActivityAt(item, history, now) ?: return
+        val activity = anchored ?: return
         if (notify(context, item, history, now)) {
             // Consume the one reminder for this stale period only once it
             // actually posted; a permission-off firing stays deliverable.
             repo.saveStaleWatchingReminderSent(sent + (id to activity))
+        } else {
+            // Hunt9 #12: permission-off firing used to consume the
+            // alarm with no re-arm until app open/boot. Re-check in
+            // 6 h so granting permission in Settings still delivers.
+            StaleWatchingReminderScheduler.scheduleRecheck(context, id, now)
         }
     }
 
@@ -502,8 +567,9 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             context,
             reminderRedactionRequired(context),
             title = context.getString(R.string.stale_reminder_title, item.title),
-            text = context.getString(
-                R.string.stale_reminder_body,
+            text = context.resources.getQuantityString(
+                R.plurals.stale_reminder_body_plural,
+                pausedDays,
                 pausedDays,
                 item.watchedEpisodes,
                 item.totalEpisodes,

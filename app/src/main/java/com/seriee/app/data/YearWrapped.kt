@@ -63,7 +63,10 @@ object YearWrappedCalculator {
         zone: ZoneId = ZoneId.systemDefault()
     ): List<Int> {
         val currentYear = Instant.ofEpochMilli(now).atZone(zone).year
-        val years = history.mapNotNull { event -> localDate(event, zone)?.year }
+        // Hunt10 M1: no next-year Wrapped from future-dated events.
+        val years = history.filter { it.watchedAt in 1..now }
+            .mapNotNull { event -> localDate(event, zone)?.year }
+            .filter { it <= currentYear }
             .toSortedSet(reverseOrder())
         years += currentYear
         return years.toList()
@@ -73,17 +76,32 @@ object YearWrappedCalculator {
         items: List<MediaItem>,
         history: List<WatchEvent>,
         year: Int,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Long = System.currentTimeMillis()
     ): YearWrapped {
-        val byId = items.associateBy { it.id }
-        val dated = history.mapNotNull { event ->
+        // Duplicate library ids: first wins deterministically.
+        val byId = items.groupBy { it.id }.mapValues { it.value.first() }
+        val dated = history.filter { it.watchedAt in 1..now }.mapNotNull { event ->
             val date = localDate(event, zone) ?: return@mapNotNull null
             if (date.year != year) null else date to event
         }
+        // Hunt10 M5: retention trimming (365 days) truncates past
+        // years even far under the event cap. A year is possibly
+        // truncated when it is not the current year and retained
+        // history does not reach back to its start, or the cap is
+        // saturated.
+        val currentYear = Instant.ofEpochMilli(now).atZone(zone).year
+        val earliestRetained = history.filter { it.watchedAt in 1..now }
+            .minOfOrNull { it.watchedAt }
+        val yearStart = LocalDate.of(year, 1, 1).atStartOfDay(zone)
+            .toInstant().toEpochMilli()
+        val mayBeTruncated = history.size >= WatchHistoryRules.MAX_EVENTS ||
+            (year < currentYear &&
+                (earliestRetained == null || earliestRetained > yearStart))
         if (dated.isEmpty()) {
             return YearWrapped(
                 year = year,
-                historyMayBeTruncated = history.size >= WatchHistoryRules.MAX_EVENTS
+                historyMayBeTruncated = mayBeTruncated
             )
         }
 
@@ -125,12 +143,22 @@ object YearWrappedCalculator {
         }
 
         val activeDays = watchesByDay.keys.sorted()
-        var longestStreak = 1
-        var streak = 1
-        for (i in 1 until activeDays.size) {
-            streak = if (activeDays[i] == activeDays[i - 1].plusDays(1)) streak + 1 else 1
-            if (streak > longestStreak) longestStreak = streak
+        // Hunt10 M5: a streak crossing the year boundary counts its
+        // full run for the year it touches, using adjacent years'
+        // retained days as context (activeDays stays in-year).
+        val contextDays = history.filter { it.watchedAt in 1..now }
+            .mapNotNull { localDate(it, zone) }.toSortedSet()
+        var longestStreak = 0
+        var streak = 0
+        var previousDay: LocalDate? = null
+        for (day in contextDays) {
+            streak = if (previousDay != null && day == previousDay.plusDays(1)) {
+                streak + 1
+            } else 1
+            if (day.year == year && streak > longestStreak) longestStreak = streak
+            previousDay = day
         }
+        if (longestStreak == 0 && activeDays.isNotEmpty()) longestStreak = 1
 
         // Ties resolve to the earliest month/day so the recap is stable.
         var busiestMonth = 0
@@ -191,12 +219,27 @@ object YearWrappedCalculator {
             busiestDayWatches = clampInt(busiestDayEntry?.value ?: 0L),
             topTitles = topTitles,
             topGenres = topGenres,
-            completedTitles = watchedItems.count { it.status == WatchStatus.Completed },
+            // Completed IN this year: a finale-reaching event in the
+            // year, not today's status projected backwards.
+            completedTitles = dated.mapNotNull { (_, event) ->
+                val item = byId[event.itemId] ?: return@mapNotNull null
+                if (event.type == MediaType.Movie) {
+                    return@mapNotNull event.itemId
+                }
+                val season = item.effectiveSeasons.firstOrNull {
+                    it.number.coerceAtLeast(1) == event.season.coerceAtLeast(1)
+                } ?: return@mapNotNull null
+                if (item.status == WatchStatus.Completed ||
+                    (season.totalEp > 1 && event.episode >= season.totalEp)
+                ) {
+                    event.itemId
+                } else null
+            }.distinct().size,
             averageRating = if (ratings.isEmpty()) 0f
             else (ratings.sum().toFloat() / ratings.size * 10f).roundToInt() / 10f,
             ratedTitles = ratings.size,
             eventCount = dated.size,
-            historyMayBeTruncated = history.size >= WatchHistoryRules.MAX_EVENTS
+            historyMayBeTruncated = mayBeTruncated
         )
     }
 

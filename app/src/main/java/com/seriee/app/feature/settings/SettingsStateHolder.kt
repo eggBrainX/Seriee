@@ -202,9 +202,10 @@ internal class SettingsStateHolder(
     val chartGridColumns: Int get() = _chartGridColumns.value
 
     fun setChartGridColumns(value: Int) {
-        if (_chartGridColumns.value == value) return
-        _chartGridColumns.value = value
-        repo.saveChartGridColumns(value)
+        // UI state must match the persisted coerced value (hunt10 L6).
+        val coerced = com.seriee.app.data.chartGridColumns(value)
+        _chartGridColumns.value = coerced
+        repo.saveChartGridColumns(coerced)
     }
 
     /** Pager index the app should open on, resolving the LastUsed choice. */
@@ -236,73 +237,61 @@ internal class SettingsStateHolder(
     }
 
     fun setStartTab(value: StartTab) {
-        if (_startTab.value == value) return
         _startTab.value = value
         repo.saveStartTab(value)
     }
 
     fun setFabStyle(value: FabStyle) {
-        if (_fabStyle.value == value) return
         _fabStyle.value = value
         repo.saveFabStyle(value)
     }
 
     fun setHapticsEnabled(value: Boolean) {
-        if (_hapticsEnabled.value == value) return
         _hapticsEnabled.value = value
         repo.saveHapticsEnabled(value)
     }
 
     fun setReduceMotion(value: Boolean) {
-        if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
     }
 
     fun setPosterAccent(value: Boolean) {
-        if (_posterAccent.value == value) return
         _posterAccent.value = value
         repo.savePosterAccent(value)
     }
 
     fun setAnimatedPoster(value: Boolean) {
-        if (_animatedPoster.value == value) return
         _animatedPoster.value = value
         repo.saveAnimatedPoster(value)
     }
 
     fun setSettingsTilesEnabled(value: Boolean) {
-        if (_settingsTilesEnabled.value == value) return
         _settingsTilesEnabled.value = value
         repo.saveSettingsTilesEnabled(value)
     }
 
     fun setHideTabsWhileScrolling(value: Boolean) {
-        if (_hideTabsWhileScrolling.value == value) return
         _hideTabsWhileScrolling.value = value
         repo.saveHideTabsWhileScrolling(value)
     }
 
     fun setDataSaver(value: Boolean) {
-        if (_dataSaver.value == value) return
         _dataSaver.value = value
         repo.saveDataSaver(value)
     }
 
     fun setComingSoonPeriodicCheck(value: Boolean) {
-        if (_comingSoonPeriodicCheck.value == value) return
         _comingSoonPeriodicCheck.value = value
         repo.saveComingSoonPeriodicCheck(value)
     }
 
     fun setUpdateWifiOnly(value: Boolean) {
-        if (_updateWifiOnly.value == value) return
         _updateWifiOnly.value = value
         repo.saveUpdateWifiOnly(value)
     }
 
     fun setUpdateAutoDownload(value: Boolean) {
-        if (_updateAutoDownload.value == value) return
         _updateAutoDownload.value = value
         repo.saveUpdateAutoDownload(value)
     }
@@ -314,16 +303,22 @@ internal class SettingsStateHolder(
     val posterLanguage: PosterLanguage get() = _posterLanguage.value
 
     fun setPosterLanguage(value: PosterLanguage) {
-        if (_posterLanguage.value == value) return
         _posterLanguage.value = value
         repo.savePosterLanguage(value)
     }
 
     private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
     val uiScalePercent: Int get() = _uiScalePercent.value
-    private val _tmdbKey = mutableStateOf("")
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _tmdbKeyState by lazy { mutableStateOf(repo.loadTmdbKey()) }
+    private val _tmdbKey get() = _tmdbKeyState
     val tmdbKey: String get() = _tmdbKey.value
-    private val _omdbKey = mutableStateOf("")
+
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _omdbKeyState by lazy { mutableStateOf(repo.loadOmdbKey()) }
+    private val _omdbKey get() = _omdbKeyState
     val omdbKey: String get() = _omdbKey.value
 
     /** True when the encrypted secret store was unavailable and keys are
@@ -333,7 +328,11 @@ internal class SettingsStateHolder(
 
 
     // F3: AniList sync token + outbound progress push.
-    private val _anilistToken = mutableStateOf("")
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _anilistTokenState by lazy { mutableStateOf(repo.loadAniListToken()) }
+    private val _anilistToken get() = _anilistTokenState
+
     val anilistToken: String get() = _anilistToken.value
 
     fun setAniListToken(value: String) {
@@ -364,7 +363,11 @@ internal class SettingsStateHolder(
     }
 
     // Trakt/Simkl import credentials (issue #402), same secret store.
-    private val _traktClientId = mutableStateOf("")
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _traktClientIdState by lazy { mutableStateOf(repo.loadTraktClientId()) }
+    private val _traktClientId get() = _traktClientIdState
+
     val traktClientId: String get() = _traktClientId.value
 
     fun setTraktClientId(value: String) {
@@ -372,7 +375,11 @@ internal class SettingsStateHolder(
         repo.saveTraktClientId(value.trim())
     }
 
-    private val _simklClientId = mutableStateOf("")
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _simklClientIdState by lazy { mutableStateOf(repo.loadSimklClientId()) }
+    private val _simklClientId get() = _simklClientIdState
+
     val simklClientId: String get() = _simklClientId.value
 
     fun setSimklClientId(value: String) {
@@ -380,7 +387,11 @@ internal class SettingsStateHolder(
         repo.saveSimklClientId(value.trim())
     }
 
-    private val _simklToken = mutableStateOf("")
+    // Lazy (hunt10 L6): secrets load on first use, not in the
+    // holder constructor blocking VM creation on Keystore/DataStore.
+    private val _simklTokenState by lazy { mutableStateOf(repo.loadSimklToken()) }
+    private val _simklToken get() = _simklTokenState
+
     val simklToken: String get() = _simklToken.value
 
     fun setSimklToken(value: String) {
@@ -408,7 +419,6 @@ internal class SettingsStateHolder(
     }
 
     fun setThemeMode(value: AppThemeMode) {
-        if (_themeMode.value == value) return
         _themeMode.value = value
         repo.saveTheme(_themeMode.value, _themeStyle.value)
         onThemeChanged()
@@ -448,14 +458,12 @@ internal class SettingsStateHolder(
     }
 
     fun setThemeStyle(value: AppThemeStyle) {
-        if (_themeStyle.value == value) return
         _themeStyle.value = value
         repo.saveTheme(_themeMode.value, _themeStyle.value)
         onThemeChanged()
     }
 
     fun setMetroAccent(value: MetroAccent) {
-        if (_metroAccent.value == value) return
         _metroAccent.value = value
         MetroColors.setAccent(value)
         repo.saveMetroAccent(value.name)
@@ -463,7 +471,6 @@ internal class SettingsStateHolder(
     }
 
     fun setCyberAccent(value: CyberAccent) {
-        if (_cyberAccent.value == value) return
         _cyberAccent.value = value
         CyberColors.setAccent(value)
         repo.saveCyberAccent(value.name)
@@ -471,7 +478,6 @@ internal class SettingsStateHolder(
     }
 
     fun setNeoTone(value: NeoTone) {
-        if (_neoTone.value == value) return
         _neoTone.value = value
         NeoBrutalistColors.setTone(value)
         repo.saveNeoTone(value.name)
@@ -503,11 +509,8 @@ internal class SettingsStateHolder(
     /** Glass and high contrast are two different surface treatments. */
     fun setCustomGlass(value: Boolean) {
         _customGlass.value = value
-        repo.saveCustomGlass(value)
-        if (value && _customHighContrast.value) {
-            _customHighContrast.value = false
-            repo.saveCustomHighContrast(false)
-        }
+        if (value) _customHighContrast.value = false
+        repo.saveCustomGlassContrast(value, _customHighContrast.value)
         ensureCustomStyle()
         onThemeChanged()
     }
@@ -515,11 +518,8 @@ internal class SettingsStateHolder(
     /** Neo-Brutalist treatment; mutually exclusive with glass surfaces. */
     fun setCustomHighContrast(value: Boolean) {
         _customHighContrast.value = value
-        repo.saveCustomHighContrast(value)
-        if (value && _customGlass.value) {
-            _customGlass.value = false
-            repo.saveCustomGlass(false)
-        }
+        if (value) _customGlass.value = false
+        repo.saveCustomGlassContrast(_customGlass.value, value)
         ensureCustomStyle()
         onThemeChanged()
     }
@@ -594,8 +594,19 @@ internal class SettingsStateHolder(
                 return@launch
             }
             val old = _customExtras.value.imagePath
-            updateCustomExtras(switchToCustom = false) { it.copy(imagePath = saved, imageEnabled = true) }
-            if (old != null && old != saved) deleteBackdropFile(app, old)
+            val next = _customExtras.value.copy(
+                imagePath = saved, imageEnabled = true
+            )
+            _customExtras.value = next
+            // Delete the old file only after the extras change is
+            // durable (hunt10 L6).
+            val committed = withContext(Dispatchers.IO) {
+                repo.saveCustomExtrasCommit(next)
+            }
+            onThemeChanged()
+            if (committed && old != null && old != saved) {
+                withContext(Dispatchers.IO) { deleteBackdropFile(app, old) }
+            }
         }
     }
 
@@ -606,8 +617,16 @@ internal class SettingsStateHolder(
         backgroundImportJob = null
         _backgroundImporting.value = false
         val old = _customExtras.value.imagePath
-        updateCustomExtras(switchToCustom = false) { it.copy(imagePath = null, imageEnabled = false) }
-        if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }
+        val next = _customExtras.value.copy(
+            imagePath = null, imageEnabled = false
+        )
+        _customExtras.value = next
+        onThemeChanged()
+        scope.launch(Dispatchers.IO) {
+            if (repo.saveCustomExtrasCommit(next) && old != null) {
+                deleteBackdropFile(app, old)
+            }
+        }
     }
 
     /** Clears every per-token colour override but keeps the picked image. */
@@ -666,16 +685,23 @@ internal class SettingsStateHolder(
         // JPEG; opaque photos stay compact JPEG.
         val transparent = bitmap.hasAlpha() && hasTransparentPixel(bitmap)
         val dir = java.io.File(app.filesDir, "theme").apply { mkdirs() }
+        // UUID name: same-millisecond imports cannot collide.
         val file = java.io.File(
             dir,
-            "background-${System.currentTimeMillis()}." + if (transparent) "png" else "jpg"
+            "background-${java.util.UUID.randomUUID()}." +
+                if (transparent) "png" else "jpg"
         )
-        file.outputStream().use { out ->
+        val compressed = file.outputStream().use { out ->
             if (transparent) {
                 bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
             } else {
                 bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
             }
+        }
+        if (!compressed || file.length() == 0L) {
+            file.delete()
+            bitmap.recycle()
+            error("compress failed")
         }
         bitmap.recycle()
         return file.absolutePath
@@ -717,14 +743,12 @@ internal class SettingsStateHolder(
     }
 
     fun setStaleWatchingReminderEnabled(value: Boolean) {
-        if (_staleWatchingReminderEnabled.value == value) return
         _staleWatchingReminderEnabled.value = value
         repo.saveStaleWatchingReminderEnabled(value)
     }
 
     fun setStaleWatchingReminderDays(days: Int) {
         val coerced = days.coerceIn(1, 90)
-        if (_staleWatchingReminderDays.value == coerced) return
         _staleWatchingReminderDays.value = coerced
         repo.saveStaleWatchingReminderDays(coerced)
     }
@@ -815,7 +839,6 @@ internal class SettingsStateHolder(
     }
 
     fun setAppLockTimeout(value: AppLockTimeout) {
-        if (_appLockTimeout.value == value) return
         _appLockTimeout.value = value
         repo.saveAppLockTimeout(value)
     }
@@ -856,11 +879,44 @@ internal class SettingsStateHolder(
         )
     )
 
-    /** Applies a pasted theme code. Returns false when the text is not a theme. */
-    fun applyThemeCode(raw: String?): Boolean {
-        // Sparse codes leave unmentioned core fields at current values.
-        val preset = ThemePresetCodec.decode(raw, currentThemePreset())
-            ?: return false
+    /**
+     * Applies a pasted theme code in ONE atomic snapshot (hunt10
+     * H5). [preserveUnrelated] is the gallery path: presets carry
+     * defaults for fields the gallery never shows, so Neo/Metro/
+     * Cyber accents, Reduce Transparency and backdrop tuning keep
+     * the user's current values instead of resetting.
+     * Returns false when the text is not a theme.
+     */
+    fun applyThemeCode(
+        raw: String?,
+        preserveUnrelated: Boolean = false,
+    ): Boolean {
+        val decoded = ThemePresetCodec.decode(raw) ?: return false
+        val current = _customExtras.value
+        val preset = if (preserveUnrelated) {
+            decoded.copy(
+                neoTone = _neoTone.value.name,
+                metroAccent = _metroAccent.value.name,
+                cyberAccent = _cyberAccent.value.name,
+                reduceTransparency = _reduceTransparency.value,
+                extras = decoded.extras.copy(
+                    imageDim = current.imageDim,
+                    imageBlur = current.imageBlur,
+                    surfaceOpacity = current.surfaceOpacity,
+                ),
+            )
+        } else {
+            // Sparse codes leave unmentioned core fields at current values.
+            ThemePresetCodec.decode(raw, currentThemePreset()) ?: decoded
+        }
+        // A code never carries the image file, so keep the one
+        // already on this device.
+        val extras = preset.extras.copy(
+            imagePath = current.imagePath,
+            imageEnabled = current.imageEnabled
+        )
+        if (!repo.saveThemePresetAtomic(preset, extras)) return false
+
         _themeMode.value = preset.mode
         _themeStyle.value = preset.style
         _customAccent.value = Color(preset.accent.toInt())
@@ -873,42 +929,23 @@ internal class SettingsStateHolder(
         NeoTone.fromName(preset.neoTone).let { tone ->
             _neoTone.value = tone
             NeoBrutalistColors.setTone(tone)
-            repo.saveNeoTone(tone.name)
         }
         MetroAccent.fromName(preset.metroAccent).let { accent ->
             _metroAccent.value = accent
             MetroColors.setAccent(accent)
-            repo.saveMetroAccent(accent.name)
         }
         CyberAccent.fromName(preset.cyberAccent).let { accent ->
             _cyberAccent.value = accent
             CyberColors.setAccent(accent)
-            repo.saveCyberAccent(accent.name)
         }
-        repo.saveTheme(preset.mode, preset.style)
-        repo.saveCustomAccent(_customAccent.value.toArgb())
-        repo.saveCustomBackground(
-            _customBackgroundStart.value.toArgb(),
-            _customBackgroundEnd.value.toArgb()
-        )
-        repo.saveCustomGradient(preset.gradient)
-        repo.saveCustomGlass(preset.glass)
-        repo.saveCustomHighContrast(preset.highContrast)
-        repo.saveReduceTransparency(preset.reduceTransparency)
-        // A code never carries the image file, so keep the one already on this device.
-        val current = _customExtras.value
-        _customExtras.value = preset.extras.copy(
-            imagePath = current.imagePath,
-            imageEnabled = current.imageEnabled
-        )
-        repo.saveCustomExtras(_customExtras.value)
-        // Settings the code carries (hunt4-I); absent fields leave the
-        // receiver's own values untouched.
-        preset.posterAccent?.let { setPosterAccent(it) }
-        preset.animatedPoster?.let { setAnimatedPoster(it) }
-        preset.dataSaver?.let { setDataSaver(it) }
-        preset.uiScalePercent?.let { setUiScalePercent(it) }
-        preset.reduceMotion?.let { setReduceMotion(it) }
+        _customExtras.value = extras
+        preset.posterAccent?.let { _posterAccent.value = it }
+        preset.animatedPoster?.let { _animatedPoster.value = it }
+        preset.dataSaver?.let { _dataSaver.value = it }
+        preset.uiScalePercent?.let {
+            _uiScalePercent.value = it.coerceIn(85, 125)
+        }
+        preset.reduceMotion?.let { _reduceMotion.value = it }
         onThemeChanged()
         return true
     }
@@ -926,7 +963,6 @@ internal class SettingsStateHolder(
     }
 
     fun setLibraryViewMode(mode: LibraryViewMode) {
-        if (_libraryViewMode.value == mode) return
         _libraryViewMode.value = mode
         repo.saveLibraryViewMode(mode)
     }
@@ -942,15 +978,15 @@ internal class SettingsStateHolder(
 
     fun setUiScalePercent(value: Int) {
         val coerced = value.coerceIn(85, 125)
-        if (_uiScalePercent.value == coerced) return
         _uiScalePercent.value = coerced
         repo.saveUiScalePercent(coerced)
     }
 
     fun setLanguage(value: AppLanguage) {
-        if (_language.value == value) return
+        val unchanged = _language.value == value
         _language.value = value
         repo.saveLanguage(value)
+        if (unchanged) return
         val locales = if (value.tag.isBlank()) {
             LocaleListCompat.getEmptyLocaleList()
         } else {

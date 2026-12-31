@@ -12,6 +12,7 @@
     <exclude domain="sharedpref" path="seriee_device_local.xml" />
     <!-- Random Pick picks are keyed by this device's appWidgetIds. -->
     <exclude domain="sharedpref" path="random_pick_widgets.xml" />
+    <exclude domain="sharedpref" path="spin_wheel.xml" />
     <!-- Secrets now live in a DataStore file (AES-GCM ciphertext, or plaintext
          in the recorded fallback): same never-back-up rule as the legacy file. -->
     <exclude domain="file" path="datastore/secrets.preferences_pb" />

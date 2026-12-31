@@ -282,8 +282,10 @@ class SerieeRepository(context: Context) {
         synchronized(SerieeRepository) {
             val path = appContext.filesDir.absolutePath
             if (seededPath == path) return
-            seededPath = path
-            runCatching { hook(this) }
+            // Mark seeded only after the hook succeeds: a throwing
+            // hook must be retried by the next repository (hunt10 L9).
+            val ok = runCatching { hook(this) }.isSuccess
+            if (ok) seededPath = path
         }
     }
 
@@ -1869,6 +1871,9 @@ class SerieeRepository(context: Context) {
     fun loadThemeMode(): AppThemeMode {
         val stored = prefs.safeGetString(KEY_THEME_MODE, null)
         if (stored != null) return AppThemeMode.fromName(stored)
+        // Partial restore (style stored, mode not): default mode,
+        // not a legacy-derived half (hunt10 L9).
+        if (prefs.contains(KEY_THEME_STYLE)) return AppThemeMode.System
         val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeMode.System
         return LegacyThemeMap.migrate(legacy).first
     }
@@ -1881,6 +1886,7 @@ class SerieeRepository(context: Context) {
     fun loadThemeStyle(): AppThemeStyle {
         val stored = prefs.safeGetString(KEY_THEME_STYLE, null)
         if (stored != null) return AppThemeStyle.fromName(stored)
+        if (prefs.contains(KEY_THEME_MODE)) return AppThemeStyle.Classic
         val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeStyle.Classic
         return LegacyThemeMap.migrate(legacy).second
     }
@@ -1958,15 +1964,22 @@ class SerieeRepository(context: Context) {
     }
 
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
-    fun loadCustomAccent(): Int = prefs.safeGetInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
+    fun loadCustomAccent(): Int =
+        opaqueArgb(prefs.safeGetInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt()))
 
     fun saveCustomAccent(argb: Int) {
         prefs.edit().putInt(KEY_CUSTOM_ACCENT, argb).apply()
     }
 
     /** Custom gradient stops, stored as ARGB. */
-    fun loadCustomBackgroundStart(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt())
-    fun loadCustomBackgroundEnd(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt())
+    fun loadCustomBackgroundStart(): Int =
+        opaqueArgb(prefs.safeGetInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt()))
+    fun loadCustomBackgroundEnd(): Int =
+        opaqueArgb(prefs.safeGetInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt()))
+
+    /** Alpha-0 stored colours are invisible; clamp opaque (hunt10 L9). */
+    private fun opaqueArgb(argb: Int): Int =
+        if (argb ushr 24 == 0) argb or 0xFF000000.toInt() else argb
 
     fun saveCustomBackground(start: Int, end: Int) {
         prefs.edit()
@@ -2004,6 +2017,50 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_CUSTOM_EXTRAS, extras.toJson()).apply()
     }
 
+    /** Durable extras save; backdrop file deletion waits for this. */
+    fun saveCustomExtrasCommit(extras: CustomThemeExtras): Boolean =
+        prefs.edit().putString(KEY_CUSTOM_EXTRAS, extras.toJson()).commit()
+
+    /** Glass/high-contrast mutual exclusion in ONE snapshot. */
+    fun saveCustomGlassContrast(glass: Boolean, highContrast: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_CUSTOM_GLASS, glass)
+            .putBoolean(KEY_CUSTOM_HIGH_CONTRAST, highContrast)
+            .apply()
+    }
+
+    /**
+     * Whole theme preset in ONE editor commit (hunt10 H5): a kill
+     * mid-apply can no longer leave half the sender's theme durable.
+     */
+    fun saveThemePresetAtomic(
+        preset: ThemePreset,
+        extras: CustomThemeExtras,
+    ): Boolean {
+        val editor = prefs.edit()
+            .putString(KEY_THEME_MODE, preset.mode.name)
+            .putString(KEY_THEME_STYLE, preset.style.name)
+            .putString(KEY_NEO_TONE, preset.neoTone)
+            .putString(KEY_METRO_ACCENT, preset.metroAccent)
+            .putString(KEY_CYBER_ACCENT, preset.cyberAccent)
+            .putInt(KEY_CUSTOM_ACCENT, preset.accent.toInt())
+            .putInt(KEY_CUSTOM_BG_START, preset.backgroundStart.toInt())
+            .putInt(KEY_CUSTOM_BG_END, preset.backgroundEnd.toInt())
+            .putBoolean(KEY_CUSTOM_GRADIENT, preset.gradient)
+            .putBoolean(KEY_CUSTOM_GLASS, preset.glass)
+            .putBoolean(KEY_CUSTOM_HIGH_CONTRAST, preset.highContrast)
+            .putBoolean(KEY_REDUCE_TRANSPARENCY, preset.reduceTransparency)
+            .putString(KEY_CUSTOM_EXTRAS, extras.toJson())
+        preset.posterAccent?.let { editor.putBoolean(KEY_POSTER_ACCENT, it) }
+        preset.animatedPoster?.let { editor.putBoolean(KEY_ANIMATED_POSTER, it) }
+        preset.dataSaver?.let { editor.putBoolean(KEY_DATA_SAVER, it) }
+        preset.uiScalePercent?.let {
+            editor.putInt(KEY_UI_SCALE_PERCENT, it.coerceIn(85, 125))
+        }
+        preset.reduceMotion?.let { editor.putBoolean(KEY_REDUCE_MOTION, it) }
+        return editor.commit()
+    }
+
     /** Immersive mode: hide the system status bar while Seriee is open (on by default). */
     fun loadHideStatusBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_STATUS_BAR, true)
 
@@ -2026,16 +2083,37 @@ class SerieeRepository(context: Context) {
         ),
     )
 
-    fun saveAutomationConfig(config: AutomationConfig) {
-        // Commit, not apply (hunt5 D-L7): the acted records must be
-        // durable once the item changes they describe are, or a
-        // swipe-kill in between lets the next cold start redo a
-        // change the user manually undid.
-        prefs.edit()
-            .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
-            .putString(KEY_AUTOMATION_RULES, config.encodeRules())
-            .putString(KEY_AUTOMATION_ACTED, config.encodeActed())
-            .commit()
+    fun saveAutomationConfig(
+        config: AutomationConfig,
+        mergeActed: Boolean = false,
+    ): Boolean {
+        // Hunt9 #14: a widget automation pass saves acted records
+        // behind the ViewModel's cached config; the next in-app save
+        // overwrote them. Run saves merge acted records with disk
+        // (newest per rule+item wins) under a lock. Toggle/restore
+        // saves replace, so explicit clearing still works.
+        synchronized(AUTOMATION_CONFIG_LOCK) {
+            val effective = if (mergeActed) {
+                val disk = loadAutomationConfig()
+                val merged = (disk.acted + config.acted)
+                    .groupBy { it.rule to it.itemId }
+                    .values.map { records ->
+                        records.maxByOrNull { it.actedAtMillis }!!
+                    }.toSet()
+                config.copy(
+                    masterEnabled = disk.masterEnabled,
+                    enabledRules = disk.enabledRules,
+                    acted = merged,
+                )
+            } else config
+            // Commit, not apply (hunt5 D-L7), and report the result
+            // instead of ignoring it (hunt9 #21).
+            return prefs.edit()
+                .putBoolean(KEY_AUTOMATION_MASTER, effective.masterEnabled)
+                .putString(KEY_AUTOMATION_RULES, effective.encodeRules())
+                .putString(KEY_AUTOMATION_ACTED, effective.encodeActed())
+                .commit()
+        }
     }
 
     fun loadAutomationLog(): List<AutomationLogEntry> =
@@ -2112,7 +2190,7 @@ class SerieeRepository(context: Context) {
             val json = JSONObject(raw)
             buildMap {
                 val keys = json.keys()
-                while (keys.hasNext()) {
+                while (keys.hasNext() && size < 1000) {
                     val id = keys.next()
                     val activityAt = json.optLong(id, 0L)
                     if (id.isNotBlank() && activityAt > 0L) put(id, activityAt)
@@ -2122,15 +2200,30 @@ class SerieeRepository(context: Context) {
     }
 
     fun saveStaleWatchingReminderSent(sent: Map<String, Long>) {
-        val json = JSONObject()
+        // Hunt9 #11: two alarms firing concurrently read-modify-wrote
+        // the whole map and one marker was lost. Merge under a lock,
+        // keeping the newest marker per title (markers only move
+        // forward for a stale period).
+        synchronized(STALE_SENT_LOCK) {
+        val merged = loadStaleWatchingReminderSent().toMutableMap()
         sent.forEach { (id, activityAt) ->
-            if (id.isNotBlank() && activityAt > 0L) json.put(id, activityAt)
+            if (id.isNotBlank() && activityAt > 0L) {
+                merged[id] = maxOf(merged[id] ?: 0L, activityAt)
+            }
         }
+        val json = JSONObject()
+        // Cap growth from markers of long-deleted titles (merge
+        // semantics above mean pruning cannot remove them).
+        merged.entries.sortedByDescending { it.value }.take(1000)
+            .forEach { (id, activityAt) ->
+                if (id.isNotBlank() && activityAt > 0L) json.put(id, activityAt)
+            }
         // Commit: the marker is what stops a second reminder for the
         // same stale period, so it must survive an immediate swipe-kill.
         deviceLocalPrefs.edit()
             .putString(KEY_STALE_REMINDER_SENT, json.toString())
             .commit()
+        }
     }
 
     /**
@@ -2148,23 +2241,30 @@ class SerieeRepository(context: Context) {
             val json = JSONObject(raw)
             fun counts(name: String): Map<String, Int> {
                 val obj = json.optJSONObject(name) ?: return emptyMap()
+                // Load caps (hunt10 M13): crafted files cannot load
+                // unbounded keys/counts into memory.
                 return buildMap {
                     val keys = obj.keys()
-                    while (keys.hasNext()) {
+                    var taken = 0
+                    while (keys.hasNext() && taken < MAX_FEEDBACK_SIGNALS) {
                         val key = keys.next()
                         val value = obj.optInt(key, 0)
-                        if (key.isNotBlank() && value > 0) put(key, value)
+                        if (key.isNotBlank() && value > 0) {
+                            put(key, value.coerceAtMost(10_000))
+                            taken++
+                        }
                     }
                 }
             }
             val skipped = json.optJSONArray("skipped")
             RecommendationFeedback(
+                // Insertion-ordered, newest last; cap keeps newest.
                 skippedKeys = buildSet {
                     if (skipped != null) {
-                        for (i in 0 until skipped.length()) {
-                            skipped.optString(i).takeIf { it.isNotBlank() }
-                                ?.let { add(it) }
+                        val all = (0 until skipped.length()).mapNotNull {
+                            skipped.optString(it).takeIf { k -> k.isNotBlank() }
                         }
+                        addAll(all.takeLast(MAX_SKIPPED_KEYS))
                     }
                 },
                 skippedTagCounts = counts("skippedTags"),
@@ -2192,8 +2292,10 @@ class SerieeRepository(context: Context) {
             .put(
                 "skipped",
                 org.json.JSONArray(
+                    // Recency eviction, not alphabetical (hunt10 M13):
+                    // skippedKeys is insertion-ordered.
                     feedback.skippedKeys.filter { it.isNotBlank() }
-                        .sorted().takeLast(MAX_SKIPPED_KEYS)
+                        .takeLast(MAX_SKIPPED_KEYS)
                 )
             )
             .put("skippedTags", countsJson(feedback.skippedTagCounts))
@@ -2217,7 +2319,7 @@ class SerieeRepository(context: Context) {
             val json = JSONObject(raw)
             buildMap {
                 val keys = json.keys()
-                while (keys.hasNext()) {
+                while (keys.hasNext() && size < MAX_DISMISSALS) {
                     val id = keys.next()
                     val parts = json.optString(id).split('|')
                     val snoozed = parts.getOrNull(0)?.toLongOrNull() ?: 0L
@@ -2232,7 +2334,12 @@ class SerieeRepository(context: Context) {
 
     fun saveUnfinishedDismissals(dismissals: Map<String, UnfinishedDismissal>) {
         val json = JSONObject()
-        dismissals.forEach { (id, dismissal) ->
+        dismissals.entries
+            .sortedByDescending {
+                maxOf(it.value.snoozedUntil, it.value.dismissedForActivityAt)
+            }
+            .take(MAX_DISMISSALS)
+            .forEach { (id, dismissal) ->
             if (id.isNotBlank() &&
                 (dismissal.snoozedUntil > 0L || dismissal.dismissedForActivityAt > 0L)
             ) {
@@ -3013,8 +3120,28 @@ class SerieeRepository(context: Context) {
     }
 
     // Daily streak. lastWatchDay is ISO yyyy-MM-dd; watchDays holds the last 7 activity days.
-    fun loadStreakDays(): Int =
+    fun loadStreakDays(): Int = StreakRules.currentStreak(
+        StreakState(
+            prefs.safeGetInt(KEY_STREAK_DAYS, 0),
+            loadBestStreak(),
+            loadLastWatchDay(),
+            emptySet(),
+        )
+    )
+
+    /** Raw stored streak without display expiry, for advance paths. */
+    private fun loadStreakDaysRaw(): Int =
         prefs.safeGetInt(KEY_STREAK_DAYS, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+
+    /** Recomputes + persists streak from history (undo/clear). */
+    fun recomputeStreakFromHistory(history: List<WatchEvent>): StreakState =
+        synchronized(writeLock) {
+            val next = StreakRules.fromHistory(history, loadBestStreak())
+            saveStreakLocked(
+                next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays
+            )
+            next
+        }
     fun loadBestStreak(): Int =
         prefs.safeGetInt(KEY_BEST_STREAK, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
     fun loadLastWatchDay(): String = prefs.safeGetString(KEY_LAST_WATCH_DAY, "") ?: ""
@@ -3056,7 +3183,7 @@ class SerieeRepository(context: Context) {
         synchronized(writeLock) {
             val next = StreakRules.advance(
                 StreakState(
-                    streakDays = loadStreakDays(),
+                    streakDays = loadStreakDaysRaw(),
                     bestStreak = loadBestStreak(),
                     lastWatchDay = loadLastWatchDay(),
                     watchDays = loadWatchDays(),
@@ -3084,7 +3211,8 @@ class SerieeRepository(context: Context) {
     }
 
     /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
-    fun loadWeeklyGoal(): Int = prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
+    fun loadWeeklyGoal(): Int =
+        prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL).coerceIn(1, 99)
 
     fun saveWeeklyGoal(goal: Int) {
         prefs.edit().putInt(KEY_WEEKLY_GOAL, goal.coerceIn(1, 99)).apply()
@@ -3108,7 +3236,7 @@ class SerieeRepository(context: Context) {
      * pre-migration theme on the next read.
      */
     fun resetAppearanceToDefaults() {
-        prefs.edit()
+        val committed = prefs.edit()
             .putString(KEY_THEME_MODE, AppThemeMode.System.name)
             .putString(KEY_THEME_STYLE, AppThemeStyle.Classic.name)
             .remove(KEY_THEME)
@@ -3131,13 +3259,14 @@ class SerieeRepository(context: Context) {
             .remove(KEY_UI_SCALE_PERCENT)
             .remove(KEY_BATTERY_AMOLED)
             .commit()
-        // The picked background image lives in files/theme; extras no
-        // longer reference it, and the file itself must not linger as a
-        // crash suspect or dead weight.
+        // Delete backdrop files only when the reset actually
+        // persisted (hunt10 L9); otherwise stored extras would point
+        // at deleted files. Recursive: nested files count too.
+        if (!committed) return
         runCatching {
             java.io.File(appContext.filesDir, "theme")
-                .listFiles()
-                ?.forEach { if (it.isFile) it.delete() }
+                .walkBottomUp()
+                .forEach { if (it.isFile) it.delete() }
         }
     }
 
@@ -3267,6 +3396,7 @@ class SerieeRepository(context: Context) {
         put("scheduleManual", m.scheduleManual)
         put("scheduleCheckedAt", m.scheduleCheckedAt)
         put("reminderEnabled", m.reminderEnabled)
+        put("reminderOptOut", m.reminderOptOut)
         val tagsArr = JSONArray()
         m.tags.forEach { tagsArr.put(it) }
         put("tags", tagsArr)
@@ -3563,6 +3693,7 @@ class SerieeRepository(context: Context) {
             reminderEnabled = o.optBoolean("reminderEnabled", false) &&
                 (parsedSchedule.precision == SchedulePrecision.Exact ||
                     o.optBoolean("airingStarted", false)),
+            reminderOptOut = o.optBoolean("reminderOptOut", false),
             tags = parsedTags,
             rating = parsedRating,
             // Missing/invalid updatedAt must not read as "just edited":
@@ -3933,6 +4064,8 @@ class SerieeRepository(context: Context) {
     fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
     internal companion object {
+        private val STALE_SENT_LOCK = Any()
+        private val AUTOMATION_CONFIG_LOCK = Any()
         /**
          * The one repository instance the startup path shares
          * (Application accent seeding, MainActivity window background /
@@ -4079,6 +4212,7 @@ class SerieeRepository(context: Context) {
         const val KEY_RECOMMENDATION_FEEDBACK = "seriee_recommendation_feedback"
         const val KEY_UNFINISHED_DISMISSALS = "seriee_unfinished_dismissals"
         const val MAX_SKIPPED_KEYS = 500
+        const val MAX_DISMISSALS = 500
         const val MAX_FEEDBACK_SIGNALS = 200
         const val KEY_GRID = "seriee_grid"
         const val KEY_LIBRARY_VIEW_MODE = "seriee_library_view_mode"

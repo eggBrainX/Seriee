@@ -28,10 +28,17 @@ data class SeasonalSelection(val season: AnimeSeason, val year: Int) {
      * next year's WINTER, so WINTER 2027 follows FALL 2026.
      */
     fun shifted(steps: Int): SeasonalSelection {
-        val total = year * AnimeSeason.entries.size + season.ordinal + steps
+        // Long math + clamp: absurd years/steps cannot overflow
+        // into a wrapped-around selection (hunt10 L1).
+        val total = year.toLong() * AnimeSeason.entries.size +
+            season.ordinal + steps.toLong()
+        val clampedYear = Math.floorDiv(total, AnimeSeason.entries.size.toLong())
+            .coerceIn(1900L, 2200L)
         return SeasonalSelection(
-            season = AnimeSeason.entries[Math.floorMod(total, AnimeSeason.entries.size)],
-            year = Math.floorDiv(total, AnimeSeason.entries.size),
+            season = AnimeSeason.entries[
+                Math.floorMod(total, AnimeSeason.entries.size.toLong()).toInt()
+            ],
+            year = clampedYear.toInt(),
         )
     }
 
@@ -118,8 +125,8 @@ internal fun chartTagOptions(results: List<MetadataResult>): List<String> =
         .flatMap { it.allTagNames().asSequence() }
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-        .distinctBy { it.lowercase() }
-        .sortedBy { it.lowercase() }
+        .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        .sortedBy { it.lowercase(java.util.Locale.ROOT) }
         .toList()
 
 /** Narrows [results] by type and tag, preserving their existing order. */
@@ -163,16 +170,18 @@ internal fun chartBadge(
     isTopPopularity: Boolean,
     today: LocalDate = LocalDate.now(),
     viewedSelection: SeasonalSelection? = null,
+    now: Long = System.currentTimeMillis(),
 ): String? {
     if (isTopPopularity) return "TOP"
     // HOT only when the next episode is actually imminent (within a
     // week, not in the past and not months away) (#516).
     val zone = java.time.ZoneId.systemDefault()
-    val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    // Hunt10 L2: HOT is the next 7 calendar days from NOW — an
+    // episode that aired this morning is not "not in the past", and
+    // a fixed 7x24h window drifts across DST.
+    val hotUntil = today.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
     val nextAirAt = result.nextAirAt
-    if (nextAirAt != null && nextAirAt >= todayStart &&
-        nextAirAt <= todayStart + 7L * 24 * 60 * 60 * 1000
-    ) {
+    if (nextAirAt != null && nextAirAt >= now && nextAirAt <= hotUntil) {
         return "HOT"
     }
     val released = result.releaseAt?.let {
@@ -198,7 +207,8 @@ internal fun chartBadge(
 
 /** `★ 8.4` for AniList's 0-100 score, one decimal and locale-independent; null when unrated. */
 internal fun chartScoreLabel(score: Int): String? =
-    if (score <= 0) null else "★ ${String.format(java.util.Locale.US, "%.1f", score / 10.0)}"
+    if (score <= 0) null
+    else "★ ${String.format(java.util.Locale.US, "%.1f", score.coerceAtMost(100) / 10.0)}"
 
 /** Chart grid columns: only 2 or 3 are valid; anything else falls back to 3. */
 internal fun chartGridColumns(stored: Int): Int = if (stored == 2) 2 else 3

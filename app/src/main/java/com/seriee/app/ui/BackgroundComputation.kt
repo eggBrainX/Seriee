@@ -103,7 +103,11 @@ internal fun <T> rememberBackgroundComputed(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            result = key to result?.second
+            // Hunt10 L7: do NOT settle this key with the stale
+            // result — pending stays true, so callers dim it and
+            // share actions stay disabled instead of presenting
+            // stale numbers as current. No retry loop: the effect
+            // only reruns when inputs change.
             return@LaunchedEffect
         }
         ComputationCache.put(slot, key, computed)

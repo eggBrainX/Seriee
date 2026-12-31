@@ -25,12 +25,23 @@ import com.seriee.app.widget.SerieeWidgetProvider
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Hunt9 #9: timezone / clock changes re-arm too — MorningOf /
+        // DayBefore targets and weekly projections are computed in
+        // local time, so travelling must not keep the old zone's
+        // absolute instant until the next app open.
         if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED &&
-            intent.action != ACTION_EXACT_ALARM_PERMISSION_CHANGED
+            intent.action != ACTION_EXACT_ALARM_PERMISSION_CHANGED &&
+            intent.action != Intent.ACTION_TIMEZONE_CHANGED &&
+            intent.action != Intent.ACTION_TIME_CHANGED
         ) {
             return
         }
+        // Catch-up notices only after boot/update: re-running them on
+        // an exact-alarm-permission or timezone change re-notified
+        // episodes the user was already told about (hunt9 #1).
+        val catchUp = intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         val appContext = context.applicationContext
         val pending = goAsync()
         Thread {
@@ -54,19 +65,37 @@ class BootReceiver : BroadcastReceiver() {
                     // Catch-up: an episode that aired while the device was
                     // off (or the alarm was missed) still gets one notice,
                     // and the weekly chain above is already re-armed.
-                    if (item.reminderEnabled && !item.notificationsMuted &&
+                    if (catchUp && item.reminderEnabled && !item.notificationsMuted &&
                         com.seriee.app.data.OngoingSeasonRules.missedEpisode(item, now)
                     ) {
                         val season = com.seriee.app.data.OngoingSeasonRules.reminderSeason(item)
                         val key = "${item.id}:${season?.number}:${item.nextEpisode}:${item.lastAiredEpisode}"
+                        // Hunt9 #1: one marker PER title/episode, not a
+                        // single global slot every title overwrote.
+                        // Send first, then commit the marker: a kill in
+                        // between can duplicate one notice, never lose it.
                         val prefs = appContext.getSharedPreferences("reminder_catchup", Context.MODE_PRIVATE)
-                        if (prefs.getString("last", null) != key) {
-                            prefs.edit().putString("last", key).apply()
-                            ReminderScheduler.sendImmediateNotification(
+                        val seen = prefs.getStringSet("seen", emptySet())?.toMutableSet()
+                            ?: mutableSetOf()
+                        // Migrate the old single-slot marker.
+                        prefs.getString("last", null)?.let { seen += it }
+                        if (key !in seen) {
+                            val posted = ReminderScheduler.sendImmediateNotification(
                                 appContext, item.title,
                                 appContext.getString(com.seriee.app.R.string.reminder_catchup_body, item.title),
                                 item.id,
                             )
+                            if (posted) {
+                                seen += key
+                                // Bound growth: keep the newest markers
+                                // for live titles only.
+                                val live = items.mapTo(HashSet()) { it.id }
+                                val pruned = seen.filter { marker ->
+                                    marker.substringBefore(':') in live
+                                }.takeLast(500).toSet()
+                                prefs.edit().putStringSet("seen", pruned)
+                                    .remove("last").commit()
+                            }
                         }
                     }
                 }
@@ -88,6 +117,9 @@ class BootReceiver : BroadcastReceiver() {
                 // Re-arms the shared daily refresh alarm and re-renders any
                 // placed widgets with current data.
                 SerieeWidgetProvider.notifyChanged(appContext)
+                // Daily Coming Soon check alarm does not survive
+                // reboot/update either (hunt9 #16).
+                ComingSoonPeriodicScheduler.sync(appContext)
             } catch (err: Throwable) {
                 AppLogger.w("Reminder", "Failed to reschedule after boot/update", err)
             } finally {

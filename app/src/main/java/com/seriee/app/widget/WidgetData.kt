@@ -274,14 +274,19 @@ object WidgetData {
         val byId = items.associateBy { it.id }
         val counts = episodesThisWeek(history, now, zone, firstDay)
         val minutes = history
-            .filter { it.watchedAt in weekRange(now, zone, firstDay) }
+            .filter { it.watchedAt in weekRange(now, zone, firstDay) && it.watchedAt <= now }
             .sumOf { event ->
+                // Movies use the movie default, not 24 min; corrupt
+                // counts drop; Long math saturates (hunt10 M7).
                 val duration = byId[event.itemId]?.episodeDurationMin?.takeIf { it > 0 }
-                    ?: InsightsCalculator.MINUTES_PER_EPISODE
-                if (event.count <= 0) 0 else event.count * duration
-            }
+                    ?: if (event.type == MediaType.Movie) {
+                        InsightsCalculator.MINUTES_PER_MOVIE
+                    } else InsightsCalculator.MINUTES_PER_EPISODE
+                (event.count.takeIf { it > 0 } ?: 0).toLong() * duration
+            }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return WeeklyStats(
-            totalEpisodes = counts.sum(),
+            totalEpisodes = counts.sumOf { it.toLong() }
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             estimatedMinutes = minutes,
             streakDays = streakDays,
             dailyCounts = counts,
@@ -297,13 +302,18 @@ object WidgetData {
     ): List<Int> {
         val today = dateOf(now, zone)
         val monday = today.minusDays(((today.dayOfWeek.value - firstDay.value + 7) % 7).toLong())
-        val counts = MutableList(7) { 0 }
+        val counts = MutableList(7) { 0L }
         history.forEach { event ->
+            // Episodes only, never future days, corrupt counts drop.
+            if (event.type != MediaType.Series) return@forEach
+            if (event.watchedAt !in 1..now) return@forEach
             val day = dateOf(event.watchedAt, zone)
             val index = ChronoUnit.DAYS.between(monday, day).toInt()
-            if (index in 0..6 && event.count > 0) counts[index] += event.count
+            if (index in 0..6) {
+                counts[index] += (event.count.takeIf { it > 0 } ?: 0).toLong()
+            }
         }
-        return counts
+        return counts.map { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
     }
 
     /** Total episodes logged in the current week (Mon..Sun). */
@@ -311,7 +321,8 @@ object WidgetData {
         history: List<WatchEvent>,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): Int = episodesThisWeek(history, now, zone).sum()
+    ): Int = episodesThisWeek(history, now, zone)
+        .sumOf { it.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     // ------------------------------------------------------------------
     // 4. Random pick
@@ -539,7 +550,7 @@ object WidgetData {
         return GoalProgress(
             done = done,
             goal = safeGoal,
-            percent = (done * 100 / safeGoal).coerceIn(0, 100),
+            percent = (done.toLong() * 100 / safeGoal).toInt().coerceIn(0, 100),
             remaining = (safeGoal - done).coerceAtLeast(0),
         )
     }

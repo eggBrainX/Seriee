@@ -132,7 +132,8 @@ class SerieeRepositoryPrefsTypeSafetyTest {
         prefs.edit().putString("streak_days", "seven").commit()
         val repo = SerieeRepository(context)
         assertEquals(0, repo.loadStreakDays())
-        repo.saveStreak(1, 1, "2026-12-10", setOf("2026-12-10"))
+        val today = java.time.LocalDate.now().toString()
+        repo.saveStreak(1, 1, today, setOf(today))
         assertEquals(1, SerieeRepository(context).loadStreakDays())
     }
 }

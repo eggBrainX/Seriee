@@ -103,10 +103,10 @@ object WatchRecommended {
             "title|${normaliseTitle(candidate.title)}"
         }
 
-    fun normaliseTag(raw: String): String = raw.trim().lowercase()
+    fun normaliseTag(raw: String): String = raw.trim().lowercase(java.util.Locale.ROOT)
 
     fun normaliseTitle(raw: String): String =
-        raw.trim().lowercase().replace(Regex("\\s+"), " ")
+        raw.trim().lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
 
     /**
      * Rank [candidates] (existing Discover/metadata results) against the
@@ -135,9 +135,15 @@ object WatchRecommended {
         feedback: RecommendationFeedback,
         limit: Int = 20,
     ): RecommendationResult {
+        // Rating capped at 5 (crafted data cannot super-weight);
+        // duplicate copies of one taste title count once.
         val taste = library.filter {
-            it.rating >= HIGH_RATING &&
+            it.rating in HIGH_RATING..5 &&
                 it.tags.any { tag -> normaliseTag(tag).isNotEmpty() }
+        }.distinctBy {
+            if (it.sourceId.isNotBlank()) {
+                "${it.source}|${it.type}|${it.sourceId}|${it.linkedSeason}"
+            } else "title|${normaliseTitle(it.title)}|${it.linkedSeason}"
         }
         if (taste.isEmpty()) {
             return RecommendationResult(
@@ -149,13 +155,14 @@ object WatchRecommended {
             .filter { it.sourceId.isNotBlank() }
             .map { "${it.source}|${it.type.name}|${it.sourceId}" }
             .toSet()
-        val ownedTitles = library.map { normaliseTitle(it.title) }.toSet()
-
         val scored = candidates
             .distinctBy { keyOf(it) }
             .filter { candidate ->
+                // Owned check is season/year aware (LibraryMatch):
+                // a remake or later season sharing a name can still
+                // be recommended.
                 keyOf(candidate) !in ownedKeys &&
-                    normaliseTitle(candidate.title) !in ownedTitles &&
+                    findLibraryItem(library, candidate) == null &&
                     keyOf(candidate) !in feedback.skippedKeys
             }
             .mapNotNull { candidate -> score(candidate, taste, feedback) }
@@ -189,7 +196,7 @@ object WatchRecommended {
                 .filter { it.isNotEmpty() }.toSet()
             val shared = candidateTags.intersect(itemTags)
             if (shared.isEmpty()) continue
-            val weight = (item.rating - 2).coerceAtLeast(1).toDouble()
+            val weight = (item.rating.coerceIn(1, 5) - 2).coerceAtLeast(1).toDouble()
             val overlap = shared.size / sqrt(
                 (candidateTags.size * itemTags.size).toDouble()
             )
@@ -226,11 +233,13 @@ object WatchRecommended {
         total += candidate.averageScore.coerceIn(0, 100) / 100.0 * 0.5
         if (candidate.popularity > 0) total += ln(1.0 + candidate.popularity) * 0.01
 
+        // A candidate demoted to a negative score is not suggested.
+        if (total <= 0.0) return null
         return Recommendation(
             candidate = candidate,
             score = total,
             similarToTitle = anchor.title,
-            similarToRating = anchor.rating,
+            similarToRating = anchor.rating.coerceIn(1, 5),
             sharedTags = bestShared,
         )
     }
@@ -268,11 +277,14 @@ object UnfinishedReminderRules {
     const val SNOOZE_DAYS = 7
 
     /** Only an unfinished, unmuted Watching title can be "unfinished". */
-    fun isEligible(item: MediaItem): Boolean =
-        item.status == WatchStatus.Watching &&
-            !item.notificationsMuted &&
-            item.watchedEpisodes > 0 &&
-            item.watchedEpisodes < item.totalEpisodes
+    fun isEligible(item: MediaItem): Boolean {
+        if (item.status != WatchStatus.Watching || item.notificationsMuted) return false
+        if (item.watchedEpisodes <= 0) return false
+        val knownTotal = if (item.seasons.isNotEmpty()) {
+            item.seasons.sumOf { it.totalEp.coerceAtLeast(0) }
+        } else item.totalEp.coerceAtLeast(0)
+        return knownTotal == 0 || item.watchedEpisodes < knownTotal
+    }
 
     /**
      * Newest watch activity for [item]: latest history event, falling
@@ -280,9 +292,11 @@ object UnfinishedReminderRules {
      * (clock skew must not hide a stale title); null when unusable.
      */
     fun lastActivityAt(item: MediaItem, history: List<WatchEvent>, now: Long): Long? {
+        // Future events are ignored, not clamped to now: clamping
+        // hid a stale title for the full threshold (hunt10 M14).
         val latestEvent = history
             .asSequence()
-            .filter { it.itemId == item.id && it.watchedAt > 0L }
+            .filter { it.itemId == item.id && it.watchedAt in 1..now }
             .maxOfOrNull { it.watchedAt }
         val baseline = latestEvent ?: item.updatedAt.takeIf { it > 0L } ?: return null
         return minOf(baseline, now)
@@ -303,7 +317,13 @@ object UnfinishedReminderRules {
         if (now - activity <= THRESHOLD_DAYS * DAY_MS) return false
         if (dismissal != null) {
             if (dismissal.snoozedUntil > now) return false
-            if (dismissal.dismissedForActivityAt >= activity) return false
+            // Suppress only while the exact dismissed activity
+            // baseline is still the current one. If history trim
+            // dropped that event, activity falls back below the
+            // baseline and the title resurfaces instead of being
+            // suppressed permanently (hunt10 M14); watching again
+            // moves activity above it and also resurfaces.
+            if (dismissal.dismissedForActivityAt == activity) return false
         }
         return true
     }

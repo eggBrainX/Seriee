@@ -118,6 +118,9 @@ class SettingsMigrationTest {
         assertNull(rerun.prefs.safeGetString("tmdb_api_key", null))
         assertNull(rerun.prefs.safeGetString("anilist_access_token", null))
         assertEquals("dark", rerun.prefs.safeGetString("seriee_theme_mode", null))
-        assertFalse(legacy.contains("tmdb_api_key"))
+        // Hunt9 #21 / hunt10 H4: secret keys stay in the legacy file
+        // until the secret-store migration flag is durable — removing
+        // them earlier opened a secret-loss window on kill.
+        assertTrue(legacy.contains("tmdb_api_key"))
     }
 }

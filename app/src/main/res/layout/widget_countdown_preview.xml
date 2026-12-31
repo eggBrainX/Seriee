@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="2"
-            android:text="Arcane"
+            android:text="Clockwork Harbor"
             android:textColor="@color/widget_text"
             android:textSize="16sp"
             android:textStyle="bold" />

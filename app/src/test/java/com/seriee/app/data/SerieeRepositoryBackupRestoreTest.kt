@@ -336,7 +336,8 @@ class SerieeRepositoryBackupRestoreTest {
 
     @Test
     fun `saveRestoredData with null streak and extras leaves stored values`() {
-        repo.saveStreak(7, 11, "2026-12-01", setOf("2026-12-01"))
+        val streakDay = java.time.LocalDate.now().toString()
+        repo.saveStreak(7, 11, streakDay, setOf(streakDay))
         repo.saveCustomExtras(CustomThemeExtras(text = 0xFF445566L))
 
         assertTrue(
