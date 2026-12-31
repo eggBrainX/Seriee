@@ -791,71 +791,13 @@ fun applyAiPlan(
                     else -> {
                         snapshotBefore(items.firstOrNull { it.id == action.id } ?: current)
                         snapshotBefore(items.first { it.id == action.id })
-                        val total = action.totalEp ?: current.totalEp
-                        val watched = (action.currentEp ?: current.currentEp)
-                            .coerceIn(0, total.coerceAtLeast(1))
-                        val baseSeasons = current.effectiveSeasons
-                        val seasons = if (baseSeasons.size <= 1) {
-                            baseSeasons.mapIndexed { index, season ->
-                                if (index == 0) {
-                                    season.copy(
-                                        currentEp = watched.coerceAtMost(season.totalEp.coerceAtLeast(1)),
-                                        totalEp = action.totalEp ?: season.totalEp
-                                    )
-                                } else season
-                            }
-                        } else {
-                            // Multi-season: the plan schema speaks flat
-                            // aggregates, but watched/total are derived
-                            // as season sums - writing both onto season 1
-                            // would corrupt them. Distribute watched in
-                            // order and put the total delta on the last
-                            // season; untouched dimensions keep theirs.
-                            var remainingWatched = watched
-                            val totalDelta = if (action.totalEp != null) {
-                                total - baseSeasons.sumOf { it.totalEp.coerceAtLeast(1) }
-                            } else {
-                                0
-                            }
-                            baseSeasons.mapIndexed { index, season ->
-                                val newTotal = if (index == baseSeasons.lastIndex) {
-                                    (season.totalEp + totalDelta).coerceAtLeast(0)
-                                } else {
-                                    season.totalEp
-                                }
-                                val seasonWatched = if (action.currentEp != null) {
-                                    val w = remainingWatched
-                                        .coerceAtMost(newTotal.coerceAtLeast(1))
-                                    remainingWatched -= w
-                                    w
-                                } else {
-                                    season.currentEp
-                                        .coerceIn(0, newTotal.coerceAtLeast(1))
-                                }
-                                season.copy(currentEp = seasonWatched, totalEp = newTotal)
-                            }
-                        }
-                        val edited = current.copy(
-                            title = action.title ?: current.title,
-                            status = action.status ?: current.status,
-                            rating = action.rating ?: current.rating,
-                            tags = action.tags ?: current.tags,
-                            currentEp = watched,
-                            totalEp = total,
-                            description = action.description ?: current.description,
-                            reminderEnabled = action.reminderEnabled
-                                ?: current.reminderEnabled,
+                        val edited = applyEdit(current, action, nowMillis).copy(
                             reminderOptOut = when (action.reminderEnabled) {
                                 true -> false
                                 false -> true
                                 null -> current.reminderOptOut
-                            },
-                            pinned = action.pinned ?: current.pinned,
-                            seasons = seasons,
-                            updatedAt = nowMillis
-
+                            }
                         )
-                        val edited = applyEdit(current, action, nowMillis)
                         result = result.map { if (it.id == action.id) edited else it }
                         recordAfter(edited)
                         applied += action.describe(items)
