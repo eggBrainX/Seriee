@@ -378,7 +378,15 @@ fun SerieeApp(
 
     val context = LocalContext.current
     var showFolderScan by rememberSaveable { mutableStateOf(false) }
-    var showAiAssistant by rememberSaveable { mutableStateOf(false) }
+    // Not saveable: process death must not reopen an empty assistant
+    // (hunt9 M9); session state itself lives in the ViewModel.
+    var showAiAssistant by remember { mutableStateOf(false) }
+    // Last detail the user opened, so recap/translate context works
+    // after the modal detail closes (hunt9 M8).
+    var lastDetailId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(shell.detailId) {
+        shell.detailId?.let { lastDetailId = it }
+    }
     var showCountdownWidget by rememberSaveable { mutableStateOf(false) }
     // Share-list dialog seeds: current Library view ids, plus a
     // long-press multi-select pick that opens straight in the editor.
@@ -1688,16 +1696,20 @@ fun SerieeApp(
 
     // AI assistant (issue #611): full-screen Chat / Plan / History,
     // opened from the sparkle button right of the bell.
-    if (showAiAssistant && vm.aiAssistantEnabled && !appLocked) {
+    // Once opened, the dialog stays even if the user switches the
+    // assistant off inside it (hunt9 M9); the sparkle that opens it
+    // is still gated on aiAssistantEnabled.
+    if (showAiAssistant && !appLocked) {
+        val contextDetailId = shell.detailId ?: lastDetailId
         AiAssistantDialog(
             vm = vm,
             onDismiss = { showAiAssistant = false },
             screenContext = com.seriee.app.data.AiScreenContext(
                 tab = listOf("Progress", "Library", "Insights", "Discover")
                     .getOrElse(shell.tab) { "" },
-                detailTitle = vm.items.firstOrNull { it.id == shell.detailId }
+                detailTitle = vm.items.firstOrNull { it.id == contextDetailId }
                     ?.title.orEmpty(),
-                detailId = shell.detailId.orEmpty()
+                detailId = contextDetailId.orEmpty()
             )
         )
     }

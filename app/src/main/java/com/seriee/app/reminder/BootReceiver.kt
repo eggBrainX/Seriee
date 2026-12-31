@@ -78,6 +78,8 @@ class BootReceiver : BroadcastReceiver() {
                     sent = repo.loadStaleWatchingReminderSent(),
                     saveSent = repo::saveStaleWatchingReminderSent,
                 )
+                // AI scheduled checks re-arm after reboot/update too.
+                AiScheduledAlarm.scheduleAll(appContext, repo.loadAiScheduledTasks())
                 // Re-arms the shared daily refresh alarm and re-renders any
                 // placed widgets with current data.
                 SerieeWidgetProvider.notifyChanged(appContext)

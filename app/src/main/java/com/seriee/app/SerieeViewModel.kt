@@ -21,7 +21,12 @@ import com.seriee.app.data.AiAuditEntry
 import com.seriee.app.data.AiConfig
 import com.seriee.app.data.AiPlan
 import com.seriee.app.data.applyAiPlan as applyAiPlanPure
-import com.seriee.app.data.undoAiPlan
+import com.seriee.app.data.undoAiPlanChecked
+import com.seriee.app.data.AiAction
+import com.seriee.app.data.AiAttachment
+import com.seriee.app.data.AiProvider
+import com.seriee.app.data.AiSafetyMode
+import androidx.compose.runtime.mutableStateListOf
 import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
@@ -551,7 +556,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutomationConfig(updated)
     }
 
-    fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
+    fun setAutomationRuleEnabled(
+        rule: AutomationRule,
+        enabled: Boolean,
+        preserveActed: Boolean = false
+    ) {
         if (guardedProcessRunning || migrationBusy) return
         _automationPreview.value = null
         val current = automationConfig
@@ -561,7 +570,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // acted on before, so the next run/preview applies it afresh
         // instead of honouring overrides from before it was switched
         // off. Toggling the master switch alone does not clear this.
-        val acted = if (enabled && rule !in current.enabledRules) {
+        val acted = if (!preserveActed && enabled &&
+            rule !in current.enabledRules
+        ) {
             current.acted.filterNot { it.rule == rule }.toSet()
         } else {
             current.acted
@@ -2294,17 +2305,75 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // AI assistant (issue #611). Config/key/audit live in the
-    // repository; plan application goes through commit() like every
-    // other library mutation, so write-behind, reminders and widgets
-    // stay consistent. The key is only ever read for a chat request.
-    // Reactive mirror of AiConfig.enabled so the top-bar sparkle
-    // button appears/disappears the moment the Settings "Use
-    // assistant" toggle (or the in-assistant toggle) flips. Default
-    // off: the button stays hidden until the user opts in (Egi,
-    // 2026-12-30); an existing enabled config keeps it visible.
+    // AI assistant (issue #611, hunt9). Config/key/audit live in the
+    // repository (keys per provider, audit device-only); chat session
+    // state lives here so rotation or closing the dialog cannot lose
+    // messages, a pending plan, an attachment or an in-flight request
+    // (M9). Plan application goes through commit() plus the same
+    // reminder/history/streak/AniList side effects as a manual edit
+    // (M5), and only actions that actually happened are reported or
+    // audited (M16).
     private val _aiAssistantEnabled = mutableStateOf(repo.loadAiConfig().enabled)
     val aiAssistantEnabled: Boolean get() = _aiAssistantEnabled.value
+
+    /** One chat bubble; session state, never persisted. */
+    data class AiChatMessage(val fromUser: Boolean, val text: String)
+
+    val aiMessages = mutableStateListOf<AiChatMessage>()
+    private val _aiBusy = mutableStateOf(false)
+    val aiBusy: Boolean get() = _aiBusy.value
+    private val _aiPendingPlan = mutableStateOf<AiPlan?>(null)
+    val aiPendingPlan: AiPlan? get() = _aiPendingPlan.value
+    private val _aiQueuedPlan = mutableStateOf<AiPlan?>(null)
+    val aiQueuedPlan: AiPlan? get() = _aiQueuedPlan.value
+    private val _aiAttachment = mutableStateOf<AiAttachment?>(null)
+    val aiAttachment: AiAttachment? get() = _aiAttachment.value
+    private val _aiAttachmentLoading = mutableStateOf(false)
+    val aiAttachmentLoading: Boolean get() = _aiAttachmentLoading.value
+    private val _aiConfirmArmed = mutableStateOf(false)
+    val aiConfirmArmed: Boolean get() = _aiConfirmArmed.value
+    private val _aiDraft = mutableStateOf("")
+    val aiDraft: String get() = _aiDraft.value
+    private val _aiFetchedModels = mutableStateOf<List<String>>(emptyList())
+    val aiFetchedModels: List<String> get() = _aiFetchedModels.value
+    private val _aiConnectionStatus = mutableStateOf<String?>(null)
+    val aiConnectionStatus: String? get() = _aiConnectionStatus.value
+    private val _aiKeyDraft = mutableStateOf("")
+    val aiKeyDraft: String get() = _aiKeyDraft.value
+
+    fun setAiBusy(value: Boolean) { _aiBusy.value = value }
+    fun setAiAttachment(value: AiAttachment?) { _aiAttachment.value = value }
+    fun setAiAttachmentLoading(value: Boolean) {
+        _aiAttachmentLoading.value = value
+    }
+    fun setAiConfirmArmed(value: Boolean) { _aiConfirmArmed.value = value }
+    fun setAiDraft(value: String) { _aiDraft.value = value.take(4_000) }
+    fun setAiFetchedModels(value: List<String>) { _aiFetchedModels.value = value }
+    fun setAiConnectionStatus(value: String?) { _aiConnectionStatus.value = value }
+    fun setAiKeyDraft(value: String) { _aiKeyDraft.value = value }
+
+    /**
+     * A new plan never silently replaces one under review (M9): it
+     * queues behind it and is promoted when the current plan is
+     * approved or rejected. Returns true when it queued.
+     */
+    fun offerAiPlan(plan: AiPlan): Boolean {
+        return if (_aiPendingPlan.value == null) {
+            _aiPendingPlan.value = plan
+            _aiConfirmArmed.value = false
+            false
+        } else {
+            _aiQueuedPlan.value = plan
+            true
+        }
+    }
+
+    /** Clears the pending plan, promoting any queued one. */
+    fun consumeAiPendingPlan() {
+        _aiPendingPlan.value = _aiQueuedPlan.value
+        _aiQueuedPlan.value = null
+        _aiConfirmArmed.value = false
+    }
 
     fun loadAiConfig(): AiConfig = repo.loadAiConfig()
     fun saveAiConfig(config: AiConfig) {
@@ -2314,97 +2383,377 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAiAssistantEnabled(enabled: Boolean) {
         saveAiConfig(repo.loadAiConfig().copy(enabled = enabled))
     }
-    fun loadAiApiKey(): String = repo.loadAiApiKey()
-    fun saveAiApiKey(key: String) = repo.saveAiApiKey(key)
+    fun loadAiApiKey(provider: AiProvider): String = repo.loadAiApiKey(provider)
+    fun saveAiApiKey(provider: AiProvider, key: String) =
+        repo.saveAiApiKey(provider, key)
     fun loadAiAudit(): List<AiAuditEntry> = repo.loadAiAudit()
+    fun clearAiAudit() {
+        repo.clearAiAudit()
+        clearAiPosterBackups()
+    }
     fun loadAiMemories() = repo.loadAiMemories()
     fun saveAiMemories(entries: List<com.seriee.app.data.AiMemoryEntry>) =
         repo.saveAiMemories(entries)
     fun loadAiScheduledTasks() = repo.loadAiScheduledTasks()
-    fun saveAiScheduledTasks(tasks: List<com.seriee.app.data.AiScheduledTask>) =
+    fun saveAiScheduledTasks(tasks: List<com.seriee.app.data.AiScheduledTask>) {
         repo.saveAiScheduledTasks(tasks)
+        com.seriee.app.reminder.AiScheduledAlarm.scheduleAll(
+            getApplication(), tasks
+        )
+    }
+    fun loadAiScheduledReply(): String = repo.loadAiScheduledReply()
+    fun clearAiScheduledReply() = repo.saveAiScheduledReply("")
     fun loadLastBackupAt(): Long = repo.loadLastBackupAt()
 
-    /** Applies a user-approved AI plan and records its audit entry. */
+    // -- poster protection for AI delete/undo (hunt9 H6) -------------
+    // A local poster of a title an AI plan removes is copied aside
+    // (device-only) before commit's prune can delete it, and copied
+    // back on Undo. Clearing History deletes the copies.
+    private fun aiPosterBackupDir(): java.io.File =
+        java.io.File(getApplication<Application>().filesDir, "ai-audit-posters")
+
+    private fun backupAiPoster(item: MediaItem) {
+        if (!com.seriee.app.data.PosterStore.isLocalPath(item.poster)) return
+        com.seriee.app.data.PosterStore.registerPendingPoster(item.poster)
+        runCatching {
+            val source = java.io.File(
+                getApplication<Application>().filesDir, item.poster
+            )
+            if (!source.isFile) return
+            val dir = aiPosterBackupDir().apply { mkdirs() }
+            val name = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_") +
+                "-" + source.name
+            source.copyTo(java.io.File(dir, name), overwrite = true)
+        }
+    }
+
+    private fun restoreAiPoster(item: MediaItem) {
+        if (!com.seriee.app.data.PosterStore.isLocalPath(item.poster)) return
+        runCatching {
+            val target = java.io.File(
+                getApplication<Application>().filesDir, item.poster
+            )
+            if (target.isFile) return
+            val dir = aiPosterBackupDir()
+            val prefix = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_") + "-"
+            val backup = dir.listFiles()
+                ?.firstOrNull { it.name.startsWith(prefix) } ?: return
+            target.parentFile?.mkdirs()
+            backup.copyTo(target, overwrite = true)
+        }
+    }
+
+    private fun clearAiPosterBackups() {
+        runCatching { aiPosterBackupDir().deleteRecursively() }
+    }
+
+    /**
+     * Reminder/history/streak/AniList side effects for a library
+     * change, mirroring a manual edit (hunt9 M5). [before]/[after]
+     * are the full item lists around the change.
+     */
+    private fun applyAiSideEffects(
+        before: List<MediaItem>,
+        after: List<MediaItem>
+    ) {
+        val beforeById = before.associateBy { it.id }
+        val afterById = after.associateBy { it.id }
+        var watchedMore = false
+        for (item in after) {
+            val old = beforeById[item.id]
+            if (old == null) {
+                if (item.reminderEnabled) {
+                    com.seriee.app.reminder.ReminderScheduler
+                        .scheduleReminder(getApplication(), item)
+                }
+                continue
+            }
+            if (old == item) continue
+            if (item.reminderEnabled) {
+                com.seriee.app.reminder.ReminderScheduler
+                    .scheduleReminder(getApplication(), item)
+            } else if (old.reminderEnabled) {
+                com.seriee.app.reminder.ReminderScheduler
+                    .cancelReminder(getApplication(), item.id)
+            }
+            val delta = item.watchedEpisodes - old.watchedEpisodes
+            if (delta > 0) {
+                watchedMore = true
+                val season = item.effectiveSeasons.firstOrNull {
+                    it.currentEp > 0
+                }
+                val event = WatchEvent(
+                    itemId = item.id,
+                    title = item.title,
+                    type = item.type,
+                    season = season?.number ?: 1,
+                    episode = season?.currentEp ?: item.watchedEpisodes,
+                    count = delta,
+                    watchedAt = System.currentTimeMillis()
+                )
+                saveHistoryMerged(
+                    WatchHistoryRules.trim(history + event)
+                )
+            } else if (delta < 0) {
+                saveHistoryMerged(
+                    WatchHistoryRules.removeForJump(
+                        history, item.id,
+                        item.effectiveSeasons.firstOrNull()?.number ?: 1,
+                        -delta
+                    )
+                )
+            }
+            if (delta != 0 || old.status != item.status ||
+                old.rating != item.rating
+            ) {
+                settings.pushProgressToAniList(item)
+            }
+        }
+        for (item in before) {
+            if (item.id !in afterById) {
+                com.seriee.app.reminder.ReminderScheduler
+                    .cancelReminder(getApplication(), item.id)
+            }
+        }
+        if (watchedMore) {
+            val next = repo.recordWatchToday()
+            applyStreak(next.streakDays, next.bestStreak, next.watchDays)
+            repo.saveStreak(
+                next.streakDays, next.bestStreak, next.lastWatchDay,
+                next.watchDays
+            )
+        }
+    }
+
+    /**
+     * Applies a user-approved AI plan. Side actions execute here and
+     * are reported only when they actually happened; a plan with no
+     * applied mutation writes no audit entry (hunt9 M16). The audit
+     * entry captures pre-plan theme/automation (first values, H7)
+     * and created memory/schedule ids so Undo covers the whole plan.
+     */
     fun applyAiPlan(plan: AiPlan, config: AiConfig): AiApplyResult {
+        val beforeItems = items
         val result = applyAiPlanPure(
-            items = items,
+            items = beforeItems,
             plan = plan,
             config = config,
             nowMillis = System.currentTimeMillis(),
             newId = { java.util.UUID.randomUUID().toString() }
         )
-        if (result.items !== items) {
-            val removedIds = items.map { it.id }.toSet() - result.items.map { it.id }.toSet()
-            removedIds.forEach { id ->
-                com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
-            }
-            commit(result.items)
-        }
-        // Side actions (theme/automation/memory/schedule) live outside
-        // the item list; apply them here so one approval covers the
-        // whole plan, and stamp the previous theme for Undo.
+        val applied = result.applied.toMutableList()
+        val skipped = result.skipped.toMutableList()
         var audit = result.audit
-        if (config.safetyMode ==
-            com.seriee.app.data.AiSafetyMode.EditWithApproval
-        ) {
-            for (action in plan.actions) {
-                when (action) {
-                    is com.seriee.app.data.AiAction.Theme -> {
-                        val before = themeCode()
-                        if (applyThemeCode(action.code)) {
-                            audit = audit.copy(themeBefore = before)
+
+        val removed = beforeItems.filter { old ->
+            result.items.none { it.id == old.id }
+        }
+        removed.forEach { backupAiPoster(it) }
+        if (result.items != beforeItems) {
+            commit(result.items)
+            applyAiSideEffects(beforeItems, items)
+        }
+
+        var automationTouched = false
+        for (action in result.sideActions) {
+            when (action) {
+                is AiAction.Theme -> {
+                    val before = themeCode()
+                    if (audit.themeBefore.isBlank()) {
+                        audit = audit.copy(themeBefore = before)
+                    }
+                    if (applyThemeCode(action.code)) {
+                        audit = audit.copy(themeAfter = themeCode())
+                        applied += action.describe(beforeItems)
+                    } else {
+                        skipped += "${action.describe(beforeItems)} " +
+                            "(theme code rejected)"
+                    }
+                }
+                is AiAction.Automation -> {
+                    val rule = AutomationRule.fromName(action.rule)
+                    when {
+                        rule == null -> skipped +=
+                            "${action.describe(beforeItems)} (unknown rule)"
+                        guardedProcessRunning || migrationBusy -> skipped +=
+                            "${action.describe(beforeItems)} " +
+                            "(restore/migration in progress)"
+                        else -> {
+                            val configBefore = automationConfig
+                            if (audit.automationMasterBefore == null) {
+                                audit = audit.copy(
+                                    automationMasterBefore =
+                                        configBefore.masterEnabled
+                                )
+                            }
+                            if (rule.name !in audit.automationBefore) {
+                                audit = audit.copy(
+                                    automationBefore = audit.automationBefore +
+                                        (rule.name to
+                                            (rule in configBefore.enabledRules))
+                                )
+                            }
+                            if (action.enabled &&
+                                !automationConfig.masterEnabled
+                            ) {
+                                setAutomationMasterEnabled(true)
+                            }
+                            // Preserve acted records: an AI enable must
+                            // not re-arm manual overrides (M3).
+                            setAutomationRuleEnabled(
+                                rule, action.enabled, preserveActed = true
+                            )
+                            val configAfter = automationConfig
+                            val tookEffect =
+                                (rule in configAfter.enabledRules) ==
+                                    action.enabled &&
+                                    (!action.enabled ||
+                                        configAfter.masterEnabled)
+                            if (tookEffect) {
+                                automationTouched = true
+                                audit = audit.copy(
+                                    automationMasterAfter =
+                                        configAfter.masterEnabled,
+                                    automationAfter = audit.automationAfter +
+                                        (rule.name to
+                                            (rule in configAfter.enabledRules))
+                                )
+                                applied += action.describe(beforeItems)
+                            } else {
+                                skipped += "${action.describe(beforeItems)} " +
+                                    "(could not be applied)"
+                            }
                         }
                     }
-                    is com.seriee.app.data.AiAction.Automation ->
-                        com.seriee.app.data.AutomationRule.fromName(action.rule)
-                            ?.let { rule ->
-                                if (action.enabled &&
-                                    !automationConfig.masterEnabled
-                                ) {
-                                    setAutomationMasterEnabled(true)
-                                }
-                                setAutomationRuleEnabled(rule, action.enabled)
-                            }
-                    is com.seriee.app.data.AiAction.Remember ->
-                        repo.saveAiMemories(
-                            listOf(
-                                com.seriee.app.data.AiMemoryEntry(
-                                    id = java.util.UUID.randomUUID().toString(),
-                                    text = action.text,
-                                    atMillis = System.currentTimeMillis()
-                                )
-                            ) + repo.loadAiMemories()
-                        )
-                    is com.seriee.app.data.AiAction.Schedule ->
-                        repo.saveAiScheduledTasks(
-                            listOf(
-                                com.seriee.app.data.AiScheduledTask(
-                                    id = java.util.UUID.randomUUID().toString(),
-                                    text = action.text,
-                                    intervalDays = action.intervalDays,
-                                    lastRunMillis = System.currentTimeMillis()
-                                )
-                            ) + repo.loadAiScheduledTasks()
-                        )
-                    else -> Unit
                 }
+                is AiAction.Remember -> {
+                    val existing = repo.loadAiMemories()
+                    if (existing.size >= 100) {
+                        skipped += "${action.describe(beforeItems)} " +
+                            "(memory is full: 100 entries)"
+                    } else {
+                        val entry = com.seriee.app.data.AiMemoryEntry(
+                            id = java.util.UUID.randomUUID().toString(),
+                            text = action.text,
+                            atMillis = System.currentTimeMillis()
+                        )
+                        repo.saveAiMemories(listOf(entry) + existing)
+                        audit = audit.copy(
+                            memoryIds = audit.memoryIds + entry.id
+                        )
+                        applied += action.describe(beforeItems)
+                    }
+                }
+                is AiAction.Schedule -> {
+                    val existing = repo.loadAiScheduledTasks()
+                    if (existing.size >= 50) {
+                        skipped += "${action.describe(beforeItems)} " +
+                            "(scheduled checks are full: 50)"
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val task = com.seriee.app.data.AiScheduledTask(
+                            id = java.util.UUID.randomUUID().toString(),
+                            text = action.text,
+                            intervalDays = action.intervalDays,
+                            lastRunMillis = now,
+                            createdAtMillis = now
+                        )
+                        saveAiScheduledTasks(listOf(task) + existing)
+                        audit = audit.copy(
+                            scheduledIds = audit.scheduledIds + task.id
+                        )
+                        applied += action.describe(beforeItems)
+                    }
+                }
+                else -> Unit
             }
         }
-        repo.saveAiAudit(listOf(audit) + repo.loadAiAudit())
-        return result.copy(audit = audit)
+        if (automationTouched) runAutomationNow()
+
+        audit = audit.copy(
+            summary = applied.joinToString("; ").ifBlank { "No changes" }
+        )
+        if (applied.isNotEmpty()) {
+            repo.saveAiAudit(listOf(audit) + repo.loadAiAudit())
+        }
+        return result.copy(
+            audit = audit, applied = applied, skipped = skipped
+        )
     }
 
-    /** Undoes one applied AI plan from the History tab. */
-    fun undoAiAudit(entry: AiAuditEntry) {
-        if (entry.undone) return
-        if (entry.themeBefore.isNotBlank()) applyThemeCode(entry.themeBefore)
-        commit(undoAiPlan(items, entry))
+    /**
+     * Undoes one applied AI plan: library (stale-checked), theme and
+     * automation (only when still at the plan's post state), and
+     * created memories/scheduled checks. Returns human-readable
+     * notes for anything it refused to clobber (hunt9 H7).
+     */
+    fun undoAiAudit(entry: AiAuditEntry): List<String> {
+        if (entry.undone) return emptyList()
+        val notes = mutableListOf<String>()
+        val beforeItems = items
+        // Added titles about to be removed keep their poster aside.
+        beforeItems.filter { it.id in entry.addedIds }
+            .forEach { backupAiPoster(it) }
+        val undo = undoAiPlanChecked(beforeItems, entry)
+        undo.skippedTitles.forEach {
+            notes += "\"$it\" changed after the plan, so it was left as-is"
+        }
+        entry.before.forEach { (_, snapshot) -> restoreAiPoster(snapshot) }
+        if (undo.items != beforeItems) {
+            commit(undo.items)
+            applyAiSideEffects(beforeItems, items)
+        }
+        if (entry.themeBefore.isNotBlank()) {
+            if (entry.themeAfter.isBlank() || themeCode() == entry.themeAfter) {
+                if (!applyThemeCode(entry.themeBefore)) {
+                    notes += "The previous theme could not be restored"
+                }
+            } else {
+                notes += "Theme changed after the plan, so it was left as-is"
+            }
+        }
+        if (entry.automationBefore.isNotEmpty() ||
+            entry.automationMasterBefore != null
+        ) {
+            val current = automationConfig
+            val stillAfter = entry.automationAfter.all { (name, enabled) ->
+                val rule = AutomationRule.fromName(name)
+                rule != null && (rule in current.enabledRules) == enabled
+            } && (entry.automationMasterAfter == null ||
+                current.masterEnabled == entry.automationMasterAfter)
+            if (stillAfter && !guardedProcessRunning && !migrationBusy) {
+                entry.automationBefore.forEach { (name, enabled) ->
+                    AutomationRule.fromName(name)?.let { rule ->
+                        setAutomationRuleEnabled(
+                            rule, enabled, preserveActed = true
+                        )
+                    }
+                }
+                entry.automationMasterBefore?.let {
+                    setAutomationMasterEnabled(it)
+                }
+            } else {
+                notes += "Automation changed after the plan, " +
+                    "so it was left as-is"
+            }
+        }
+        if (entry.memoryIds.isNotEmpty()) {
+            repo.saveAiMemories(
+                repo.loadAiMemories().filterNot { it.id in entry.memoryIds }
+            )
+        }
+        if (entry.scheduledIds.isNotEmpty()) {
+            saveAiScheduledTasks(
+                repo.loadAiScheduledTasks()
+                    .filterNot { it.id in entry.scheduledIds }
+            )
+        }
         repo.saveAiAudit(
             repo.loadAiAudit().map {
                 if (it.id == entry.id) it.copy(undone = true) else it
             }
         )
+        return notes
     }
 
     /** Persisted SAF tree for the offline episode folder scan (#408). */

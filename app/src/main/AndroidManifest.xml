@@ -47,6 +47,12 @@
             android:name=".reminder.StaleWatchingReminderReceiver"
             android:exported="false" />
 
+        <!-- AI scheduled checks (hunt9 M4): inexact alarms only our own
+             PendingIntents can reach. -->
+        <receiver
+            android:name=".reminder.AiScheduledReceiver"
+            android:exported="false" />
+
         <!-- Protected system broadcasts only, so non-exported still receives
              them; re-arms reminders + widget refresh (issue #152). -->
         <receiver

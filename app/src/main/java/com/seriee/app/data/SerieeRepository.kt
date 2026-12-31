@@ -186,6 +186,10 @@ class SerieeRepository(context: Context) {
                 KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
                 KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
                 KEY_AUTO_BACKUP_PASSWORD, KEY_AI_API_KEY,
+                // Per-provider AI keys (hunt9 H1).
+                KEY_AI_API_KEY + "_gemini", KEY_AI_API_KEY + "_openai",
+                KEY_AI_API_KEY + "_claude", KEY_AI_API_KEY + "_openrouter",
+                KEY_AI_API_KEY + "_custom",
             )
         )
     }
@@ -2579,61 +2583,183 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
     }
 
-    // AI assistant (issue #611): the key is a secret like the others
-    // (SecretStore, excluded from backup/transfer, never logged); the
-    // config and audit history are ordinary settings with no secrets.
-    fun loadAiApiKey(): String = secretPrefs.safeGetString(KEY_AI_API_KEY, "") ?: ""
-    fun saveAiApiKey(key: String) {
+    // AI assistant (issue #611, hunt9 H1/M2/M12): keys are secrets
+    // partitioned PER PROVIDER (a Gemini key is never sent to OpenAI
+    // or a custom host); config/audit/memory/scheduled live in the
+    // device-local prefs file that Auto Backup and device transfer
+    // exclude, because audit snapshots are full library items. Older
+    // values in the backup-eligible settings store are migrated once
+    // and removed there.
+    private fun aiKeyName(provider: AiProvider): String =
+        KEY_AI_API_KEY + "_" + provider.name.lowercase()
+
+    fun loadAiApiKey(provider: AiProvider): String {
+        val own = secretPrefs.safeGetString(aiKeyName(provider), null)
+        if (own != null) return own
+        // One-time legacy migration: the old single global key is
+        // assigned to the provider that was configured when it was
+        // saved (the only owner we can know), then removed so it can
+        // never be sent anywhere else.
+        val legacy = secretPrefs.safeGetString(KEY_AI_API_KEY, null)
+        if (!legacy.isNullOrBlank()) {
+            val configured = loadAiConfig().provider
+            val editor = secretPrefs.edit()
+            if (secretPrefs.safeGetString(aiKeyName(configured), null) == null) {
+                editor.putString(aiKeyName(configured), legacy)
+            }
+            editor.remove(KEY_AI_API_KEY)
+            editor.commit()
+            return if (provider == configured) legacy else ""
+        }
+        return ""
+    }
+
+    fun saveAiApiKey(provider: AiProvider, key: String) {
         if (key.isBlank()) {
-            secretPrefs.edit().remove(KEY_AI_API_KEY).apply()
+            secretPrefs.edit().remove(aiKeyName(provider)).commit()
         } else {
-            secretPrefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
+            secretPrefs.edit().putString(aiKeyName(provider), key.trim()).commit()
+        }
+    }
+
+    /** Device-local read with one-time migration out of settings. */
+    private fun aiLocalString(key: String): String {
+        val local = deviceLocalPrefs.safeGetString(key, null)
+        if (local != null) return local
+        val legacy = prefs.safeGetString(key, null)
+        if (!legacy.isNullOrBlank()) {
+            deviceLocalPrefs.edit().putString(key, legacy).commit()
+            prefs.edit().remove(key).commit()
+            return legacy
+        }
+        return ""
+    }
+
+    private fun saveAiLocalString(key: String, value: String) {
+        deviceLocalPrefs.edit().putString(key, value).commit()
+        // Never leave a backup-eligible copy behind.
+        if (prefs.safeGetString(key, null) != null) {
+            prefs.edit().remove(key).commit()
         }
     }
 
     fun loadAiConfig(): AiConfig {
-        val raw = prefs.safeGetString(KEY_AI_CONFIG, "") ?: ""
+        val raw = aiLocalString(KEY_AI_CONFIG)
         if (raw.isBlank()) return AiConfig()
-        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return AiConfig()
+        // Corrupt/partial config fails closed (hunt9 M2): no sharing,
+        // no scopes, ReadOnly — never the most permissive defaults.
+        val o = runCatching { JSONObject(raw) }.getOrNull()
+            ?: return AiConfig(
+                shareLibrary = false, allowAdd = false, allowEdit = false,
+                allowTheme = false, allowAutomation = false,
+                allowRemember = false, allowSchedule = false,
+                safetyMode = AiSafetyMode.ReadOnly
+            )
+        val provider = AiProvider.fromName(o.optString("provider"))
+        val models = mutableMapOf<String, String>()
+        o.optJSONObject("modelsByProvider")?.let { map ->
+            map.keys().forEach { name ->
+                AiProvider.entries.firstOrNull { it.name == name }?.let {
+                    models[name] = map.optString(name).take(200)
+                }
+            }
+        }
+        val acked = mutableSetOf<String>()
+        o.optJSONArray("ackedProviders")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.optString(i)
+                if (AiProvider.entries.any { it.name == name }) acked += name
+            }
+        }
+        // Legacy single ack belongs to the configured provider only.
+        if (o.optBoolean("privacyAck", false)) acked += provider.name
+        val model = o.optString("model").take(200)
+        if (model.isNotBlank() && provider.name !in models) {
+            models[provider.name] = model
+        }
         return AiConfig(
             enabled = o.optBoolean("enabled", false),
-            provider = AiProvider.fromName(o.optString("provider")),
-            model = o.optString("model"),
-            endpoint = o.optString("endpoint"),
-            shareLibrary = o.optBoolean("shareLibrary", true),
-            allowAdd = o.optBoolean("allowAdd", true),
-            allowEdit = o.optBoolean("allowEdit", true),
+            provider = provider,
+            model = model,
+            // A stored endpoint is Custom's alone; never carry it
+            // into another provider (hunt9 H1).
+            endpoint = if (provider == AiProvider.Custom) {
+                o.optString("endpoint").take(500)
+            } else {
+                o.optString("customEndpoint").take(500)
+            },
+            shareLibrary = o.optBoolean("shareLibrary", false),
+            allowAdd = o.optBoolean("allowAdd", false),
+            allowEdit = o.optBoolean("allowEdit", false),
             allowDelete = o.optBoolean("allowDelete", false),
-            privacyAck = o.optBoolean("privacyAck", false),
+            allowTheme = o.optBoolean("allowTheme", false),
+            allowAutomation = o.optBoolean("allowAutomation", false),
+            allowRemember = o.optBoolean("allowRemember", false),
+            allowSchedule = o.optBoolean("allowSchedule", false),
+            privacyAck = provider.name in acked,
             safetyMode = AiSafetyMode.fromName(o.optString("safetyMode")),
-            voiceReply = o.optBoolean("voiceReply", false)
+            voiceReply = o.optBoolean("voiceReply", false),
+            modelsByProvider = models,
+            ackedProviders = acked
         )
     }
 
     fun saveAiConfig(config: AiConfig) {
+        val models = config.modelsByProvider +
+            (config.provider.name to config.model)
         val o = JSONObject().apply {
             put("enabled", config.enabled)
             put("provider", config.provider.name)
             put("model", config.model)
-            put("endpoint", config.endpoint)
+            put("endpoint", if (config.provider == AiProvider.Custom) {
+                config.endpoint
+            } else "")
+            put("customEndpoint", config.endpoint)
             put("shareLibrary", config.shareLibrary)
             put("allowAdd", config.allowAdd)
             put("allowEdit", config.allowEdit)
             put("allowDelete", config.allowDelete)
+            put("allowTheme", config.allowTheme)
+            put("allowAutomation", config.allowAutomation)
+            put("allowRemember", config.allowRemember)
+            put("allowSchedule", config.allowSchedule)
             put("privacyAck", config.privacyAck)
             put("safetyMode", config.safetyMode.name)
             put("voiceReply", config.voiceReply)
+            put("modelsByProvider", JSONObject().apply {
+                models.forEach { (name, model) -> put(name, model) }
+            })
+            put("ackedProviders", JSONArray(config.ackedProviders.toList()))
         }
-        prefs.edit().putString(KEY_AI_CONFIG, o.toString()).apply()
+        saveAiLocalString(KEY_AI_CONFIG, o.toString())
     }
 
-    /** Applied-plan audit history, newest first, capped. */
+    /** Applied-plan audit history, newest first, capped, device-only. */
     fun loadAiAudit(): List<AiAuditEntry> {
-        val raw = prefs.safeGetString(KEY_AI_AUDIT, "") ?: ""
+        val raw = aiLocalString(KEY_AI_AUDIT)
         if (raw.isBlank()) return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        fun itemsOf(o: JSONObject, key: String): List<MediaItem> {
+            val a = o.optJSONArray(key) ?: return emptyList()
+            return (0 until a.length()).mapNotNull { i ->
+                a.optJSONObject(i)?.let { fromJsonOrNull(it) }
+            }
+        }
+        fun boolMap(o: JSONObject, key: String): Map<String, Boolean> {
+            val map = o.optJSONObject(key) ?: return emptyMap()
+            return map.keys().asSequence()
+                .filter { AutomationRule.fromName(it) != null }
+                .associateWith { map.optBoolean(it, false) }
+        }
+        fun stringList(o: JSONObject, key: String): List<String> {
+            val a = o.optJSONArray(key) ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }
+                .filter { it.isNotBlank() }.distinct()
+        }
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").trim()
+            if (id.isEmpty()) return@mapNotNull null
             val beforeArr = o.optJSONArray("before") ?: JSONArray()
             val before = (0 until beforeArr.length()).mapNotNull { j ->
                 val entry = beforeArr.optJSONObject(j) ?: return@mapNotNull null
@@ -2641,29 +2767,54 @@ class SerieeRepository(context: Context) {
                     ?: return@mapNotNull null
                 entry.optInt("index", 0) to item
             }
-            val addedArr = o.optJSONArray("addedIds") ?: JSONArray()
             AiAuditEntry(
-                id = o.optString("id"),
+                id = id,
                 atMillis = o.optLong("atMillis"),
                 summary = o.optString("summary"),
-                addedIds = (0 until addedArr.length()).map { addedArr.optString(it) }
-                    .filter { it.isNotBlank() },
+                addedIds = stringList(o, "addedIds"),
                 before = before,
+                after = itemsOf(o, "after"),
                 themeBefore = o.optString("themeBefore"),
+                themeAfter = o.optString("themeAfter"),
+                automationMasterBefore = if (o.has("automationMasterBefore")) {
+                    o.optBoolean("automationMasterBefore")
+                } else null,
+                automationMasterAfter = if (o.has("automationMasterAfter")) {
+                    o.optBoolean("automationMasterAfter")
+                } else null,
+                automationBefore = boolMap(o, "automationBefore"),
+                automationAfter = boolMap(o, "automationAfter"),
+                memoryIds = stringList(o, "memoryIds"),
+                scheduledIds = stringList(o, "scheduledIds"),
                 undone = o.optBoolean("undone", false)
             )
-        }
+        }.distinctBy { it.id }.take(MAX_AI_AUDIT_ENTRIES)
     }
 
     fun saveAiAudit(entries: List<AiAuditEntry>) {
         val arr = JSONArray()
-        entries.take(MAX_AI_AUDIT_ENTRIES).forEach { entry ->
+        entries.distinctBy { it.id }.take(MAX_AI_AUDIT_ENTRIES).forEach { entry ->
             arr.put(JSONObject().apply {
                 put("id", entry.id)
                 put("atMillis", entry.atMillis)
                 put("summary", entry.summary)
                 put("addedIds", JSONArray(entry.addedIds))
                 put("themeBefore", entry.themeBefore)
+                put("themeAfter", entry.themeAfter)
+                entry.automationMasterBefore?.let {
+                    put("automationMasterBefore", it)
+                }
+                entry.automationMasterAfter?.let {
+                    put("automationMasterAfter", it)
+                }
+                put("automationBefore", JSONObject().apply {
+                    entry.automationBefore.forEach { (k, v) -> put(k, v) }
+                })
+                put("automationAfter", JSONObject().apply {
+                    entry.automationAfter.forEach { (k, v) -> put(k, v) }
+                })
+                put("memoryIds", JSONArray(entry.memoryIds))
+                put("scheduledIds", JSONArray(entry.scheduledIds))
                 put("before", JSONArray().apply {
                     entry.before.forEach { (index, item) ->
                         put(JSONObject().apply {
@@ -2672,71 +2823,88 @@ class SerieeRepository(context: Context) {
                         })
                     }
                 })
+                put("after", JSONArray().apply {
+                    entry.after.forEach { put(toJson(it)) }
+                })
                 put("undone", entry.undone)
             })
         }
-        prefs.edit().putString(KEY_AI_AUDIT, arr.toString()).apply()
+        saveAiLocalString(KEY_AI_AUDIT, arr.toString())
     }
 
-    /** Preference memory (feature 13): plain settings, user-deletable. */
+    fun clearAiAudit() = saveAiLocalString(KEY_AI_AUDIT, "")
+
+    /** Preference memory: device-only, user-deletable, capped. */
     fun loadAiMemories(): List<AiMemoryEntry> {
-        val raw = prefs.safeGetString(KEY_AI_MEMORY, "") ?: ""
+        val raw = aiLocalString(KEY_AI_MEMORY)
         if (raw.isBlank()) return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").trim()
             val text = o.optString("text").trim()
-            if (text.isEmpty()) null else AiMemoryEntry(
-                id = o.optString("id"),
-                text = text,
+            if (id.isEmpty() || text.isEmpty()) null else AiMemoryEntry(
+                id = id,
+                text = text.take(500),
                 atMillis = o.optLong("atMillis")
             )
-        }
+        }.distinctBy { it.id }.take(MAX_AI_MEMORY_ENTRIES)
     }
 
     fun saveAiMemories(entries: List<AiMemoryEntry>) {
         val arr = JSONArray()
-        entries.take(100).forEach { entry ->
+        entries.distinctBy { it.id }.take(MAX_AI_MEMORY_ENTRIES).forEach { entry ->
             arr.put(JSONObject().apply {
                 put("id", entry.id)
                 put("text", entry.text)
                 put("atMillis", entry.atMillis)
             })
         }
-        prefs.edit().putString(KEY_AI_MEMORY, arr.toString()).apply()
+        saveAiLocalString(KEY_AI_MEMORY, arr.toString())
     }
 
-    /** Scheduled assistant checks (feature 14). */
+    /** Scheduled assistant checks: device-only, capped. */
     fun loadAiScheduledTasks(): List<AiScheduledTask> {
-        val raw = prefs.safeGetString(KEY_AI_SCHEDULED, "") ?: ""
+        val raw = aiLocalString(KEY_AI_SCHEDULED)
         if (raw.isBlank()) return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").trim()
             val text = o.optString("text").trim()
-            if (text.isEmpty()) null else AiScheduledTask(
-                id = o.optString("id"),
-                text = text,
+            if (id.isEmpty() || text.isEmpty()) null else AiScheduledTask(
+                id = id,
+                text = text.take(500),
                 intervalDays = o.optInt("intervalDays", 7).coerceIn(1, 90),
                 lastRunMillis = o.optLong("lastRunMillis"),
-                enabled = o.optBoolean("enabled", true)
+                enabled = o.optBoolean("enabled", true),
+                lastResult = o.optString("lastResult").take(4_000),
+                createdAtMillis = o.optLong("createdAtMillis")
             )
-        }
+        }.distinctBy { it.id }.take(MAX_AI_SCHEDULED_ENTRIES)
     }
 
     fun saveAiScheduledTasks(tasks: List<AiScheduledTask>) {
         val arr = JSONArray()
-        tasks.take(50).forEach { task ->
+        tasks.distinctBy { it.id }.take(MAX_AI_SCHEDULED_ENTRIES).forEach { task ->
             arr.put(JSONObject().apply {
                 put("id", task.id)
                 put("text", task.text)
                 put("intervalDays", task.intervalDays)
                 put("lastRunMillis", task.lastRunMillis)
                 put("enabled", task.enabled)
+                put("lastResult", task.lastResult)
+                put("createdAtMillis", task.createdAtMillis)
             })
         }
-        prefs.edit().putString(KEY_AI_SCHEDULED, arr.toString()).apply()
+        saveAiLocalString(KEY_AI_SCHEDULED, arr.toString())
     }
+
+    /** Raw reply of a background scheduled check awaiting review. */
+    fun loadAiScheduledReply(): String = aiLocalString(KEY_AI_SCHEDULED_REPLY)
+
+    fun saveAiScheduledReply(raw: String) =
+        saveAiLocalString(KEY_AI_SCHEDULED_REPLY, raw.take(200_000))
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
     fun secretStorePlaintextFallback(): Boolean {
@@ -3854,6 +4022,9 @@ class SerieeRepository(context: Context) {
         const val KEY_AI_MEMORY = "seriee_ai_memory"
         const val KEY_AI_SCHEDULED = "seriee_ai_scheduled"
         const val MAX_AI_AUDIT_ENTRIES = 30
+        const val MAX_AI_MEMORY_ENTRIES = 100
+        const val MAX_AI_SCHEDULED_ENTRIES = 50
+        const val KEY_AI_SCHEDULED_REPLY = "seriee_ai_scheduled_reply"
         const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
         const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
         const val KEY_SIMKL_TOKEN = "simkl_access_token"

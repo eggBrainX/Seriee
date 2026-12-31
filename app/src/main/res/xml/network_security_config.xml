@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Metadata providers and image CDNs are HTTPS-only. Reject cleartext HTTP so a
-  user-supplied http:// poster URL cannot downgrade a request.
+  user-supplied http:// poster URL cannot downgrade a request. The only
+  exception is loopback, for a local AI model endpoint on this device
+  (hunt9 M7); AiClient validates the same loopback list before sending.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">::1</domain>
+    </domain-config>
 </network-security-config>
