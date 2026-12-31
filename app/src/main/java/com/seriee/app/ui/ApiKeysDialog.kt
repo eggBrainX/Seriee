@@ -159,7 +159,7 @@ fun ApiKeysDialog(
                         Text(stringResource(R.string.cancel), color = p.muted)
                     }
                 },
-                containerColor = p.elevated,
+                containerColor = p.popupContainerColor(),
                 titleContentColor = p.text,
                 textContentColor = p.muted
             )
@@ -484,7 +484,7 @@ private fun ApiKeySection(
                         Text(stringResource(R.string.cancel), color = p.muted)
                     }
                 },
-                containerColor = p.elevated,
+                containerColor = p.popupContainerColor(),
                 titleContentColor = p.text,
                 textContentColor = p.muted
             )

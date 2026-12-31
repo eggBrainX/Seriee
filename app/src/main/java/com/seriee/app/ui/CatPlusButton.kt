@@ -90,7 +90,7 @@ fun CatPlusButton(
     onClick: () -> Unit = {}
 ) {
     val shapes = remember { Shapes() }
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(
             modifier = modifier

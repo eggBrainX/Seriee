@@ -395,3 +395,18 @@ internal fun addEventToCalendar(
         false
     }
 }
+
+/** Writes an already-rendered ICS snapshot (see CalendarExportDialog). */
+internal suspend fun writeAiringIcsText(
+    context: Context,
+    uri: Uri,
+    icsText: String,
+    count: Int,
+): Result<Int> = withContext(Dispatchers.IO) {
+    runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(icsText.toByteArray(Charsets.UTF_8))
+        } ?: error(context.getString(R.string.error_open_output))
+        count
+    }.onFailure { if (it is CancellationException) throw it }
+}

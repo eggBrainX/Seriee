@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -178,25 +179,34 @@ fun DiscoverScreen(
 
     // A title already in the library is removed only after this confirm:
     // tapping it in Discover must never delete by accident.
+    // Identity keys are saveable so rotation keeps the confirm the
+    // user was reading; the full result resolves from the cached
+    // lists (hunt9 M14).
+    var pendingRemovalKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRemoval by remember { mutableStateOf<MetadataResult?>(null) }
+    LaunchedEffect(pendingRemovalKey, results, chartResults) {
+        pendingRemoval = pendingRemovalKey?.let { key ->
+            (results + chartResults).firstOrNull { discoverIdentityKey(it) == key }
+        }
+    }
     pendingRemoval?.let { item ->
         AlertDialog(
             shape = themedMenuShape(p),
             containerColor = p.popupContainerColor(),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
-            onDismissRequest = { pendingRemoval = null },
+            onDismissRequest = { pendingRemoval = null; pendingRemovalKey = null },
             title = { Text(stringResource(R.string.discover_remove_confirm_title)) },
             text = { Text(stringResource(R.string.discover_remove_confirm_message, item.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     onRemoveFromMetadata(item)
-                    pendingRemoval = null
+                    pendingRemoval = null; pendingRemovalKey = null
                 }) {
                     Text(stringResource(R.string.delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRemoval = null }) {
+                TextButton(onClick = { pendingRemoval = null; pendingRemovalKey = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -207,25 +217,31 @@ fun DiscoverScreen(
     // removal asked first (#516). Confirm additions from the chart
     // grid the same way (the Trending/Season rows keep their explicit
     // Add button, which needs no extra step).
+    var pendingAdditionKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAddition by remember { mutableStateOf<MetadataResult?>(null) }
+    LaunchedEffect(pendingAdditionKey, results, chartResults) {
+        pendingAddition = pendingAdditionKey?.let { key ->
+            (results + chartResults).firstOrNull { discoverIdentityKey(it) == key }
+        }
+    }
     pendingAddition?.let { item ->
         AlertDialog(
             shape = themedMenuShape(p),
             containerColor = p.popupContainerColor(),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
-            onDismissRequest = { pendingAddition = null },
+            onDismissRequest = { pendingAddition = null; pendingAdditionKey = null },
             title = { Text(stringResource(R.string.discover_add_confirm_title)) },
             text = { Text(stringResource(R.string.discover_add_confirm_message, item.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     onAddFromMetadata(item)
-                    pendingAddition = null
+                    pendingAddition = null; pendingAdditionKey = null
                 }) {
                     Text(stringResource(R.string.discover_add_confirm_action))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingAddition = null }) {
+                TextButton(onClick = { pendingAddition = null; pendingAdditionKey = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -332,8 +348,14 @@ fun DiscoverScreen(
                 tagOptions = chartTagOptions,
                 columns = chartGridColumns,
                 onRefresh = onRefresh,
-                onAddFromMetadata = { pendingAddition = it },
-                onRequestRemove = { pendingRemoval = it }
+                onAddFromMetadata = {
+                    pendingAddition = it
+                    pendingAdditionKey = discoverIdentityKey(it)
+                },
+                onRequestRemove = {
+                    pendingRemoval = it
+                    pendingRemovalKey = discoverIdentityKey(it)
+                }
             )
         } else LazyColumn(
             state = listState,
@@ -387,7 +409,7 @@ fun DiscoverScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onRefresh) {
-                            Text(stringResource(R.string.discover_retry), color = p.text)
+                            Text(stringResource(R.string.discover_retry))
                         }
                     }
                 }
@@ -433,7 +455,7 @@ fun DiscoverScreen(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(onClick = onRefresh) {
-                            Text(stringResource(R.string.discover_retry), color = p.text)
+                            Text(stringResource(R.string.discover_retry))
                         }
                     }
                 }
@@ -502,7 +524,7 @@ fun DiscoverScreen(
                                     lens = true
                                 )
                                 .clickable(role = Role.Button) {
-                                    if (alreadyAdded) pendingRemoval = r else onAddFromMetadata(r)
+                                    if (alreadyAdded) { pendingRemoval = r; pendingRemovalKey = discoverIdentityKey(r) } else onAddFromMetadata(r)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center
@@ -519,7 +541,7 @@ fun DiscoverScreen(
                     } else {
                         Button(
                             onClick = {
-                                if (alreadyAdded) pendingRemoval = r else onAddFromMetadata(r)
+                                if (alreadyAdded) { pendingRemoval = r; pendingRemovalKey = discoverIdentityKey(r) } else onAddFromMetadata(r)
                             },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
@@ -624,8 +646,12 @@ private fun SeasonalChartSection(
     }
     val displayResults = remember(results) { results.distinctDiscoverResults() }
     // The TOP badge goes to the most popular card on screen, once.
-    val topId = remember(displayResults) {
-        displayResults.filter { it.popularity > 0 }.maxByOrNull { it.popularity }?.sourceId
+    // Identity is the index: blank/shared sourceIds must not badge
+    // every matching card (hunt9 M14).
+    val topIndex = remember(displayResults) {
+        displayResults.withIndex()
+            .filter { it.value.popularity > 0 }
+            .maxByOrNull { it.value.popularity }?.index ?: -1
     }
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(4.dp))
@@ -646,7 +672,7 @@ private fun SeasonalChartSection(
             onTypeFilter(ChartTypeFilter.ALL)
             onTagFilter(null)
         }
-        var filterSheet by remember { mutableStateOf(false) }
+        var filterSheet by rememberSaveable { mutableStateOf(false) }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -666,10 +692,11 @@ private fun SeasonalChartSection(
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = stringResource(R.string.chart_previous_season),
-                        tint = p.text
+                        tint = if (selection != firstCell) p.text
+                            else p.muted.copy(alpha = 0.35f)
                     )
                 }
-                var yearExpanded by remember { mutableStateOf(false) }
+                var yearExpanded by rememberSaveable { mutableStateOf(false) }
                 Box {
                     Text(
                         "${stringResource(
@@ -725,7 +752,7 @@ private fun SeasonalChartSection(
                                         } else {
                                             FontWeight.Normal
                                         },
-                                        color = if (isCurrentYear) p.primary else p.text
+                                        color = if (isCurrentYear) p.primaryForeground else p.text
                                     )
                                 },
                                 leadingIcon = if (isCurrentYear) {
@@ -735,7 +762,7 @@ private fun SeasonalChartSection(
                                             contentDescription = stringResource(
                                                 R.string.chart_year_selected
                                             ),
-                                            tint = p.primary,
+                                            tint = p.primaryForeground,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -754,7 +781,8 @@ private fun SeasonalChartSection(
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = stringResource(R.string.chart_next_season),
-                        tint = p.text
+                        tint = if (selection != lastCell) p.text
+                            else p.muted.copy(alpha = 0.35f)
                     )
                 }
             }
@@ -763,7 +791,7 @@ private fun SeasonalChartSection(
                 Icon(
                     Icons.Filled.Tune,
                     contentDescription = null,
-                    tint = p.primary,
+                    tint = p.primaryForeground,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
@@ -967,7 +995,7 @@ private fun SeasonalChartSection(
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(onClick = onRefresh) {
-                    Text(stringResource(R.string.discover_retry), color = p.text)
+                    Text(stringResource(R.string.discover_retry))
                 }
             }
         }
@@ -999,7 +1027,7 @@ private fun SeasonalChartSection(
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = onRefresh) {
-                    Text(stringResource(R.string.discover_retry), color = p.text)
+                    Text(stringResource(R.string.discover_retry))
                 }
             }
             results.isEmpty() -> EmptyState(
@@ -1036,11 +1064,11 @@ private fun SeasonalChartSection(
                         else "chart-${r.source}-${r.type}-${r.sourceId}"
                     },
                     contentType = { _, _ -> "chart" }
-                ) { _, r ->
+                ) { index, r ->
                     val alreadyAdded = matchIndex.contains(r)
                     val badge = chartBadge(
                         r,
-                        isTopPopularity = r.popularity > 0 && r.sourceId == topId,
+                        isTopPopularity = index == topIndex,
                         viewedSelection = selection
                     )
                     val scoreLabel = chartScoreLabel(r.averageScore)
@@ -1080,7 +1108,7 @@ private fun SeasonalChartSection(
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
                                         .padding(6.dp)
-                                        .background(p.chip, RoundedCornerShape(6.dp))
+                                        .background(p.popupContainerColor(), RoundedCornerShape(6.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -1093,7 +1121,7 @@ private fun SeasonalChartSection(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(6.dp)
-                                        .background(p.chip, RoundedCornerShape(50))
+                                        .background(p.popupContainerColor(), RoundedCornerShape(50))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -1421,3 +1449,8 @@ private fun List<MetadataResult>.distinctDiscoverResults(): List<MetadataResult>
             else "${r.source}-${r.type}-${r.sourceId}"
         }
         .map { it.value }
+
+/** Stable identity for a Discover result, blank ids included. */
+internal fun discoverIdentityKey(result: MetadataResult): String =
+    listOf(result.source, result.type.name, result.sourceId, result.title)
+        .joinToString("|")

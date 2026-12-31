@@ -50,7 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -1024,7 +1023,8 @@ private fun PrivacyToggle(label: String, checked: Boolean, onChange: (Boolean) -
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = p.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        SerieeSwitch(checked = checked, onCheckedChange = onChange)
+
     }
 }
 

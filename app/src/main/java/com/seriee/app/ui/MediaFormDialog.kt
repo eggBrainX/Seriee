@@ -50,8 +50,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -1490,11 +1488,8 @@ fun MediaFormDialog(
                                     )
                                 }
                             }
-                            val reminderLabel = stringResource(R.string.release_reminder_title)
-                            Switch(
-                                modifier = Modifier.semantics {
-                                    contentDescription = reminderLabel
-                                },
+                            SerieeSwitch(
+
                                 checked = reminderEnabled,
                                 onCheckedChange = {
                                     reminderEnabled = it
@@ -1513,17 +1508,10 @@ fun MediaFormDialog(
                                         ) { selected -> pickExactDate(selected) }
                                     }
                                 },
-                                colors = if (p.isNeoBrutalist) {
-                                    SwitchDefaults.colors(
-                                        checkedThumbColor = NeoBrutalistColors.Black,
-                                        checkedTrackColor = NeoBrutalistColors.Mint,
-                                        checkedBorderColor = p.border,
-                                        uncheckedThumbColor = p.text,
-                                        uncheckedTrackColor = p.chip,
-                                        uncheckedBorderColor = p.border
-                                    )
+                                accentColor = if (p.isNeoBrutalist) {
+                                    NeoBrutalistColors.Mint
                                 } else {
-                                    SwitchDefaults.colors(checkedThumbColor = contrastOn(p.reminder), checkedTrackColor = p.reminder)
+                                    p.reminder
                                 }
                             )
                         }

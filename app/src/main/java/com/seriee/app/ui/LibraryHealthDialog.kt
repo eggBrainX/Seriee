@@ -151,7 +151,7 @@ fun LibraryHealthDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingFix = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = {
                 Text(
                     stringResource(R.string.health_confirm_title),
@@ -250,7 +250,7 @@ fun LibraryHealthDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pendingClear = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = {
                 Text(
                     stringResource(R.string.health_confirm_title),
@@ -293,7 +293,7 @@ fun LibraryHealthDialog(
         shape = themedMenuShape(p),
         tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
-        containerColor = p.surface,
+        containerColor = p.popupContainerColor(),
         title = {
             Text(
                 stringResource(R.string.health_title),

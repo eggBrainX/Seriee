@@ -12,6 +12,10 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -63,6 +67,26 @@ object ScreenshotOcr {
             TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()),
         )
         val variants = mutableListOf<Bitmap>()
+        // ML Kit Tasks cannot be cancelled: if this coroutine is
+        // cancelled mid-recognition the recognizers/bitmaps must stay
+        // alive until the in-flight Task actually finishes, or its
+        // listener races close()/recycle() (hunt9 H6). Cleanup is
+        // deferred to the last Task completion in that case.
+        val pendingTasks = AtomicInteger(0)
+        val cleanupDeferred = AtomicBoolean(false)
+        fun cleanup() {
+            recognizers.forEach { runCatching { it.close() } }
+            variants.forEach { if (it !== bitmap && !it.isRecycled) it.recycle() }
+        }
+        fun taskFinished() {
+            if (pendingTasks.decrementAndGet() == 0 && cleanupDeferred.get()) cleanup()
+        }
+        suspend fun runRecognize(
+            recognizer: TextRecognizer, bmp: Bitmap, rotation: Int,
+        ): String {
+            currentCoroutineContext().ensureActive()
+            return recognize(recognizer, bmp, rotation, pendingTasks, ::taskFinished)
+        }
         try {
             val lines = LinkedHashMap<String, String>()
             fun merge(text: String) {
@@ -81,13 +105,13 @@ object ScreenshotOcr {
             if (focusX != null && focusY != null) {
                 val crop = cropAround(enhanced, focusX, focusY).also { variants += it }
                 for (recognizer in recognizers) {
-                    merge(recognize(recognizer, crop, rotationDegrees))
+                    merge(runRecognize(recognizer, crop, rotationDegrees))
                 }
             }
 
             // Stage 1: every script over the enhanced full image.
             for (recognizer in recognizers) {
-                merge(recognize(recognizer, enhanced, rotationDegrees))
+                merge(runRecognize(recognizer, enhanced, rotationDegrees))
             }
             if (candidateCount() >= SPARSE_CANDIDATES) return lines.values.toList()
 
@@ -96,15 +120,15 @@ object ScreenshotOcr {
             // script already produced text (or all of them when the
             // full pass found nothing at all).
             val binary = binarize(enhanced).also { variants += it }
-            merge(recognize(recognizers[0], binary, rotationDegrees))
+            merge(runRecognize(recognizers[0], binary, rotationDegrees))
             val crops = horizontalCrops(enhanced).also { variants += it }
             val cjkIndexes = recognizers.indices.drop(1).filter { index ->
                 lines.isEmpty() || lines.values.any { hasCjk(it) }
             }
             for (crop in crops) {
-                merge(recognize(recognizers[0], crop, rotationDegrees))
+                merge(runRecognize(recognizers[0], crop, rotationDegrees))
                 for (index in cjkIndexes) {
-                    merge(recognize(recognizers[index], crop, rotationDegrees))
+                    merge(runRecognize(recognizers[index], crop, rotationDegrees))
                 }
                 if (candidateCount() >= SPARSE_CANDIDATES) return lines.values.toList()
             }
@@ -115,15 +139,21 @@ object ScreenshotOcr {
                 for (rotation in listOf(90, 270)) {
                     val turned = (rotationDegrees + rotation) % 360
                     for (recognizer in recognizers) {
-                        merge(recognize(recognizer, enhanced, turned))
+                        merge(runRecognize(recognizer, enhanced, turned))
                     }
                     if (candidateCount() >= 2) break
                 }
             }
             return lines.values.toList()
         } finally {
-            recognizers.forEach { runCatching { it.close() } }
-            variants.forEach { if (it !== bitmap && !it.isRecycled) it.recycle() }
+            if (pendingTasks.get() == 0) {
+                cleanup()
+            } else {
+                // A cancelled caller leaves Tasks running; the last
+                // completion listener performs the cleanup instead.
+                cleanupDeferred.set(true)
+                if (pendingTasks.get() == 0) cleanup()
+            }
         }
     }
 
@@ -135,13 +165,49 @@ object ScreenshotOcr {
         recognizer: TextRecognizer,
         bitmap: Bitmap,
         rotationDegrees: Int,
+        pendingTasks: AtomicInteger,
+        onTaskFinished: () -> Unit,
     ): String = suspendCancellableCoroutine { cont ->
+        pendingTasks.incrementAndGet()
+        // No invokeOnCancellation cleanup here on purpose: the Task
+        // keeps reading [bitmap] after cancellation, so resource
+        // teardown is deferred until onTaskFinished (hunt9 H6).
         recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees))
-            .addOnSuccessListener { result -> if (cont.isActive) cont.resume(result.text) }
+            .addOnSuccessListener { result ->
+                onTaskFinished()
+                if (cont.isActive) cont.resume(result.text)
+            }
             .addOnFailureListener { e ->
+                onTaskFinished()
                 // One script model failing must not sink the others.
                 if (cont.isActive) cont.resume("")
             }
+    }
+
+    /**
+     * Size for an OCR upscale of a [width]x[height] bitmap toward
+     * [targetWidth], capped by height and total pixels so an
+     * extreme-aspect strip cannot allocate a gigantic bitmap
+     * (hunt9 H5: 140x1600 scaled to 1600 wide was ~117MB).
+     */
+    internal fun cappedOcrSize(
+        width: Int,
+        height: Int,
+        targetWidth: Int,
+        maxHeight: Int = 2400,
+        maxPixels: Long = 4_000_000L,
+    ): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 1 to 1
+        var scale = targetWidth.toFloat() / width
+        scale = min(scale, maxHeight.toFloat() / height)
+        val pixels = width.toLong() * height.toLong()
+        if (pixels > 0) {
+            val pixelScale = kotlin.math.sqrt(maxPixels.toDouble() / pixels.toDouble()).toFloat()
+            scale = min(scale, pixelScale)
+        }
+        scale = scale.coerceAtLeast(0.01f)
+        return max(1, (width * scale).roundToInt()) to
+            max(1, (height * scale).roundToInt())
     }
 
     /**
@@ -154,9 +220,7 @@ object ScreenshotOcr {
             source.width < 1600 -> 1600
             else -> source.width
         }
-        val scale = targetWidth.toFloat() / source.width
-        val width = max(1, (source.width * scale).roundToInt())
-        val height = max(1, (source.height * scale).roundToInt())
+        val (width, height) = cappedOcrSize(source.width, source.height, targetWidth)
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val matrix = ColorMatrix().apply {
             // Desaturate towards gray, then stretch contrast around
@@ -250,10 +314,8 @@ object ScreenshotOcr {
             val top = min(height - cropHeight, (height * fraction).roundToInt())
             val crop = Bitmap.createBitmap(source, 0, top, source.width, cropHeight)
             if (crop.width < 1600) {
-                val scaled = Bitmap.createScaledBitmap(
-                    crop, 1600,
-                    max(1, crop.height * 1600 / crop.width), true,
-                )
+                val (scaledW, scaledH) = cappedOcrSize(crop.width, crop.height, 1600)
+                val scaled = Bitmap.createScaledBitmap(crop, scaledW, scaledH, true)
                 if (scaled !== crop) crop.recycle()
                 scaled
             } else {
@@ -272,9 +334,8 @@ object ScreenshotOcr {
             .coerceIn(0, max(0, source.height - cropHeight))
         val crop = Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
         return if (crop.width < 1600) {
-            val scaled = Bitmap.createScaledBitmap(
-                crop, 1600, max(1, crop.height * 1600 / crop.width), true,
-            )
+            val (scaledW, scaledH) = cappedOcrSize(crop.width, crop.height, 1600)
+            val scaled = Bitmap.createScaledBitmap(crop, scaledW, scaledH, true)
             if (scaled !== crop) crop.recycle()
             scaled
         } else {

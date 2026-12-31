@@ -294,7 +294,8 @@ fun ProgressScreen(
                     actionLabel = undoLabel,
                     duration = SnackbarDuration.Short
                 )
-                if (result == SnackbarResult.ActionPerformed) {
+                if (result == SnackbarResult.ActionPerformed && !progressLocked) {
+                    // Undo honours a lock toggled after the step (M17).
                     if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
                 }
             }
@@ -318,7 +319,7 @@ fun ProgressScreen(
                     message = snoozedMessage, actionLabel = undoLabel,
                     duration = SnackbarDuration.Short
                 )
-                if (result == SnackbarResult.ActionPerformed) {
+                if (result == SnackbarResult.ActionPerformed && !progressLocked) {
                     snoozedUntil = snoozedUntil - item.id
                     uiPrefs.edit().remove("snooze_" + item.id).apply()
                 }
@@ -495,12 +496,20 @@ fun ProgressScreen(
     // the goal stepper below share one value; re-reading the stored
     // goal each recomposition keeps external changes (widget, restore)
     // visible, and own updates save first so the re-read matches.
-    val storedWeeklyGoal = SerieeRepository(uiContext).loadWeeklyGoal()
-    var weeklyGoal by remember(storedWeeklyGoal) { mutableIntStateOf(storedWeeklyGoal) }
+    // Repository + stored goal read once, not on every recomposition
+    // (LOW); an hourly re-read keeps widget/restore changes visible.
+    val weeklyGoalRepo = remember(uiContext) { SerieeRepository(uiContext) }
+    var weeklyGoal by rememberSaveable {
+        mutableIntStateOf(weeklyGoalRepo.loadWeeklyGoal())
+    }
+    LaunchedEffect(now / 3_600_000L) {
+        val stored = weeklyGoalRepo.loadWeeklyGoal()
+        if (stored != weeklyGoal) weeklyGoal = stored
+    }
     val onWeeklyGoalChange: (Int) -> Unit = { next ->
         val clamped = next.coerceIn(1, 99)
         if (clamped != weeklyGoal) {
-            SerieeRepository(uiContext).saveWeeklyGoal(clamped)
+            weeklyGoalRepo.saveWeeklyGoal(clamped)
             weeklyGoal = clamped
             WeeklyGoalWidgetProvider().notifyChanged(uiContext)
         }
@@ -814,10 +823,13 @@ fun ProgressScreen(
                         }
                     }
                 } else {
-                    Row(
+                    // FlowRow: on narrow screens the trailing controls
+                    // wrap to a second line instead of being squeezed
+                    // off-screen (hunt9 M7).
+                    FlowRow(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val pillShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 50.dp)
                         val pillStyle = if (p.isNeoBrutalist) {
@@ -840,6 +852,7 @@ fun ProgressScreen(
                         }
                         Row(
                             Modifier
+                                .align(Alignment.CenterVertically)
                                 .then(pillStyle)
                                 .clickable(role = Role.Button) { searchExpanded = true }
                                 .semantics { contentDescription = searchDescription }
@@ -1463,7 +1476,7 @@ fun ProgressScreen(
                         expanded = pillFilterOpen,
                         onDismissRequest = { pillFilterOpen = false },
                         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
-                        containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+                        containerColor = p.popupContainerColor(),
                         tonalElevation = 0.dp,
                         shadowElevation = themedMenuShadow(p),
                         border = themedMenuBorder(p)
@@ -1538,6 +1551,28 @@ fun ProgressScreen(
                     Icon(
                         imageVector = viewStyle.icon(),
                         contentDescription = stringResource(R.string.progress_view_style),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                // Spin/Marathon live in the floating pill too, so they
+                // stay reachable while scrolled (hunt9 M7).
+                IconButton(onClick = onSpinWheel) {
+                    Icon(
+                        imageVector = Icons.Filled.Casino,
+                        contentDescription = stringResource(R.string.spin_to_watch),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = {
+                    if ((marathonOpen || marathonPlan != null) && !marathonHidden) {
+                        marathonHidden = true
+                    } else { marathonOpen = true; marathonHidden = false }
+                }) {
+                    Icon(
+                        imageVector = Icons.Filled.Whatshot,
+                        contentDescription = stringResource(R.string.marathon_title),
                         tint = p.text,
                         modifier = Modifier.size(20.dp)
                     )

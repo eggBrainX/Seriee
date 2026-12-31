@@ -317,7 +317,7 @@ fun EpisodeFolderScanDialog(
         shape = themedMenuShape(p),
         tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
         onDismissRequest = onDismiss,
-        containerColor = p.surface,
+        containerColor = p.popupContainerColor(),
         title = {
             Text(
                 stringResource(R.string.folder_scan_title),

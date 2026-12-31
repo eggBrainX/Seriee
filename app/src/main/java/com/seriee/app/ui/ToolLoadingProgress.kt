@@ -216,6 +216,7 @@ internal fun ToolDeterminateProgress(
     done: Int,
     total: Int,
     modifier: Modifier = Modifier,
+    showCount: Boolean = true,
 ) {
     val p = LocalPalette.current
     val safeTotal = total.coerceAtLeast(0)
@@ -227,7 +228,7 @@ internal fun ToolDeterminateProgress(
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Polite
-                contentDescription = "$label $safeDone / $safeTotal"
+                contentDescription = if (showCount) "$label $safeDone / $safeTotal" else label
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = safeDone.toFloat(),
                     range = 0f..safeTotal.toFloat().coerceAtLeast(1f),
@@ -241,7 +242,7 @@ internal fun ToolDeterminateProgress(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ToolLoadingLabel(label, p)
-            Text(
+            if (showCount) Text(
                 "$safeDone / $safeTotal",
                 color = p.muted,
                 fontSize = 13.sp,

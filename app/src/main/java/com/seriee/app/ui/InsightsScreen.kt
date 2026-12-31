@@ -375,7 +375,7 @@ fun InsightsScreen(
                 shape = themedMenuShape(p),
                 tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmClear = false },
-                containerColor = p.elevated,
+                containerColor = p.popupContainerColor(),
                 titleContentColor = p.text,
                 textContentColor = p.muted,
                 title = { Text(stringResource(R.string.insights_clear_history_title)) },

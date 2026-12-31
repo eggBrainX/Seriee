@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -456,7 +455,16 @@ fun CalendarScreen(
                     today = today,
                     selected = selectedDate,
                     entriesByDate = entriesByDate,
-                    onMonthChange = { monthText = it.toString() },
+                    onMonthChange = { newMonth ->
+                        // Selection moves with the month and never
+                        // goes before the current month (M13).
+                        val clamped = maxOf(newMonth, YearMonth.from(today))
+                        monthText = clamped.toString()
+                        selectedDateText = calendarMonthSelection(
+                            clamped, selectedDate, today
+                        ).toString()
+                        selectionAnchorText = today.toString()
+                    },
                     onSelect = { date ->
                         selectedDateText = date.toString()
                         monthText = YearMonth.from(date).toString()
@@ -600,7 +608,7 @@ private fun CalendarHero(
             Text(
                 countdownText(now, entry.at),
                 fontWeight = FontWeight.ExtraBold,
-                color = p.reminder
+                color = p.reminderForeground
             )
         }
         ReminderBell(entry.item.reminderEnabled)
@@ -782,11 +790,18 @@ private fun MonthGrid(
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) {
+            IconButton(
+                onClick = { onMonthChange(month.minusMonths(1)) },
+                enabled = month > YearMonth.from(today),
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.calendar_previous_month),
-                    tint = p.text
+                    tint = if (month > YearMonth.from(today)) {
+                        p.text
+                    } else {
+                        p.muted.copy(alpha = 0.35f)
+                    }
                 )
             }
             Text(
@@ -833,7 +848,10 @@ private fun MonthGrid(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .aspectRatio(0.72f)
+                            // Min height instead of a fixed aspect:
+                            // day + poster + "+n" must not clip on
+                            // narrow screens / large font (LOW).
+                            .heightIn(min = 64.dp)
                             .semantics {
                                 this.selected = isSelected
                                 contentDescription = date.toString()
@@ -973,8 +991,14 @@ private fun CalendarExportDialog(
     // Session-keyed (hunt8 D9): cancelled exclusions do not
     // resurrect on reopen; rotation within a session keeps them.
     var excludedIds by rememberSaveable(session) { mutableStateOf<List<String>>(emptyList()) }
-    var includeReminder by rememberSaveable { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
+    var includeReminder by rememberSaveable(session) { mutableStateOf(true) }
+    // Saveable: rotation with the SAF picker open must not re-enable
+    // Share/Save for a second export (M12).
+    var busy by rememberSaveable(session) { mutableStateOf(false) }
+    // ICS text + count snapshotted at Save tap, so a title whose
+    // air time passes while the picker is open still exports (M12).
+    var pendingIcsText by rememberSaveable(session) { mutableStateOf<String?>(null) }
+    var pendingIcsCount by rememberSaveable(session) { mutableIntStateOf(0) }
 
     val statusLabels = WatchStatus.entries.associateWith { stringResource(it.labelRes) }
     // Captured via stringResource (configuration-aware) for toast use in
@@ -1005,10 +1029,20 @@ private fun CalendarExportDialog(
     ) { uri ->
         if (uri == null) {
             busy = false
+            pendingIcsText = null
         } else {
+            // Snapshot taken at tap time, not whatever is selected
+            // when the picker returns (M12).
+            val snapshotText = pendingIcsText
+            val snapshotCount = pendingIcsCount
             scope.launch {
                 try {
-                    writeAiringIcs(context, uri, selected, includeReminder, labels)
+                    val result = if (snapshotText != null) {
+                        writeAiringIcsText(context, uri, snapshotText, snapshotCount)
+                    } else {
+                        writeAiringIcs(context, uri, selected, includeReminder, labels)
+                    }
+                    result
                         .onSuccess { count ->
                             Toast.makeText(
                                 context,
@@ -1029,6 +1063,7 @@ private fun CalendarExportDialog(
                         }
                 } finally {
                     busy = false
+                    pendingIcsText = null
                 }
             }
         }
@@ -1037,8 +1072,8 @@ private fun CalendarExportDialog(
     AlertDialog(
         shape = themedMenuShape(p),
         tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
-        onDismissRequest = onDismiss,
-        containerColor = p.surface,
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = p.popupContainerColor(),
         title = {
             Text(stringResource(R.string.calendar_export_title), color = p.text)
         },
@@ -1055,21 +1090,15 @@ private fun CalendarExportDialog(
                 ) {
                     TextButton(
                         onClick = { excludedIds = emptyList() },
-                        enabled = excludedIds.isNotEmpty()
+                        enabled = !busy && excludedIds.isNotEmpty()
                     ) {
-                        Text(
-                            stringResource(R.string.calendar_export_select_all),
-                            color = p.primaryForeground
-                        )
+                        Text(stringResource(R.string.calendar_export_select_all))
                     }
                     TextButton(
                         onClick = { excludedIds = candidates.map { it.item.id } },
-                        enabled = selected.isNotEmpty()
+                        enabled = !busy && selected.isNotEmpty()
                     ) {
-                        Text(
-                            stringResource(R.string.calendar_export_select_none),
-                            color = p.primaryForeground
-                        )
+                        Text(stringResource(R.string.calendar_export_select_none))
                     }
                 }
                 LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
@@ -1080,6 +1109,7 @@ private fun CalendarExportDialog(
                                 .fillMaxWidth()
                                 .toggleable(
                                     value = included,
+                                    enabled = !busy,
                                     role = Role.Checkbox
                                 ) { checked ->
                                     excludedIds = if (checked) {
@@ -1142,6 +1172,7 @@ noAppText,
                         .fillMaxWidth()
                         .toggleable(
                             value = includeReminder,
+                            enabled = !busy,
                             role = Role.Checkbox
                         ) { includeReminder = it }
                         .padding(vertical = 4.dp),
@@ -1166,9 +1197,11 @@ noAppText,
                     onClick = {
                         if (!busy && selected.isNotEmpty()) {
                             busy = true
+                            val snapshot = selected
+                            val snapshotReminder = includeReminder
                             scope.launch {
                                 try {
-                                    shareAiringIcs(context, selected, includeReminder, labels)
+                                    shareAiringIcs(context, snapshot, snapshotReminder, labels)
                                         .onFailure { err ->
                                             Toast.makeText(
                                                 context,
@@ -1187,15 +1220,17 @@ noAppText,
                     },
                     enabled = !busy && selected.isNotEmpty()
                 ) {
-                    Text(
-                        stringResource(R.string.calendar_export_share),
-                        color = p.primaryForeground
-                    )
+                    Text(stringResource(R.string.calendar_export_share))
                 }
                 TextButton(
                     onClick = {
                         if (!busy && selected.isNotEmpty()) {
                             busy = true
+                            pendingIcsText = buildAiringIcs(
+                                selected, System.currentTimeMillis(),
+                                includeReminder, labels,
+                            )
+                            pendingIcsCount = selected.size
                             saveLauncher.launch("seriee-airing-calendar.ics")
                         }
                     },
@@ -1203,16 +1238,29 @@ noAppText,
                 ) {
                     Text(
                         stringResource(R.string.calendar_export_save),
-                        color = p.primaryForeground,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = p.muted)
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text(stringResource(R.string.cancel))
             }
         }
     )
+}
+
+/**
+ * Selected date after browsing to [month]: same day-of-month clamped
+ * to the month length, never before [today] (hunt9 M13).
+ */
+internal fun calendarMonthSelection(
+    month: YearMonth,
+    selected: LocalDate,
+    today: LocalDate,
+): LocalDate {
+    val day = minOf(selected.dayOfMonth, month.lengthOfMonth())
+    val candidate = month.atDay(day)
+    return if (candidate.isBefore(today)) today else candidate
 }

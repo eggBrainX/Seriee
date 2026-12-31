@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -273,6 +272,7 @@ private fun OngoingToggle(text: String, checked: Boolean, onChange: (Boolean) ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, fontSize = 14.sp, color = p.text, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        SerieeSwitch(checked = checked, onCheckedChange = onChange)
+
     }
 }

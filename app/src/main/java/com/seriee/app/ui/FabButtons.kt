@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -93,6 +95,32 @@ fun SerieeAddButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val p = LocalPalette.current
+    // Non-Classic artwork keeps its colours, but in Metro/Neo/Cyber
+    // it sits on a themed tile so the centre button's SHAPE follows
+    // the theme instead of staying a round disc (hunt9 M15).
+    val themedTile = style != FabStyle.Classic &&
+        (p.isMetro || p.isNeoBrutalist || p.isCyber)
+    if (themedTile) {
+        Box(
+            modifier = modifier
+                .themedSurface(RoundedCornerShape(18.dp), p.primary)
+                .padding(5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SerieeAddButtonArtwork(style, Modifier.fillMaxSize(), onClick)
+        }
+    } else {
+        SerieeAddButtonArtwork(style, modifier, onClick)
+    }
+}
+
+@Composable
+private fun SerieeAddButtonArtwork(
+    style: FabStyle,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     when (style) {
         FabStyle.Cat -> CatPlusButton(modifier = modifier, onClick = onClick)
         FabStyle.Classic -> LiquidAddOrb(modifier = modifier, onClick = onClick)
@@ -121,7 +149,7 @@ private fun DrawScope.drawPlus(center: Offset, arm: Float, width: Float, color: 
 /** Dark badge with an amber ring; the plus spins a quarter turn per tap. */
 @Composable
 private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
@@ -170,7 +198,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
 /** Black badge with a neon plus whose glow breathes while idle. */
 @Composable
 private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
@@ -228,7 +256,7 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
 /** Gold coin with an embossed plus; flips once per tap. */
 @Composable
 private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flip = remember { Animatable(0f) }
@@ -284,7 +312,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
 /** The app's clapperboard mark on a cream badge; the clapper snaps shut per tap. */
 @Composable
 private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val clap = remember { Animatable(-26f) }
@@ -363,7 +391,7 @@ private fun LiquidAddOrb(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    val addLabel = stringResource(R.string.add)
+    val addLabel = stringResource(R.string.nav_add_desc)
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
             modifier = modifier.semantics(mergeDescendants = true) {

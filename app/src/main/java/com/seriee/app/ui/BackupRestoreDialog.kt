@@ -37,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -267,7 +266,7 @@ fun BackupRestoreDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { confirmResetStreak = false },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = { Text(stringResource(R.string.reset_streak_confirm), color = p.text) },
             confirmButton = {
                 TextButton(onClick = {
@@ -370,7 +369,7 @@ fun BackupRestoreDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { pdfScopeAction = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = { Text(stringResource(R.string.pdf_scope_title), color = p.text) },
             text = {
                 Column(
@@ -733,7 +732,7 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f)
                         )
                         val passwordLabel = stringResource(R.string.backup_password_title)
-                        Switch(
+                        SerieeSwitch(
                             checked = exportPasswordEnabled,
                             onCheckedChange = { exportPasswordEnabled = it },
                             modifier = Modifier.semantics {
@@ -893,7 +892,7 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f)
                         )
                         val autoBackupLabel = stringResource(R.string.auto_backup_title)
-                        Switch(
+                        SerieeSwitch(
                             enabled = !backupBusy && !vm.autoBackupRunning,
                             checked = vm.autoBackupEnabled,
                             onCheckedChange = { wanted ->
@@ -1374,7 +1373,7 @@ fun BackupRestoreDialog(
                 vm.cancelPendingEncryptedCheck()
                 restorePassword = ""
             },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = {
                 Text(
                     stringResource(R.string.backup_password_restore_title),
@@ -1449,7 +1448,7 @@ fun BackupRestoreDialog(
                 autoPasswordConfirm = ""
                 showAutoPasswordDialog = false
             },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             title = {
                 Text(
                     stringResource(R.string.auto_backup_password_title),

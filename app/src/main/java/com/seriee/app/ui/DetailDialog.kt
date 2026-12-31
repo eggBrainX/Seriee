@@ -234,7 +234,11 @@ fun DetailDialog(
     var collectionAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var posterAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var historyAccordionOpen by rememberSaveable(item.id) { mutableStateOf(false) }
-    var attachTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // Saveable: rotation/process death with the system file picker
+    // open must not silently drop the picked video (hunt9 M11).
+    var attachTarget by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     val attachFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -271,11 +275,20 @@ fun DetailDialog(
     var shareCommentDraft by rememberSaveable(item.id) { mutableStateOf(item.shareComment) }
     var shareMode by rememberSaveable(item.id) { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
-    var sharePreparing by remember { mutableStateOf(false) }
+    var sharePreparing by rememberSaveable(item.id) { mutableStateOf(false) }
     var sharePrepareJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var sharePrepareGeneration by remember { mutableStateOf(0) }
+    var sharePrepareGeneration by rememberSaveable(item.id) { mutableIntStateOf(0) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
     var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    // Rotation during share-card preparation kills the job but the
+    // saveable flag survives: reopen the share popup instead of
+    // leaving a dead skeleton / silent reset (hunt9 M10).
+    LaunchedEffect(Unit) {
+        if (sharePreparing && sharePrepareJob == null) {
+            sharePreparing = false
+            sharePopupOpen = true
+        }
+    }
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     val posterPreviewLabel = stringResource(R.string.poster_preview_open, item.title)
@@ -941,7 +954,13 @@ fun DetailDialog(
                                     .widthIn(min = 132.dp)
                                     .themedSurface(RoundedCornerShape(50), p.primary)
                                     .heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button) { sharePopupOpen = true }
+                                    .clickable(role = Role.Button) {
+                                        // Re-seed from the saved comment
+                                        // so a cancelled draft never
+                                        // resurfaces stale (LOW).
+                                        shareCommentDraft = item.shareComment
+                                        sharePopupOpen = true
+                                    }
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Icon(
@@ -1136,7 +1155,7 @@ fun DetailDialog(
                     SectionTitle(stringResource(R.string.description_label))
                     // Long descriptions collapse to 4 lines; a More/Less
                     // toggle appears only when the text actually overflows.
-                    var descriptionExpanded by remember(item.id, item.description) { mutableStateOf(false) }
+                    var descriptionExpanded by rememberSaveable(item.id, item.description) { mutableStateOf(false) }
                     var descriptionOverflows by remember(item.id, item.description) { mutableStateOf(false) }
                     Text(
                         item.description,
@@ -1245,7 +1264,7 @@ fun DetailDialog(
                         // when the season is finished).
                         val totalEp = activeSeason.totalEp
                         val rangePages = episodeRangePages(totalEp)
-                        var episodePage by remember(item.id, activeSeason.number) {
+                        var episodePage by rememberSaveable(item.id, activeSeason.number) {
                             mutableIntStateOf(
                                 episodePageIndexFor(
                                     nextUnwatchedEpisode(activeSeason)
@@ -1364,44 +1383,12 @@ fun DetailDialog(
                                 // 40/32dp at font scale 1.0).
                                 val fontScale = LocalDensity.current.fontScale
                                     .coerceIn(1f, 1.3f)
+                                // 48dp touch target (LOW); the visual
+                                // circle inside stays 40dp.
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size((40f * fontScale).dp)
-                                        .then(
-                                            when {
-                                                isNext -> Modifier.border(
-                                                    2.dp, p.accentForeground, CircleShape
-                                                )
-                                                isCurrent -> Modifier.border(
-                                                    2.dp, p.primaryForeground, CircleShape
-                                                )
-                                                else -> Modifier
-                                            }
-                                        )
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(
-                                                ((if (isCurrent) 32f else 40f) *
-                                                    fontScale).dp
-                                            )
-                                            .themedSurface(
-                                                CircleShape,
-                                                when {
-                                                    watched -> p.primary
-                                                    unaired -> p.chip.copy(alpha = 0.45f)
-                                                    else -> p.chip
-                                                }
-                                            )
-                                            .then(
-                                                if (!watched) {
-                                                    Modifier.border(1.dp, p.border, CircleShape)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
+                                        .size(maxOf(48f, 40f * fontScale).dp)
                                             .combinedClickable(
                                                 onLongClickLabel = stringResource(
                                                     R.string.detail_episode_edit_action
@@ -1430,6 +1417,42 @@ fun DetailDialog(
                                             .semantics {
                                                 contentDescription = episodeDesc
                                             }
+                                        .then(Modifier)
+
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(
+                                                ((if (isCurrent) 32f else 40f) *
+                                                    fontScale).dp
+                                            )
+                                            .themedSurface(
+                                                CircleShape,
+                                                when {
+                                                    watched -> p.primary
+                                                    unaired -> p.chip.copy(alpha = 0.45f)
+                                                    else -> p.chip
+                                                }
+                                            )
+                                        .then(
+                                            when {
+                                                isNext -> Modifier.border(
+                                                    2.dp, p.accentForeground, CircleShape
+                                                )
+                                                isCurrent -> Modifier.border(
+                                                    2.dp, p.primaryForeground, CircleShape
+                                                )
+                                                else -> Modifier
+                                            }
+                                        )
+                                            .then(
+                                                if (!watched) {
+                                                    Modifier.border(1.dp, p.border, CircleShape)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                     ) {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally
@@ -2053,7 +2076,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { selectedEpisodeTarget = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text("S${seasonNo}E$epNo") },
@@ -2218,7 +2241,7 @@ fun DetailDialog(
             // Themed like the sibling dialogs (share/reminder/list):
             // palette surface + text colours instead of stock Material,
             // so Neo/Cyber/glass don't fall back to a default dialog.
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = {
@@ -2298,7 +2321,7 @@ fun DetailDialog(
                 sharePrepareJob?.cancel()
                 sharePreparing = false
             },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.share_card_preview)) },
@@ -2326,7 +2349,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { sharePreview = null },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.share_card_preview)) },
@@ -2376,7 +2399,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { sharePopupOpen = false },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.vetro_section_title)) },
@@ -2441,11 +2464,19 @@ fun DetailDialog(
                         val generation = ++sharePrepareGeneration
                         sharePrepareJob = shareScope.launch {
                             try {
-                                sharePreview = prepareShareCard(
+                                val prepared = prepareShareCard(
                                     context, snapshot, "", shareMode
                                 )
+                                // A cancelled render finishing late
+                                // must not pop the preview (M10).
+                                if (generation == sharePrepareGeneration) {
+                                    sharePreview = prepared
+                                }
                             } catch (t: Exception) {
                                 if (t is CancellationException) throw t
+                                if (generation != sharePrepareGeneration) {
+                                    return@launch
+                                }
                                 AppLogger.w(
                                     "ShareCard",
                                     "Could not prepare the share card",
@@ -2497,7 +2528,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { reminderPopupOpen = false },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.schedule_and_reminder)) },
@@ -2906,7 +2937,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { listPopupOpen = false },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_my_lists)) },
@@ -2980,7 +3011,7 @@ fun DetailDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
             onDismissRequest = { collectionPopupOpen = false },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_collection)) },
@@ -3075,7 +3106,7 @@ fun DetailDialog(
                 newListOpen = false
                 newListName = ""
             },
-            containerColor = p.surface,
+            containerColor = p.popupContainerColor(),
             titleContentColor = p.text,
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_new_list_title)) },
@@ -3156,7 +3187,7 @@ fun DetailDialog(
                 shape = themedMenuShape(p),
                 tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
                 onDismissRequest = { confirmDelete = false },
-                containerColor = p.surface,
+                containerColor = p.popupContainerColor(),
                 titleContentColor = p.text,
                 textContentColor = p.muted,
                 title = { Text(stringResource(R.string.delete_media_title)) },
