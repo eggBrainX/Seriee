@@ -541,7 +541,6 @@ class MainActivity : AppCompatActivity() {
             ).ifEmpty { clipUris.take(1) }
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                @Suppress("DEPRECATION")
                 val shared = intent
                     .getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                     ?.filterNotNull() ?: emptyList()
