@@ -68,9 +68,11 @@ class CalendarRedesignTest {
 
     @Test
     fun monthGridIsMondayFirstWholeWeeks() {
-        val dates = monthGridDates(YearMonth.of(2026, 12))
+        val dates = monthGridDates(YearMonth.of(2026, 12), java.time.DayOfWeek.MONDAY)
         assertEquals(0, dates.size % 7)
         assertEquals(java.time.DayOfWeek.MONDAY, dates.first().dayOfWeek)
+        val sundayFirst = monthGridDates(YearMonth.of(2026, 12), java.time.DayOfWeek.SUNDAY)
+        assertEquals(java.time.DayOfWeek.SUNDAY, sundayFirst.first().dayOfWeek)
         assertTrue(dates.contains(LocalDate.of(2026, 12, 1)))
         assertTrue(dates.contains(LocalDate.of(2026, 12, 31)))
     }

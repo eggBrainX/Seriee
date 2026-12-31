@@ -354,6 +354,12 @@ class SerieeRepository(context: Context) {
     }
 
     fun loadItems(): List<MediaItem> {
+        // Cold full parse must stay off main (a11y M5); cache hits are fine.
+        if (ws.itemsCache == null &&
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        ) {
+            android.util.Log.w("Seriee", "Cold loadItems() on main thread")
+        }
         ensureLegacyImported()
         // Read-your-writes: a snapshot queued by saveItemsAsync but not yet in
         // Room is newer than the stored rows, so it wins.
@@ -1298,7 +1304,7 @@ class SerieeRepository(context: Context) {
         val previousById = previous.distinctBy { it.id }.associateBy { it.id }
         return items.distinctBy { it.id }.map { item ->
             val before = previousById[item.id]
-            if (before == null || before == item) item
+            if (before == null || before === item || before == item) item
             else stampDeletedFields(before, item)
         }
     }
@@ -1328,7 +1334,7 @@ class SerieeRepository(context: Context) {
         val previousById = previous.distinctBy { it.id }.associateBy { it.id }
         val unique = items.distinctBy { it.id }.map { item ->
             val before = previousById?.get(item.id)
-            if (before == null || before == item) item
+            if (before == null || before === item || before == item) item
             else stampDeletedFields(before, item)
         }
         val uniqueIds = unique.map { it.id }.toSet()
@@ -1389,8 +1395,22 @@ class SerieeRepository(context: Context) {
                 if (contentChanged.isNotEmpty()) {
                     dao.upsertItems(contentChanged.map { (i, item) -> toRow(item, positions[i]) })
                 }
-                for ((i, item) in positionOnly) {
-                    dao.updateItemPosition(item.id, positions[i])
+                // One CASE update per 200-row chunk instead of N+1.
+                positionOnly.chunked(200).forEach { chunk ->
+                    val args = mutableListOf<Any>()
+                    val cases = chunk.joinToString(" ") { (i, item) ->
+                        args += item.id; args += positions[i]
+                        "WHEN ? THEN ?"
+                    }
+                    val ids = chunk.joinToString(",") { "?" }
+                    chunk.forEach { args += it.value.id }
+                    dao.updateItemPositions(
+                        androidx.sqlite.db.SimpleSQLiteQuery(
+                            "UPDATE media_items SET position = CASE id $cases END " +
+                                "WHERE id IN ($ids)",
+                            args.toTypedArray(),
+                        )
+                    )
                 }
                 val removed = (previousById.keys - uniqueIds)
                     .filterNot { it in protectedIds }

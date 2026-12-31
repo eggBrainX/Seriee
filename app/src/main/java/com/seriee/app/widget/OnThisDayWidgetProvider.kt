@@ -45,7 +45,8 @@ class OnThisDayWidgetProvider : SerieeWidgetBase() {
                 context.getString(R.string.widget_onthisday_finished, years)
             },
         )
-        views.setTextViewText(R.id.onthisday_title, item?.title ?: data.event.title)
+        views.setTextViewText(R.id.onthisday_title, (item?.title ?: data.event.title).take(120))
+        views.setContentDescription(R.id.onthisday_content, item?.title ?: data.event.title)
 
         val rating = item?.rating ?: 0
         views.setViewVisibility(R.id.onthisday_stars, if (rating in 1..5) View.VISIBLE else View.GONE)

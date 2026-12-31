@@ -724,7 +724,11 @@ fun AiAssistantDialog(
                                     items(
                                         messages,
                                         key = { message ->
-                                            System.identityHashCode(message)
+                                            // Append-only list: stable
+                                            // monotonic ids keep bubbles
+                                            // stable across recompositions
+                                            // while typing in the input bar.
+                                            message.id
                                         }
                                     ) { message ->
                                         Row(

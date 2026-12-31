@@ -45,6 +45,11 @@ class MiniCalendarWidgetProvider : SerieeWidgetBase() {
             drawMonth(context, month, palette),
         )
         views.setOnClickPendingIntent(R.id.calendar_grid, openAppPendingIntent(context, dest = "calendar"))
+        views.setContentDescription(
+            R.id.calendar_grid,
+            context.getString(R.string.widget_calendar_description) + ": " +
+                month.airingDays.sorted().joinToString(", "),
+        )
         return views
     }
 
@@ -79,10 +84,8 @@ class MiniCalendarWidgetProvider : SerieeWidgetBase() {
         val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.primary.toArgb() }
 
         val symbols = DateFormatSymbols(Locale.getDefault())
-        val dayOrder = intArrayOf(
-            Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY,
-            Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY,
-        )
+        val firstCalDay = Calendar.getInstance(Locale.getDefault()).firstDayOfWeek
+        val dayOrder = IntArray(7) { ((firstCalDay - 1 + it) % 7) + 1 }
         for (col in 0 until cols) {
             val label = symbols.shortWeekdays.getOrNull(dayOrder[col])?.take(1) ?: ""
             val cx = cellW * col + cellW / 2f

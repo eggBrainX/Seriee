@@ -223,7 +223,7 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
                                 putExtra(Intent.EXTRA_TEXT, wrappedShareText(context, wrapped))
                             }
                             context.startActivity(
-                                Intent.createChooser(
+                                com.seriee.app.shareChooser(
                                     intent,
                                     shareTextChooserTitle
                                 )

@@ -78,7 +78,11 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name)
         if (waitMs > 0L) {
             // Trailing render instead of a dropped update (hunt5 D-L2).
+            if (!WidgetUpdateGuard.tryScheduleTrailing(javaClass.name)) {
+                pending?.finish(); return
+            }
             Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.clearTrailing(javaClass.name)
                 WidgetUpdateGuard.noteRun(javaClass.name)
                 enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
             }, waitMs)
@@ -106,7 +110,11 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         }
         val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name + "#options")
         if (waitMs > 0L) {
+            if (!WidgetUpdateGuard.tryScheduleTrailing(javaClass.name + "#options")) {
+                pending?.finish(); return
+            }
             Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.clearTrailing(javaClass.name + "#options")
                 WidgetUpdateGuard.noteRun(javaClass.name + "#options")
                 enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
             }, waitMs)
@@ -117,7 +125,11 @@ class SerieeWidgetProvider : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        scheduleRefresh(context)
+        val placed = runCatching {
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, javaClass)).isNotEmpty()
+        }.getOrDefault(false)
+        if (placed) scheduleRefresh(context)
     }
 
     override fun onDisabled(context: Context) {
@@ -140,6 +152,8 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         const val ACTION_INCREMENT = "com.seriee.app.widget.ACTION_INCREMENT"
         const val ACTION_REFRESH = "com.seriee.app.widget.ACTION_REFRESH"
         const val EXTRA_ITEM_ID = "extra_item_id"
+        const val EXTRA_EXPECTED_SEASON = "extra_expected_season"
+        const val EXTRA_EXPECTED_EPISODE = "extra_expected_episode"
 
         /** Storage reads and RemoteViews work must stay off the main thread. */
         private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -208,6 +222,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         }
 
         fun notifyChanged(context: Context, onComplete: (() -> Unit)? = null) {
+          try {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SerieeWidgetProvider::class.java))
             // Hunt5 D-M1: onComplete fires only after BOTH the main
@@ -237,36 +252,100 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             }
             // A data change refreshes every placed feature widget too.
             WidgetFanout.notifyChanged(context, partDone)
+          } catch (err: Throwable) {
+            AppLogger.w("Widget", "notifyChanged failed", err)
+            onComplete?.invoke()
+          }
         }
 
         /**
          * Applies a single +1 from the widget. Called by [WidgetIncrementReceiver],
          * which is not exported, so no other app can change watch progress.
          */
-        fun incrementFromWidget(context: Context, itemId: String): IncrementResult? =
+        fun incrementFromWidget(
+            context: Context, itemId: String,
+            expectedSeason: Int = -1, expectedEpisode: Int = -1,
+            allowSessionUnlocked: Boolean = false,
+        ): IncrementResult? =
             runCatching {
                 val repo = SerieeRepository(context)
                 // Issue #172: rendering redacts while the app lock is on
                 // (#102), but a stale RemoteViews could still deliver this
                 // +1 tap. Never mutate progress or toast a title while
                 // locked; the refresh below re-renders the redacted state.
-                if (repo.loadAppLock()) return@runCatching null
+                if (repo.loadAppLock() && !(allowSessionUnlocked &&
+                        com.seriee.app.feature.settings.SettingsStateHolder.sessionUnlocked)
+                ) return@runCatching null
                 // Atomic load-modify-save (#169): the transform runs against
                 // the newest snapshot under the repository write lock, so a
                 // ViewModel commit landing mid-increment is applied first
                 // and preserved instead of being overwritten by a stale list.
+                // Journal (hunt9 #20): items/history/streak are separate
+                // writes; a kill between them is reconciled on next tap.
+                val journal = context.getSharedPreferences(
+                    "widget_increment_journal", Context.MODE_PRIVATE,
+                )
+                journal.getString(itemId, null)?.let { entry ->
+                    val parts = entry.split("|")
+                    val jSeason = parts.getOrNull(0)?.toIntOrNull() ?: -1
+                    val jEpisode = parts.getOrNull(1)?.toIntOrNull() ?: -1
+                    val jAt = parts.getOrNull(2)?.toLongOrNull() ?: 0L
+                    val current = repo.loadItem(itemId)
+                    val watched = current?.effectiveSeasons
+                        ?.firstOrNull { it.number == jSeason }?.currentEp
+                        ?: current?.currentEp ?: 0
+                    if (current != null && jEpisode > 0 && watched >= jEpisode) {
+                        val hasEvent = repo.loadHistory().any {
+                            it.itemId == itemId && it.season == jSeason &&
+                                it.episode == jEpisode && it.watchedAt == jAt
+                        }
+                        if (!hasEvent) {
+                            repo.recordWatchToday()
+                            repo.updateHistory { events ->
+                                WatchHistoryRules.append(
+                                    events,
+                                    WatchEvent(
+                                        current.id, current.title, current.type,
+                                        jSeason, jEpisode, count = 1, watchedAt = jAt,
+                                    ),
+                                    jAt,
+                                )
+                            }
+                        }
+                        journal.edit().remove(itemId).commit()
+                        return@runCatching null
+                    }
+                    journal.edit().remove(itemId).commit()
+                }
+                if (expectedEpisode > 0) {
+                    journal.edit().putString(
+                        itemId,
+                        "$expectedSeason|$expectedEpisode|${System.currentTimeMillis()}",
+                    ).commit()
+                }
                 var applied: Pair<MediaItem, EpisodeIncrement>? = null
                 repo.updateItems { items ->
                     val target = items.firstOrNull { it.id == itemId }
                         ?: return@updateItems null
-                    // Only active, released titles can advance from the widget.
-                    if (target.status != WatchStatus.Watching) return@updateItems null
+                    // Watching, or OnHold resuming via +1 (Tonight/CatchUp
+                    // rows list OnHold; hunt9 #20).
+                    if (target.status != WatchStatus.Watching &&
+                        target.status != WatchStatus.OnHold
+                    ) return@updateItems null
                     val increment = EpisodeProgressRules.increment(target)
                         ?: return@updateItems null
+                    // Stale/double tap guard (hunt10 H2).
+                    if (expectedEpisode > 0 &&
+                        (increment.episode != expectedEpisode ||
+                            (expectedSeason > 0 && increment.season != expectedSeason))
+                    ) return@updateItems null
                     applied = increment.item to increment
                     items.map { if (it.id == itemId) increment.item else it }
                 }
-                val (updated, increment) = applied ?: return@runCatching null
+                val (updated, increment) = applied ?: run {
+                    journal.edit().remove(itemId).commit()
+                    return@runCatching null
+                }
                 val now = updated.updatedAt
                 repo.recordWatchToday()
                 repo.updateHistory { events ->
@@ -284,6 +363,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                         now,
                     )
                 }
+                journal.edit().remove(itemId).commit()
                 // Hunt5 D-L5: reconcile reminders/automation with the
                 // new progress now (finishing via widget must cancel
                 // the airing alarm, not leave a ghost), and push to
@@ -339,39 +419,57 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         @Volatile
         internal var nextCountdownTargetAt: Long = 0L
 
+        internal fun clearCountdownTarget() { nextCountdownTargetAt = 0L }
+
         internal fun noteCountdownTarget(atMillis: Long) {
             // Keep the earliest future target when several countdown
             // widgets are placed; a stale (past) note is replaced.
             val current = nextCountdownTargetAt
             nextCountdownTargetAt = when {
-                atMillis <= 0L -> atMillis
+                // Locked/empty render (0) must not clear another
+                // instance's target (hunt9 #20); only explicit
+                // cancelRefresh/onDisabled clears via forceClear below.
+                atMillis <= 0L -> if (current > System.currentTimeMillis()) current else 0L
                 current <= System.currentTimeMillis() -> atMillis
                 else -> minOf(current, atMillis)
             }
         }
 
+        private val refreshLock = Any()
+
         fun scheduleRefresh(context: Context) {
-            val now = System.currentTimeMillis()
-            val target = WidgetRefreshSchedule.nextRefreshMillis(now, nextCountdownTargetAt)
-            if (target == scheduledRefreshTarget) return
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            runCatching {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    target,
-                    refreshPendingIntent(context),
-                )
-                scheduledRefreshTarget = target
-            }.onFailure { err ->
-                AppLogger.w("Widget", "Could not schedule widget refresh", err)
+            synchronized(refreshLock) {
+                val now = System.currentTimeMillis()
+                val target = WidgetRefreshSchedule.nextRefreshMillis(now, nextCountdownTargetAt)
+                // Skip only if cache matches AND alarm PI still exists
+                // (external cancel in-process, hunt9 #20).
+                if (target == scheduledRefreshTarget &&
+                    PendingIntent.getBroadcast(
+                        context, 0,
+                        Intent(context, WidgetRefreshReceiver::class.java)
+                            .setAction(ACTION_REFRESH),
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                    ) != null
+                ) return
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                runCatching {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP, target, refreshPendingIntent(context),
+                    )
+                    scheduledRefreshTarget = target
+                }.onFailure { err ->
+                    AppLogger.w("Widget", "Could not schedule widget refresh", err)
+                }
             }
         }
 
         fun cancelRefresh(context: Context) {
-            scheduledRefreshTarget = 0L
-            nextCountdownTargetAt = 0L
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
+            synchronized(refreshLock) {
+                scheduledRefreshTarget = 0L
+                nextCountdownTargetAt = 0L
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
+            }
         }
 
         /**
@@ -441,6 +539,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             // Hunt5 D-M1: onComplete runs after the carrying batch.
             val coalescer = WidgetEnqueueCoalescer.forKey(SerieeWidgetProvider::class.java.name)
             val first = coalescer.offer(appWidgetIds, onComplete) ?: return
+            try {
             executor.execute {
                 var batch: IntArray? = first
                 while (batch != null) {
@@ -465,6 +564,11 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     callbacks.forEach { runCatching { it() } }
                     batch = next
                 }
+            }
+            } catch (err: Throwable) {
+                val (_, callbacks) = coalescer.nextBatch()
+                callbacks.forEach { runCatching { it() } }
+                AppLogger.w("Widget", "Main widget enqueue failed", err)
             }
         }
 
@@ -526,19 +630,19 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     if (i < active.size) {
                         val item = active[i]
                         views.setViewVisibility(rowIds[i], View.VISIBLE)
-                        views.setTextViewText(titleIds[i], item.title)
+                        views.setTextViewText(titleIds[i], item.title.take(120))
                         val subText = subtitleFor(context, item)
                         views.setTextViewText(subIds[i], subText)
                         views.setOnClickPendingIntent(rowIds[i], detailPendingIntent(context, item.id))
                         views.setContentDescription(
                             rowIds[i],
-                            context.getString(R.string.widget_row_description, item.title, subText),
+                            context.getString(R.string.widget_row_description, item.title.take(120), subText),
                         )
 
                         val canIncrement = EpisodeProgressRules.canIncrement(item)
                         views.setViewVisibility(btnIds[i], if (canIncrement) View.VISIBLE else View.GONE)
                         if (canIncrement) {
-                            views.setOnClickPendingIntent(btnIds[i], incrementPendingIntent(context, item.id))
+                            views.setOnClickPendingIntent(btnIds[i], incrementPendingIntent(context, item))
                             views.setContentDescription(
                                 btnIds[i],
                                 context.getString(R.string.widget_increment_description, item.title),
@@ -584,7 +688,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         ) {
             // RemoteViews travel over a binder transaction (~1 MB), so surfaces
             // are rendered at a modest resolution and scaled up by the launcher.
-            val renderDensity = density.coerceIn(1f, 1.25f)
+            val renderDensity = density.coerceIn(0.85f, 1f)
             fun dp(value: Float): Float = value * renderDensity
             fun px(value: Float): Int = dp(value).toInt().coerceAtLeast(2)
 
@@ -680,15 +784,18 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun incrementPendingIntent(context: Context, itemId: String): PendingIntent {
+        private fun incrementPendingIntent(context: Context, item: MediaItem): PendingIntent {
+            val next = EpisodeProgressRules.increment(item)
             val intent = Intent(context, WidgetIncrementReceiver::class.java).apply {
                 action = ACTION_INCREMENT
-                data = itemUri(itemId)
-                putExtra(EXTRA_ITEM_ID, itemId)
+                data = itemUri(item.id)
+                putExtra(EXTRA_ITEM_ID, item.id)
+                putExtra(EXTRA_EXPECTED_SEASON, next?.season ?: -1)
+                putExtra(EXTRA_EXPECTED_EPISODE, next?.episode ?: -1)
             }
             return PendingIntent.getBroadcast(
                 context,
-                itemId.hashCode(),
+                item.id.hashCode(),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -708,10 +815,16 @@ class WidgetIncrementReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != SerieeWidgetProvider.ACTION_INCREMENT) return
         val itemId = intent.getStringExtra(SerieeWidgetProvider.EXTRA_ITEM_ID) ?: return
+        val expectedSeason = intent.getIntExtra(SerieeWidgetProvider.EXTRA_EXPECTED_SEASON, -1)
+        val expectedEpisode = intent.getIntExtra(SerieeWidgetProvider.EXTRA_EXPECTED_EPISODE, -1)
+        // In-flight guard (hunt10 H2): double-tap while first tap runs.
+        synchronized(inFlight) { if (!inFlight.add(itemId)) return }
         val pending = goAsync()
         executor.execute {
             try {
-                val result = SerieeWidgetProvider.incrementFromWidget(context, itemId)
+                val result = SerieeWidgetProvider.incrementFromWidget(
+                    context, itemId, expectedSeason, expectedEpisode,
+                )
                 SerieeWidgetProvider.notifyChanged(context)
                 if (result != null) {
                     val message = when {
@@ -729,12 +842,14 @@ class WidgetIncrementReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
+                synchronized(inFlight) { inFlight.remove(itemId) }
                 pending.finish()
             }
         }
     }
 
     private companion object {
+        val inFlight = mutableSetOf<String>()
         /** Storage and RemoteViews work must stay off the broadcast main thread. */
         val executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "seriee-widget").apply { isDaemon = true }
@@ -753,7 +868,10 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
         when (intent.action) {
             SerieeWidgetProvider.ACTION_REFRESH,
             Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_TIME_CHANGED -> {
+            Intent.ACTION_TIME_CHANGED,
+            android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED,
+            Intent.ACTION_CONFIGURATION_CHANGED,
+            Intent.ACTION_LOCALE_CHANGED -> {
                 // notifyChanged re-arms the next midnight only when a
                 // widget is actually placed, so a clock change after the
                 // last widget was removed cannot resurrect the alarm.

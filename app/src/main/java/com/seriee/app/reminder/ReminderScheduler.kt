@@ -65,6 +65,38 @@ object ReminderScheduler {
 
     private val armedReminders = ConcurrentHashMap<String, ArmedReminder>()
 
+    /** Serializes check-then-arm/cancel per process (hunt10 M3). */
+    private val scheduleLock = Any()
+
+    // Batched persisted-armed writes (hunt10 M9): sweeps mark dirty and
+    // flush once instead of read-copy-write of the whole set per title.
+    private var armedBatchDepth = 0
+    private var armedBatchDirty = false
+    private val armedBatchIds = mutableSetOf<String>()
+    private var armedBatchLoaded = false
+
+    fun <T> withArmedBatch(context: Context, block: () -> T): T {
+        synchronized(scheduleLock) {
+            if (armedBatchDepth == 0) {
+                armedBatchIds.clear(); armedBatchIds += persistedArmedIds(context)
+                armedBatchLoaded = true; armedBatchDirty = false
+            }
+            armedBatchDepth++
+        }
+        try { return block() } finally {
+            synchronized(scheduleLock) {
+                armedBatchDepth--
+                if (armedBatchDepth == 0 && armedBatchDirty) {
+                    runCatching {
+                        context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+                            .edit().putStringSet(ARMED_KEY, armedBatchIds.toSet()).apply()
+                    }
+                    armedBatchDirty = false
+                }
+            }
+        }
+    }
+
     /**
      * Hunt5 D-M5: ids with an armed alarm, persisted so a boot /
      * permission-change sweep can cancel alarms whose title was
@@ -81,12 +113,21 @@ object ReminderScheduler {
         }.getOrDefault(mutableSetOf())
 
     private fun persistArmedId(context: Context, itemId: String, armed: Boolean) {
+        synchronized(scheduleLock) {
+            if (armedBatchDepth > 0 && armedBatchLoaded) {
+                val changed = if (armed) armedBatchIds.add(itemId) else armedBatchIds.remove(itemId)
+                if (changed) armedBatchDirty = true
+                return
+            }
+        }
         runCatching {
-            val ids = persistedArmedIds(context)
-            val changed = if (armed) ids.add(itemId) else ids.remove(itemId)
-            if (changed) {
-                context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
-                    .edit().putStringSet(ARMED_KEY, ids).apply()
+            synchronized(scheduleLock) {
+                val ids = persistedArmedIds(context)
+                val changed = if (armed) ids.add(itemId) else ids.remove(itemId)
+                if (changed) {
+                    context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+                        .edit().putStringSet(ARMED_KEY, ids).apply()
+                }
             }
         }.onFailure { err -> AppLogger.w("Reminder", "Could not persist armed ids", err) }
     }
@@ -177,6 +218,10 @@ object ReminderScheduler {
     }
 
     fun scheduleReminder(context: Context, item: MediaItem) {
+        synchronized(scheduleLock) { scheduleReminderLocked(context, item) }
+    }
+
+    private fun scheduleReminderLocked(context: Context, item: MediaItem) {
         // Vetro P2a: a muted title never gets an alarm, even if reminders
         // are on. The same goes for reminder-disabled, completed and
         // dropped titles: cancel any stale alarm instead of silently
@@ -298,6 +343,7 @@ object ReminderScheduler {
             putExtra(ReminderReceiver.EXTRA_ID, itemId)
             putExtra(ReminderReceiver.EXTRA_EPISODE, episode)
             putExtra(ReminderReceiver.EXTRA_SEASON, season)
+            putExtra(ReminderReceiver.EXTRA_SNOOZED_REFIRE, true)
         }
         val pending = PendingIntent.getBroadcast(
             context, ("snoozed:$itemId").hashCode(), intent,
@@ -310,6 +356,10 @@ object ReminderScheduler {
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
             }
+        }.recoverCatching {
+            // OEM gating of exact/while-idle (hunt10 M2): plain alarm
+            // fallback like the main path, never lose the snooze silently.
+            alarmManager.set(AlarmManager.RTC_WAKEUP, at, pending)
         }.onFailure { err -> AppLogger.w("Reminder", "Could not snooze reminder", err) }
     }
 
@@ -322,6 +372,10 @@ object ReminderScheduler {
         )
 
     fun cancelReminder(context: Context, itemId: String) {
+        synchronized(scheduleLock) { cancelReminderLocked(context, itemId) }
+    }
+
+    private fun cancelReminderLocked(context: Context, itemId: String) {
         armedReminders.remove(itemId)
         persistArmedId(context, itemId, armed = false)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -384,6 +438,8 @@ object ReminderScheduler {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(content.title)
             .setContentText(content.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.text))
+            .setGroup(REMINDER_GROUP)
             .setVisibility(content.visibility)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -398,7 +454,10 @@ object ReminderScheduler {
         val channel = manager.getNotificationChannel(CHANNEL_ID)
         if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
         return try {
-            manager.notify(reminderNotificationId(REMINDER_NS_AIRING, itemId), notification)
+            manager.notify(
+                reminderNotificationTag(REMINDER_NS_AIRING, itemId),
+                reminderNotificationId(REMINDER_NS_AIRING, itemId), notification,
+            )
             true
         } catch (e: SecurityException) {
             // Permission revoked between the check and the post.

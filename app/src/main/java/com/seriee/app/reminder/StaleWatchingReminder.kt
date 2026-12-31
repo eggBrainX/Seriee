@@ -77,7 +77,13 @@ internal object StaleWatchingReminderRules {
         if (!isEligible(item)) return null
         val activity = lastActivityAt(item, history, now) ?: return null
         if (sentForActivityAt != null && sentForActivityAt >= activity) return null
-        return activity + coerceDays(days) * DAY_MS
+        // Calendar days in local time, then clamp to a reasonable local
+        // hour (10:00) so a 03:00 last watch doesn't nudge at 03:00 and
+        // DST doesn't shift the wall time (hunt10 L3).
+        val zone = java.time.ZoneId.systemDefault()
+        val dueDate = java.time.Instant.ofEpochMilli(activity).atZone(zone)
+            .plusDays(coerceDays(days).toLong()).toLocalDate()
+        return dueDate.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
     }
 
     /** True when the alarm firing now should post the reminder. */
@@ -424,7 +430,11 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
         }
         StaleWatchingReminderScheduler.cancel(context, id)
         NotificationManagerCompat.from(context)
-            .cancel(reminderNotificationId(REMINDER_NS_STALE, id))
+            .cancel(
+                reminderNotificationTag(REMINDER_NS_STALE, id),
+                reminderNotificationId(REMINDER_NS_STALE, id),
+            )
+        ReminderScheduler.cancelReminder(context, id)
     }
 
     private fun handle(context: Context, id: String) {
@@ -508,6 +518,8 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(content.title)
             .setContentText(content.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.text))
+            .setGroup(REMINDER_GROUP)
             .setVisibility(content.visibility)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -520,6 +532,7 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             .build()
         return try {
             manager.notify(
+                reminderNotificationTag(REMINDER_NS_STALE, item.id),
                 reminderNotificationId(REMINDER_NS_STALE, item.id),
                 notification,
             )

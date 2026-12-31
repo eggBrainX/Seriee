@@ -60,6 +60,17 @@ internal const val REMINDER_NS_STALE = "stale"
 internal fun reminderNotificationId(namespace: String, itemId: String): Int =
     namespacedHash("seriee-notif:$namespace:$itemId")
 
+/**
+ * Notification tag carrying the full identity (hunt10 M4): the 32-bit id
+ * alone can collide between titles (or with the fixed update id), and
+ * notify(id) without a tag lets a colliding title replace another's
+ * notification. Tag+id is the identity Android actually keys on.
+ */
+internal fun reminderNotificationTag(namespace: String, itemId: String): String =
+    "seriee-notif:$namespace:$itemId"
+
+internal const val REMINDER_GROUP = "seriee-reminders"
+
 /** Request code for a reminder alarm PendingIntent, namespaced like [reminderNotificationId]. */
 internal fun reminderAlarmRequestCode(namespace: String, itemId: String): Int =
     namespacedHash("seriee-alarm:$namespace:$itemId")

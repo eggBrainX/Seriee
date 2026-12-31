@@ -62,7 +62,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Fullscreen
@@ -110,6 +110,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -2143,7 +2144,7 @@ private fun ThemePage(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Icon(
-                                    Icons.Filled.ChevronRight,
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = p.muted,
                                     modifier = Modifier.size(20.dp)
@@ -2499,7 +2500,10 @@ private fun UiSizeRow(
                     inactiveTrackColor = p.chip
                 )
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = "Display size"
+                stateDescription = "$percent%"
+            }
         )
         Spacer(Modifier.height(8.dp))
         // Live preview sample: a miniature card rendered at the preview
@@ -2790,7 +2794,7 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
                 )
             } else if (!entry.loading) {
                 Icon(
-                    Icons.Filled.ChevronRight,
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = mutedForeground,
                     modifier = Modifier.size(18.dp)
@@ -3056,11 +3060,14 @@ private fun BackgroundSlider(
     onValueChange: (Float) -> Unit
 ) {
     val p = LocalPalette.current
+    // Local drag state; persist once on release (a11y M6), not per tick.
+    var local by remember(value) { mutableFloatStateOf(value) }
     Column {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text)
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
+            value = local.coerceIn(range.start, range.endInclusive),
+            onValueChange = { local = it },
+            onValueChangeFinished = { onValueChange(local) },
             valueRange = range,
             modifier = Modifier.semantics {
                 contentDescription = label

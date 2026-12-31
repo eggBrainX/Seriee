@@ -883,11 +883,14 @@ private fun StudioSlider(
     onValueChange: (Float) -> Unit
 ) {
     val p = LocalPalette.current
+    // Local drag state; persist once on release (a11y M6), not per tick.
+    var local by remember(value) { mutableFloatStateOf(value) }
     Column {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text)
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
+            value = local.coerceIn(range.start, range.endInclusive),
+            onValueChange = { local = it },
+            onValueChangeFinished = { onValueChange(local) },
             valueRange = range,
             // Announce "Overlay: 35%" instead of the raw 0.35 fraction (#329).
             modifier = Modifier.semantics {

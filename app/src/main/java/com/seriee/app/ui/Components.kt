@@ -67,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -413,9 +414,10 @@ fun SField(
     )
     val p = LocalPalette.current
     val fieldLabel = label.ifBlank { placeholder }
-    val labelModifier = if (fieldLabel.isNotBlank()) {
-        Modifier.semantics { contentDescription = fieldLabel }
-    } else Modifier
+    val labelModifier = Modifier.semantics {
+        if (fieldLabel.isNotBlank()) contentDescription = fieldLabel
+        if (isError) error(fieldLabel.ifBlank { "Error" })
+    }
     if (p.isNeoBrutalist) {
         val neoShape = RoundedCornerShape(8.dp)
         Box(

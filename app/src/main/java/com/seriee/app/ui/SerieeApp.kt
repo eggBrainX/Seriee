@@ -92,6 +92,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -893,7 +894,7 @@ fun SerieeApp(
             }
             runCatching {
                 context.startActivity(
-                    Intent.createChooser(
+                    com.seriee.app.shareChooser(
                         intent,
                         processNoticeResources.getString(
                             if (isPdf) R.string.share_pdf_button
@@ -1069,6 +1070,21 @@ fun SerieeApp(
                             )
                         }
                 ) { page ->
+                    // Frozen neighbour snapshot (a11y M8): off-target pages
+                    // keep their last items/history so a commit on the
+                    // current tab doesn't recompose the neighbour whole.
+                    val pageActive = page == pagerState.currentPage ||
+                        page == pagerState.targetPage
+                    var frozenItems by remember(page) { mutableStateOf(vm.items) }
+                    var frozenHistory by remember(page) { mutableStateOf(vm.history) }
+                    SideEffect {
+                        if (pageActive) {
+                            frozenItems = vm.items
+                            frozenHistory = vm.history
+                        }
+                    }
+                    val pageItems = if (pageActive) vm.items else frozenItems
+                    val pageHistory = if (pageActive) vm.history else frozenHistory
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1090,7 +1106,7 @@ fun SerieeApp(
                       ) {
                         when (page) {
                             0 -> ProgressScreen(
-                                list = vm.items,
+                                list = pageItems,
                                 padding = contentInsets,
                                 onOpen = { shell.detailId = it.id },
                                 onIncrement = vm::incrementEpisode,
@@ -1102,7 +1118,7 @@ fun SerieeApp(
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
-                                history = vm.history,
+                                history = pageHistory,
                                 onAdd = {
                                     shell.editingId = null
                                     shell.showForm = true
@@ -1116,7 +1132,7 @@ fun SerieeApp(
                                 isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
-                                list = vm.items,
+                                list = pageItems,
                                 viewMode = vm.libraryViewMode,
                                 padding = contentInsets,
                                 onSetViewMode = vm::setLibraryViewMode,
@@ -1162,8 +1178,8 @@ fun SerieeApp(
                                 onContinueReminder = { showContinueReminder = true }
                             )
                             2 -> InsightsScreen(
-                                list = vm.items,
-                                history = vm.history,
+                                list = pageItems,
+                                history = pageHistory,
                                 watchDays = vm.watchDays,
                                 padding = contentInsets,
                                 onOpen = { shell.detailId = it.id },
@@ -1175,7 +1191,7 @@ fun SerieeApp(
                                 isCurrentTab = shell.tab == 2
                             )
                             else -> DiscoverScreen(
-                                list = vm.items,
+                                list = pageItems,
                                 padding = contentInsets,
                                 onAddFromMetadata = vm::addFromMetadata,
                                 onRemoveFromMetadata = { r ->
@@ -2377,7 +2393,7 @@ private fun LibraryRecoveryDialog(
                                             }
                                             runCatching {
                                                 context.startActivity(
-                                                    Intent.createChooser(send, shareTitle)
+                                                    com.seriee.app.shareChooser(send, shareTitle)
                                                 )
                                             }.onFailure {
                                                 Toast.makeText(

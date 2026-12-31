@@ -118,6 +118,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -3242,7 +3243,7 @@ private fun SectionTitle(text: String) {
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
         letterSpacing = 1.sp,
-        modifier = Modifier.padding(bottom = 8.dp)
+        modifier = Modifier.padding(bottom = 8.dp).semantics { heading() }
     )
 }
 

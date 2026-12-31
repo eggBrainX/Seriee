@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -268,9 +270,11 @@ internal fun ComingSoonSection(
                     color = p.muted,
                 )
             }
+            val periodicLabel = stringResource(R.string.coming_soon_periodic_title)
             Switch(
                 checked = periodicCheck,
                 onCheckedChange = onTogglePeriodic,
+                modifier = Modifier.semantics { contentDescription = periodicLabel },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = contrastOn(p.reminder),
                     checkedTrackColor = p.reminder,

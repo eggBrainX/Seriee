@@ -38,7 +38,12 @@ import com.seriee.app.ui.resolvePalette
  */
 
 /** Resolves the palette the home-screen widget should mirror. */
-internal fun loadWidgetPalette(context: Context): SeriePalette {
+private val paletteLock = Any()
+
+internal fun loadWidgetPalette(context: Context): SeriePalette =
+    synchronized(paletteLock) { loadWidgetPaletteLocked(context) }
+
+private fun loadWidgetPaletteLocked(context: Context): SeriePalette {
     val repo = SerieeRepository(context)
     val mode = repo.loadThemeMode()
     val style = repo.loadThemeStyle()

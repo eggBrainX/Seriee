@@ -37,11 +37,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
@@ -664,7 +664,7 @@ private fun SeasonalChartSection(
             ) {
                 IconButton(onClick = { onSeasonShift(-1) }, enabled = selection != firstCell) {
                     Icon(
-                        Icons.Filled.ChevronLeft,
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = stringResource(R.string.chart_previous_season),
                         tint = p.text
                     )
@@ -752,7 +752,7 @@ private fun SeasonalChartSection(
                 }
                 IconButton(onClick = { onSeasonShift(1) }, enabled = selection != lastCell) {
                     Icon(
-                        Icons.Filled.ChevronRight,
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = stringResource(R.string.chart_next_season),
                         tint = p.text
                     )

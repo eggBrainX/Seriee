@@ -215,11 +215,16 @@ fun progressSwipeAction(
     totalPx: Float,
     thresholdPx: Float,
     canMarkNext: Boolean,
-    canSnooze: Boolean
-): ProgressSwipeAction = when {
-    totalPx > thresholdPx && canMarkNext -> ProgressSwipeAction.MarkNext
-    totalPx < -thresholdPx && canSnooze -> ProgressSwipeAction.Snooze
-    else -> ProgressSwipeAction.None
+    canSnooze: Boolean,
+    rtl: Boolean = false
+): ProgressSwipeAction {
+    // Forward swipe = mark, backward = snooze; mirrored in RTL (L1).
+    val forward = if (rtl) -totalPx else totalPx
+    return when {
+        forward > thresholdPx && canMarkNext -> ProgressSwipeAction.MarkNext
+        forward < -thresholdPx && canSnooze -> ProgressSwipeAction.Snooze
+        else -> ProgressSwipeAction.None
+    }
 }
 
 /**

@@ -81,12 +81,18 @@ class IcsExportTest {
             at = 123L,
             isRelease = false
         )
-        assertEquals("seriee-weird-id-with-spaces-s2e7@seriee.app", icsUid(candidate))
+        assertTrue(icsUid(candidate).matches(Regex("seriee-[0-9a-f]{32}-s2e7@seriee.app")))
+        // Punctuation-folding collisions are gone (hunt10 M5).
+        val colliding = CalendarEventCandidate(
+            item(id = "weird-id-with-spaces", nextEpisode = 7, nextEpisodeSeason = 2),
+            at = 123L, isRelease = false,
+        )
+        assertFalse(icsUid(candidate) == icsUid(colliding))
         // Same title+episode at a different time keeps the UID, so a
         // re-import updates the event instead of duplicating it.
         assertEquals(icsUid(candidate), icsUid(candidate.copy(at = 999L)))
         val release = CalendarEventCandidate(item(id = "x"), at = 1L, isRelease = true)
-        assertEquals("seriee-x-release@seriee.app", icsUid(release))
+        assertTrue(icsUid(release).endsWith("-release@seriee.app"))
     }
 
     @Test
@@ -96,6 +102,8 @@ class IcsExportTest {
             escapeIcsText("A; B, C\\D\nE")
         )
         assertEquals("plain", escapeIcsText("plain"))
+        assertEquals("AB", escapeIcsText("A\u0000\u000B\u001FB"))
+        assertEquals("A", escapeIcsText("A\uD800"))
     }
 
     @Test
@@ -167,7 +175,9 @@ class IcsExportTest {
         assertTrue(ics.contains("DTEND:20261220T132400Z\r\n"))
         assertTrue(ics.contains("SUMMARY:Title\\; With\\, Punctuation • Episode 3 • Season 1"))
         assertTrue(ics.contains("BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\n"))
-        assertTrue(ics.contains("UID:seriee-abc-s1e3@seriee.app\r\n"))
+        assertTrue(ics.contains("-s1e3@seriee.app\r\n"))
+        assertTrue(ics.contains("SEQUENCE:"))
+        assertTrue(ics.contains("LAST-MODIFIED:"))
 
         val noAlarm = buildAiringIcs(listOf(candidate), at, includeReminder = false, labels)
         assertFalse(noAlarm.contains("VALARM"))
@@ -204,17 +214,16 @@ class IcsExportTest {
             item(id = "future", status = WatchStatus.Completed, nextAirAt = from + dayMs),
         )
         val candidates = upcomingCalendarEvents(items, from, zone)
-        assertEquals(listOf("watching"), candidates.map { it.item.id })
-        // Weekly projection: stored airing was yesterday, next is +6 days.
+        // Weekly occurrences: episodes 3..10 (8 weeks, hunt10 L2).
+        assertEquals(List(8) { "watching" }, candidates.map { it.item.id })
         assertEquals(from + 6 * dayMs, candidates[0].at)
         assertFalse(candidates[0].isRelease)
-        // The tab groups exactly the export candidates.
         val grouped = groupCalendarEntries(items, zone, today)
         assertEquals(
             candidates.map { it.item.id },
             grouped.values.flatten().map { it.item.id },
         )
-        assertEquals(listOf(today.plusDays(6)), grouped.keys.toList())
+        assertEquals(today.plusDays(6), grouped.keys.first())
     }
 
 }

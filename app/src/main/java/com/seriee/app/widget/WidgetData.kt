@@ -53,8 +53,14 @@ object WidgetData {
                 item.status != WatchStatus.OnHold &&
                 item.status != WatchStatus.ComingSoon
             ) return@mapNotNull null
-            val airAt = item.nextAirAt ?: return@mapNotNull null
-            if (dateOf(airAt, zone) != today) return@mapNotNull null
+            // Next-air, weekly projection, schedule override and exact
+            // release/premiere all count (hunt10 M7), like Calendar/ICS.
+            val candidates = listOfNotNull(
+                item.nextAirAt,
+                com.seriee.app.data.OngoingSeasonRules.projectedNextAir(item, now, zone),
+                com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item),
+            ).filter { dateOf(it, zone) == today }
+            val airAt = candidates.minOrNull() ?: return@mapNotNull null
             // Already watched this episode: not "airing today" anymore.
             val nextEp = item.nextEpisode
             if (nextEp != null) {
@@ -97,9 +103,9 @@ object WidgetData {
      * that aired today but whose next airing has already rolled over to
      * a future episode (see [airedEpisodeOf]), ordered for an evening
      * watch session — already-aired episodes first (oldest first, they
-     * have waited longest), then upcoming ones by air time. Only
-     * Watching titles offer the one-tap +1, matching the shared widget
-     * increment receiver.
+     * have waited longest), then upcoming ones by air time. Watching
+     * and OnHold titles offer the one-tap +1 (OnHold resumes), matching
+     * the shared widget increment receiver.
      */
     fun tonight(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<TonightRow> {
         val fromSchedule = airingToday(items, now, zone).map { row ->
@@ -143,9 +149,10 @@ object WidgetData {
             .sortedWith(compareBy({ !it.aired }, { it.airAt }))
     }
 
-    /** The shared widget +1 only advances Watching titles. */
+    /** The shared widget +1 advances Watching titles and resumes OnHold ones. */
     private fun canOfferIncrement(item: MediaItem): Boolean =
-        item.status == WatchStatus.Watching && EpisodeProgressRules.canIncrement(item)
+        (item.status == WatchStatus.Watching || item.status == WatchStatus.OnHold) &&
+            EpisodeProgressRules.canIncrement(item)
 
     // ------------------------------------------------------------------
     // 2. Countdown
@@ -163,7 +170,7 @@ object WidgetData {
     )
 
     /** The earlier future release/air date of [item], or null when none. */
-    private fun countdownTarget(item: MediaItem, now: Long): Long? {
+    private fun countdownTarget(item: MediaItem, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
         // Month-year/TBA Coming Soon titles have no instant to count
         // down to; only exact schedules (or a real next-episode
         // airtime on an ongoing title) qualify.
@@ -176,7 +183,7 @@ object WidgetData {
         // Active-season projected next air (weekly chain survives a
         // missed episode), falling back to a future premiere date.
         return com.seriee.app.data.OngoingSeasonRules
-            .projectedNextAir(item, now, ZoneId.systemDefault())
+            .projectedNextAir(item, now, zone)
             ?: com.seriee.app.data.ReleaseSchedules.exactReleaseDate(item)
                 ?.takeIf { it > now }
     }
@@ -214,7 +221,7 @@ object WidgetData {
             // finished title (its stored nextAirAt can outlive the status).
             val target = pinned?.takeIf {
                 it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped
-            }?.let { countdownTarget(it, now) }
+            }?.let { countdownTarget(it, now, zone) }
             if (pinned != null && target != null) return countdownOf(pinned, target, now, zone, pinned = true)
         }
         return items.asSequence()
@@ -222,7 +229,7 @@ object WidgetData {
                 it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped &&
                     (AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon || AiringRules.isOngoing(it))
             }
-            .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
+            .mapNotNull { item -> countdownTarget(item, now, zone)?.let { item to it } }
             .minByOrNull { it.second }
             ?.let { (item, target) -> countdownOf(item, target, now, zone, pinned = false) }
     }
@@ -262,15 +269,16 @@ object WidgetData {
         now: Long,
         streakDays: Int,
         zone: ZoneId = ZoneId.systemDefault(),
+        firstDay: DayOfWeek = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek,
     ): WeeklyStats {
         val byId = items.associateBy { it.id }
-        val counts = episodesThisWeek(history, now, zone)
+        val counts = episodesThisWeek(history, now, zone, firstDay)
         val minutes = history
-            .filter { it.watchedAt in weekRange(now, zone) }
+            .filter { it.watchedAt in weekRange(now, zone, firstDay) }
             .sumOf { event ->
                 val duration = byId[event.itemId]?.episodeDurationMin?.takeIf { it > 0 }
                     ?: InsightsCalculator.MINUTES_PER_EPISODE
-                event.count.coerceAtLeast(1) * duration
+                if (event.count <= 0) 0 else event.count * duration
             }
         return WeeklyStats(
             totalEpisodes = counts.sum(),
@@ -285,13 +293,15 @@ object WidgetData {
         history: List<WatchEvent>,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
+        firstDay: DayOfWeek = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek,
     ): List<Int> {
-        val monday = dateOf(now, zone).with(DayOfWeek.MONDAY)
+        val today = dateOf(now, zone)
+        val monday = today.minusDays(((today.dayOfWeek.value - firstDay.value + 7) % 7).toLong())
         val counts = MutableList(7) { 0 }
         history.forEach { event ->
             val day = dateOf(event.watchedAt, zone)
             val index = ChronoUnit.DAYS.between(monday, day).toInt()
-            if (index in 0..6) counts[index] += event.count.coerceAtLeast(1)
+            if (index in 0..6 && event.count > 0) counts[index] += event.count
         }
         return counts
     }
@@ -384,7 +394,7 @@ object WidgetData {
         return items
             .filter { it.status == WatchStatus.Watching }
             .mapNotNull { item -> airedEpisodeOf(item, now)?.let { item to it } }
-            .filter { (_, aired) -> aired.airAt in weekAgo until now }
+            .filter { (_, aired) -> aired.airAt in weekAgo..now }
             .filter { (item, aired) ->
                 if (!EpisodeProgressRules.canIncrement(item)) return@filter false
                 val season = item.effectiveSeasons.firstOrNull { it.number == aired.season }
@@ -437,10 +447,24 @@ object WidgetData {
      * The month containing [now]. Only [MediaItem.nextAirAt] dates are known,
      * so [CalendarMonth.airingDays] reflects each title's next airing only.
      */
-    fun calendarMonth(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): CalendarMonth {
+    fun calendarMonth(
+        items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault(),
+        firstDay: DayOfWeek = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek,
+    ): CalendarMonth {
         val today = dateOf(now, zone)
         val first = today.withDayOfMonth(1)
-        val airingDays = items.mapNotNull { it.nextAirAt }
+        val airingDays = items
+            .filter {
+                it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped &&
+                    !it.notificationsMuted
+            }
+            .flatMap {
+                listOfNotNull(
+                    it.nextAirAt,
+                    com.seriee.app.data.OngoingSeasonRules.projectedNextAir(it, now, zone),
+                    com.seriee.app.data.ReleaseSchedules.exactReleaseDate(it),
+                )
+            }
             .map { dateOf(it, zone) }
             .filter { it.year == today.year && it.monthValue == today.monthValue }
             .map { it.dayOfMonth }
@@ -449,7 +473,7 @@ object WidgetData {
             year = today.year,
             month = today.monthValue,
             daysInMonth = today.lengthOfMonth(),
-            startOffset = first.dayOfWeek.value - 1,
+            startOffset = (first.dayOfWeek.value - firstDay.value + 7) % 7,
             todayDay = today.dayOfMonth,
             airingDays = airingDays,
         )
@@ -472,22 +496,23 @@ object WidgetData {
     /** Plan to Watch totals: titles, episodes left, and the time they represent. */
     fun backlog(items: List<MediaItem>): Backlog {
         val plan = planToWatch(items)
-        var episodes = 0
-        var minutes = 0
+        var episodes = 0L
+        var minutes = 0L
         plan.forEach { item ->
             val left = (item.totalEpisodes - item.watchedEpisodes).coerceAtLeast(0)
             episodes += left
             val duration = item.episodeDurationMin.takeIf { it > 0 }
                 ?: InsightsCalculator.MINUTES_PER_EPISODE
-            minutes += left * duration
+            minutes += left.toLong() * duration
         }
-        val hours = (minutes / 60.0).roundToInt()
+        val cappedMinutes = minutes.coerceAtMost(Int.MAX_VALUE.toLong())
+        val hours = (cappedMinutes / 60.0).roundToInt()
         return Backlog(
             titles = plan.size,
-            unwatchedEpisodes = episodes,
-            estimatedMinutes = minutes,
+            unwatchedEpisodes = episodes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            estimatedMinutes = cappedMinutes.toInt(),
             estimatedHours = hours,
-            evenings = (minutes / 60.0 / 8.0).roundToInt(),
+            evenings = (cappedMinutes / 60.0 / 8.0).roundToInt(),
         )
     }
 
@@ -549,6 +574,8 @@ object WidgetData {
         val byId = items.associateBy { it.id }
         val today = dateOf(now, zone)
         val anniversaries = history.filter { event ->
+            if (!byId.containsKey(event.itemId)) return@filter false
+            if (event.watchedAt > now) return@filter false
             val day = dateOf(event.watchedAt, zone)
             if (day.year >= today.year) return@filter false
             val sameDay = day.monthValue == today.monthValue && day.dayOfMonth == today.dayOfMonth
@@ -570,7 +597,8 @@ object WidgetData {
                 isFirstWatch = false,
             )
         }
-        val first = history.minByOrNull { it.watchedAt } ?: return null
+        val first = history.filter { it.watchedAt <= now && byId.containsKey(it.itemId) }
+            .minByOrNull { it.watchedAt } ?: return null
         return OnThisDay(first, byId[first.itemId], yearsAgo = 0, isFirstWatch = true)
     }
 
@@ -632,8 +660,9 @@ object WidgetData {
         Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
 
     /** [start of Monday, start of next Monday) in epoch millis for the week containing [now]. */
-    private fun weekRange(now: Long, zone: ZoneId): LongRange {
-        val monday = dateOf(now, zone).with(DayOfWeek.MONDAY)
+    private fun weekRange(now: Long, zone: ZoneId, firstDay: DayOfWeek): LongRange {
+        val today = dateOf(now, zone)
+        val monday = today.minusDays(((today.dayOfWeek.value - firstDay.value + 7) % 7).toLong())
         val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = monday.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
         return start until end

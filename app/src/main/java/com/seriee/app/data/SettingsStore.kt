@@ -107,6 +107,10 @@ internal class SnapshotSharedPreferences(
         while (true) {
             synchronized(lock) {
                 if (!force && gen <= highestPersistedGeneration) return true
+                if (gen == latestGeneration && snap.isEmpty()) {
+                    // Snapshot copied here on persist thread, not caller (M6).
+                    snap = LinkedHashMap<String, Any?>(values)
+                }
                 if (!force && gen < latestGeneration) {
                     if (!commit) return true
                     gen = latestGeneration
@@ -222,8 +226,14 @@ internal class SnapshotSharedPreferences(
         }
 
         override fun apply() {
-            val (generation, snapshot) = flushToMemory()
-            persistExecutor.execute { runPersist(generation, snapshot) }
+            val generation = synchronized(lock) {
+                if (clearAll) values.clear()
+                values.keys.removeAll(removals)
+                values.putAll(puts)
+                onFlush(puts.keys.toSet(), removals.toSet(), clearAll)
+                ++latestGeneration
+            }
+            persistExecutor.execute { runPersist(generation, emptyMap()) }
         }
 
         override fun commit(): Boolean {

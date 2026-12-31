@@ -87,7 +87,7 @@ class ContinueWatchingWidgetProvider : SerieeWidgetBase() {
                 R.id.continue_inc_bg,
                 accentBitmap(palette, dpPx(context, 44f), dpPx(context, 44f), renderDensity(context)),
             )
-            views.setOnClickPendingIntent(R.id.continue_inc, incrementPendingIntent(context, item.id))
+            views.setOnClickPendingIntent(R.id.continue_inc, incrementPendingIntent(context, item))
             views.setContentDescription(
                 R.id.continue_inc,
                 context.getString(R.string.widget_increment_description, item.title),

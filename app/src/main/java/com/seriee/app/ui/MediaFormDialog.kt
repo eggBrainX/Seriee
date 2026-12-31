@@ -1490,7 +1490,11 @@ fun MediaFormDialog(
                                     )
                                 }
                             }
+                            val reminderLabel = stringResource(R.string.release_reminder_title)
                             Switch(
+                                modifier = Modifier.semantics {
+                                    contentDescription = reminderLabel
+                                },
                                 checked = reminderEnabled,
                                 onCheckedChange = {
                                     reminderEnabled = it

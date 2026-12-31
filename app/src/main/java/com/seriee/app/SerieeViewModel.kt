@@ -1419,7 +1419,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // A no-op commit (same list) needs neither a poster-directory scan
         // nor a widget re-render; a poster-unchanged edit still refreshes
         // widgets but skips the prune.
-        if (uniqueItems != base) {
+        val changed = uniqueItems.size != base.size ||
+            uniqueItems.indices.any { uniqueItems[it] !== base[it] && uniqueItems[it] != base[it] }
+        if (changed) {
             scheduleMaintenance(
                 prunePosters = posters != lastPrunedPosters,
                 refreshWidgets = true,
@@ -2366,7 +2368,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val aiAssistantEnabled: Boolean get() = _aiAssistantEnabled.value
 
     /** One chat bubble; session state, never persisted. */
-    data class AiChatMessage(val fromUser: Boolean, val text: String)
+    data class AiChatMessage(
+        val fromUser: Boolean,
+        val text: String,
+        val id: Long = nextAiMessageId(),
+    )
+
+    private companion object AiMessageIds {
+        val counter = java.util.concurrent.atomic.AtomicLong(0)
+        fun nextAiMessageId(): Long = counter.incrementAndGet()
+    }
 
     val aiMessages = mutableStateListOf<AiChatMessage>()
     private val _aiBusy = mutableStateOf(false)

@@ -595,7 +595,7 @@ fun WatchTogetherDialog(
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 context.startActivity(
-                                    Intent.createChooser(intent, null)
+                                    com.seriee.app.shareChooser(intent, null)
                                 )
                             }
                         }

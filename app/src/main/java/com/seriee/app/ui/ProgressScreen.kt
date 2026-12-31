@@ -1629,6 +1629,8 @@ private fun ProgressCard(
     val latestCanMark by rememberUpdatedState(canMarkNextEpisode(item, progressLocked, now))
     val latestCanSnooze by rememberUpdatedState(canSnoozeProgress(item, progressLocked))
     val latestIsReordering by rememberUpdatedState(isReordering)
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl
     var swipeOffset by remember(item.id) { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     val swipeFollowPx = with(LocalDensity.current) { 28.dp.toPx() }
@@ -1658,7 +1660,8 @@ private fun ProgressCard(
                             totalPx = totalX,
                             thresholdPx = swipeThresholdPx,
                             canMarkNext = latestCanMark,
-                            canSnooze = latestCanSnooze
+                            canSnooze = latestCanSnooze,
+                            rtl = isRtl
                         )
                     }
                     swipeOffset = 0f

@@ -127,6 +127,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -1145,7 +1146,12 @@ fun LibraryScreen(
                         },
                         valueRange = 0f..5f,
                         steps = 4,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = "Rating range"
+                            stateDescription =
+                                "${clampedRatingRange(ratingMin, ratingMax).start.toInt()} to " +
+                                    "${clampedRatingRange(ratingMin, ratingMax).endInclusive.toInt()}"
+                        }
                     )
                     val bounds = yearDataBounds
                     if (bounds != null && bounds.first < bounds.second) {
@@ -1176,7 +1182,10 @@ fun LibraryScreen(
                             },
                             valueRange = bounds.first.toFloat()..bounds.second.toFloat(),
                             steps = (bounds.second - bounds.first - 1).coerceAtLeast(0),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = "Year range"
+                                stateDescription = "${yearRange.start.toInt()} to ${yearRange.endInclusive.toInt()}"
+                            }
                         )
                     } else {
                         // Bounds collapsed to one year (or no dated titles):
@@ -3386,7 +3395,10 @@ private fun SourceBadge(item: MediaItem, modifier: Modifier = Modifier) {
 @Composable
 private fun FilterSheetSection(title: String, valueLabel: String? = null) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+    ) {
         Text(
             title,
             fontSize = 13.sp,
@@ -3599,6 +3611,7 @@ private fun LibraryFilterSheet(
                             stringResource(R.string.filter_year_range),
                             "${yearRange.start.toInt()} – ${yearRange.endInclusive.toInt()}"
                         )
+                        val yearLabel = stringResource(R.string.filter_year_range)
                         RangeSlider(
                             colors = librarySliderColors(),
                             value = yearRange,
@@ -3608,7 +3621,10 @@ private fun LibraryFilterSheet(
                             },
                             valueRange = bounds.first.toFloat()..bounds.second.toFloat(),
                             steps = (bounds.second - bounds.first - 1).coerceAtLeast(0),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = yearLabel
+                                stateDescription = "${yearRange.start.toInt()} to ${yearRange.endInclusive.toInt()}"
+                            }
                         )
                     } else if (yearFilterLabel(draftYearMin, draftYearMax) != null) {
                         FilterSheetSection(
@@ -3622,6 +3638,7 @@ private fun LibraryFilterSheet(
                         stringResource(R.string.filter_rating_range),
                         "${ratingRange.start.toInt()} – ${ratingRange.endInclusive.toInt()} ★"
                     )
+                    val ratingLabel = stringResource(R.string.filter_rating_range)
                     RangeSlider(
                         colors = librarySliderColors(),
                         value = ratingRange,
@@ -3631,7 +3648,10 @@ private fun LibraryFilterSheet(
                         },
                         valueRange = 0f..5f,
                         steps = 4,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = ratingLabel
+                            stateDescription = "${ratingRange.start.toInt()} to ${ratingRange.endInclusive.toInt()}"
+                        }
                     )
 
                     if (episodeMaxBound > 1) {
@@ -3644,6 +3664,7 @@ private fun LibraryFilterSheet(
                             stringResource(R.string.library_filter_episodes),
                             "${epLo.toInt()} – ${epHi.toInt()}"
                         )
+                        val episodesLabel = stringResource(R.string.library_filter_episodes)
                         RangeSlider(
                             colors = librarySliderColors(),
                             value = epLo..epHi,
@@ -3652,7 +3673,10 @@ private fun LibraryFilterSheet(
                                 draftEpMax = range.endInclusive
                             },
                             valueRange = 1f..episodeMaxBound.toFloat(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = episodesLabel
+                                stateDescription = "${epLo.toInt()} to ${epHi.toInt()}"
+                            }
                         )
                     }
 
