@@ -338,7 +338,16 @@ object PendingRestorePolicy {
         expectedModifiedMs: Long?,
         actualSizeBytes: Long?,
         actualModifiedMs: Long?,
+        expectedContentHash: String? = null,
+        actualContentHash: String? = null,
     ): Boolean {
+        // Content hash is the strong identity (hunt9 L12): same-size/
+        // same-mtime swaps are caught, and once a hash was recorded a
+        // confirm that cannot re-hash fails closed.
+        if (expectedContentHash != null) {
+            return actualContentHash != null &&
+                expectedContentHash == actualContentHash
+        }
         if (expectedSizeBytes != null && actualSizeBytes != null &&
             expectedSizeBytes != actualSizeBytes
         ) return false
@@ -362,6 +371,7 @@ data class PendingReplacePreview(
     val createdAtMs: Long,
     val sizeBytes: Long? = null,
     val modifiedMs: Long? = null,
+    val contentHash: String? = null,
 )
 
 /**
@@ -380,6 +390,7 @@ data class PendingEncryptedCheck(
     val createdAtMs: Long = 0L,
     val sizeBytes: Long? = null,
     val modifiedMs: Long? = null,
+    val contentHash: String? = null,
 )
 
 /**

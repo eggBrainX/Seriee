@@ -26,7 +26,7 @@ object AutoBackupRules {
     // (see BackupImportHolder), and a locale that formats Arabic-Indic or
     // other non-ASCII digits must never produce names pruning cannot see.
     private val FILE_NAME =
-        Regex("""seriee_autobackup_[0-9]{8}_[0-9]{6}( \([0-9]+\))?\.(zip|json)(\.enc)?""")
+        Regex("""seriee_autobackup_[0-9]{8}_[0-9]{6}(_[0-9]{3})?( \([0-9]+\))?\.(zip|json)(\.enc)?""")
 
     /**
      * True only when an auto-backup may run right now. The load guards are
@@ -81,6 +81,14 @@ object AutoBackupRules {
         if (protectName != null && protectName in sorted) kept += protectName
         return sorted.filter { it !in kept }
     }
+
+    private val PARTIAL_NAME =
+        Regex("""seriee_autobackup_[0-9]{8}_[0-9]{6}(_[0-9]{3})?( \([0-9]+\))?\.(zip|json)(\.enc)?\.partial""")
+
+    /** In-progress auto-backup (hunt9 M9 / hunt10 M6): never counted by
+     *  retention; leftovers from process death are swept by prune. */
+    fun isAutoBackupPartialName(name: String?): Boolean =
+        name != null && PARTIAL_NAME.matches(name)
 
     /** True when repeated failures should be shown to the user. */
     fun shouldSurfaceFailure(consecutiveFailures: Int): Boolean =

@@ -166,6 +166,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         isLoadedProvider = { isLoaded },
         loadIssueProvider = { libraryLoadIssue },
         commitItems = { commit(it) },
+        commitReplaceItems = { commitReplaceImport(it) },
         onRestored = { finalItems, restoredHistory -> applyRestoredLibrary(finalItems, restoredHistory) },
         clearHistory = { clearHistory() },
         // Read at call time: both states are declared below this
@@ -336,7 +337,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val job = viewModelScope.launch {
             val file = UpdateDownloader(appContext).download(
                 url,
-                UpdateChecker.updateFileName(info.version)
+                // Asset name in the file name: an ABI switch for the same
+                // version must not resume the other ABI's part file.
+                UpdateChecker.updateFileName(
+                    info.apkName?.removeSuffix(".apk") ?: info.version
+                ),
+                expectedSizeBytes = info.apkSizeBytes,
             ) { done, total ->
                 synchronized(updateDownloadLock) {
                     if (updateDownloadGeneration == generation &&
@@ -403,16 +409,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     updateDownload = updateDownload.copy(
                         phase = UpdateDownloadPhase.BackingUp,
                         verified = true,
+                        checksumVerified =
+                            verification == UpdateVerification.Verified,
                     )
                 }
             }
             val backupOk = runCatching {
                 val dir = java.io.File(appContext.filesDir, "updates").apply { mkdirs() }
+                // Sanitized + timestamped (hunt9 M3): a slash in the tag
+                // must not break the path, and a rerun must not overwrite
+                // the previous good pre-update backup.
+                val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "-")
                 val backupFile = java.io.File(
-                    dir, "pre-update-backup-${info.version}.zip"
+                    dir,
+                    "pre-update-backup-$safeVersion-${System.currentTimeMillis()}.zip"
                 )
                 backupHolder.exportFullBackup(
-                    appContext, Uri.fromFile(backupFile), null
+                    appContext, Uri.fromFile(backupFile), null,
+                    markAsUserBackup = false
                 ).isSuccess
             }.getOrDefault(false)
             backupHolder.maybeAutoBackup(appContext, force = true)
@@ -1347,6 +1361,33 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Replace-import commit (hunt9 M7): new library + cleared history
+     * in ONE repository transaction, version-guarded, instead of
+     * commit-then-clear with a crash window between them.
+     */
+    private fun commitReplaceImport(newItems: List<MediaItem>) {
+        val ok = repo.saveRestoredData(
+            newItems.distinctBy { it.id },
+            emptyList(),
+            null,
+            null,
+            // Holder already version-checked the merge window; guard
+            // against the current stored version for the commit itself.
+            expectedItemsVersion = repo.itemsVersion(),
+        )
+        check(ok) { "replace import commit failed" }
+        items = newItems.distinctBy { it.id }
+        history = emptyList()
+        knownItemsVersion = repo.itemsVersion()
+        knownHistoryVersion = repo.historyVersion()
+        latestActivePosters = items
+            .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
+            .toSet()
+        scheduleMaintenance(prunePosters = true, refreshWidgets = true)
+        scheduleStaleWatchingReminders()
+    }
+
     private fun commit(newItems: List<MediaItem>) {
         val base = items
         val local = newItems.distinctBy { it.id }
@@ -1702,6 +1743,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupInterval get() = backupHolder.autoBackupInterval
     val autoBackupFailureCount get() = backupHolder.autoBackupFailureCount
     val autoBackupJsonOnlyFallback get() = backupHolder.autoBackupJsonOnlyFallback
+    val backupSkippedFileCount get() = backupHolder.backupSkippedFileCount
     val restorePostCommitWarning get() = backupHolder.restorePostCommitWarning
     val autoBackupPasswordSet get() = backupHolder.autoBackupPasswordSet
     val autoBackupRunning get() = backupHolder.autoBackupRunningState
@@ -2228,7 +2270,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Applies a friend's shared list (issue #441): matched titles join
      *  the list, new titles are added as Plan to Watch. */
     fun importSharedList(payload: com.seriee.app.data.SharedList.Payload) {
-        commit(com.seriee.app.data.SharedList.apply(payload, items))
+        // Apply off the main thread (hunt10 H1); commit back on Main.
+        val snapshot = items
+        viewModelScope.launch {
+            val applied = withContext(Dispatchers.Default) {
+                com.seriee.app.data.SharedList.apply(payload, snapshot)
+            }
+            commit(applied)
+        }
     }
 
     /**
@@ -3236,17 +3285,25 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * Applies a previewed watch-together sync packet (issue #448).
      * Returns how many titles actually changed.
      */
-    fun applyWatchTogether(packet: WatchTogetherSync.Packet): Int {
-        val merged = WatchTogetherSync.apply(items, packet)
-        val changedItems = merged.zip(items)
-            .filter { (new, old) -> new != old }
-            .map { it.first }
-        if (changedItems.isNotEmpty()) {
-            commit(merged)
-            // Merged progress syncs to AniList like a manual edit.
-            changedItems.forEach { settings.pushProgressToAniList(it) }
+    fun applyWatchTogether(
+        packet: WatchTogetherSync.Packet,
+        onDone: (Int) -> Unit = {}
+    ) {
+        val snapshot = items
+        viewModelScope.launch {
+            val (merged, changedItems) = withContext(Dispatchers.Default) {
+                val applied = WatchTogetherSync.apply(snapshot, packet)
+                applied to applied.zip(snapshot)
+                    .filter { (new, old) -> new != old }
+                    .map { it.first }
+            }
+            if (changedItems.isNotEmpty()) {
+                commit(merged)
+                // Merged progress syncs to AniList like a manual edit.
+                changedItems.forEach { settings.pushProgressToAniList(it) }
+            }
+            onDone(changedItems.size)
         }
-        return changedItems.size
     }
 
     fun dismissImport() = backupHolder.dismissImport()
@@ -3285,8 +3342,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         context: Context,
         uri: Uri,
         password: CharArray? = null,
+        markAsUserBackup: Boolean = true,
         onPhase: ((com.seriee.app.data.MigrationSendPhase) -> Unit)? = null
-    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password, onPhase = onPhase)
+    ): Result<Int> = backupHolder.exportFullBackup(
+        context, uri, password, onPhase = onPhase, markAsUserBackup = markAsUserBackup
+    )
 
     fun importBackup(
         context: Context,
@@ -3436,6 +3496,7 @@ data class UpdateDownloadState(
     val phase: UpdateDownloadPhase = UpdateDownloadPhase.Idle,
     val startedAtMs: Long = 0,
     val verified: Boolean = false,
+    val checksumVerified: Boolean = false,
     val verificationFailed: Boolean = false,
     val backupDone: Boolean = false,
     val wifiBlocked: Boolean = false,

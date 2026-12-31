@@ -23,4 +23,6 @@
     <exclude domain="file" path=".restore-staging/" />
     <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
     <exclude domain="file" path=".decrypted-backup/" />
+    <!-- Pre-update backup + downloaded APK: plaintext library copy, never cloud/transfer. -->
+    <exclude domain="file" path="updates/" />
 </full-backup-content>

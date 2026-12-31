@@ -1,6 +1,9 @@
 package com.seriee.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.IOException
@@ -92,10 +95,13 @@ class AniListListClient(
         // serve the same media twice (and skip another); dedupe by id,
         // keeping the first (most recently updated) copy.
         val seenIds = HashSet<Long>()
+        val seenNoId = HashSet<String>()
+        var truncated = false
         var page = 1
         var hasNext = true
 
         while (hasNext && page <= MAX_PAGES) {
+            currentCoroutineContext().ensureActive()
             // One rate-limit retry per page: a long import can hit 429
             // on several pages, and a single whole-import retry made
             // the second one fail everything already fetched.
@@ -104,22 +110,34 @@ class AniListListClient(
             val json = try {
                 post(payload)
             } catch (e: ImportException) {
-                if (e.error == ImportError.RateLimited && !retried) {
-                    retried = true
-                    try {
-                        Thread.sleep(1200)
-                    } catch (_: InterruptedException) {
-                        throw ImportException(ImportError.Cancelled)
+                when {
+                    e.error == ImportError.RateLimited && !retried -> {
+                        retried = true
+                        // Cancellable delay, not Thread.sleep (L2).
+                        delay(1200)
+                        post(payload)
                     }
-                    post(payload)
-                } else {
-                    throw e
+                    // A later-page failure keeps fetched pages as a
+                    // truncated result instead of discarding them.
+                    entries.isNotEmpty() -> {
+                        truncated = true
+                        break
+                    }
+                    else -> throw e
                 }
             }
 
             val pageObj = json.data?.Page
                 ?: throw ImportException(ImportError.Parse)
-            for (row in pageObj.mediaList) {
+            // Per-page + aggregate caps and field caps (hunt10 M2):
+            // a page returning far more than perPage, or fat fields,
+            // must not retain unbounded data across 200 pages.
+            if (pageObj.mediaList.size > PAGE_SIZE) truncated = true
+            for (row in pageObj.mediaList.take(PAGE_SIZE)) {
+                if (entries.size >= MAX_PAGES * PAGE_SIZE) {
+                    truncated = true
+                    break
+                }
                 val media = row.media ?: continue
                 val title = media.title?.english.trimmed()
                     .ifBlank { media.title?.romaji.trimmed() }
@@ -127,19 +145,23 @@ class AniListListClient(
                 if (title.isBlank()) continue
                 val mediaId = media.id ?: 0L
                 if (mediaId > 0 && !seenIds.add(mediaId)) continue
+                if (mediaId <= 0 &&
+                    !seenNoId.add(title.lowercase() + "|" + media.format.trimmed().lowercase())
+                ) continue
                 entries.add(
                     AniListEntry(
                         id = media.id ?: 0L,
-                        title = title,
-                        format = media.format.trimmed(),
+                        title = title.take(500),
+                        format = media.format.trimmed().take(40),
                         totalEpisodes = media.episodes ?: 0,
                         progress = row.progress ?: 0,
                         score10 = row.score ?: 0.0,
                         status = row.status.trimmed(),
-                        poster = media.coverImage?.large.trimmed(),
-                        genres = media.genres.map { it.trim() }.filter { it.isNotEmpty() },
-                        description = media.description.trimmed(),
-                        notes = row.notes.trimmed(),
+                        poster = media.coverImage?.large.trimmed().take(2_048),
+                        genres = media.genres.map { it.trim().take(100) }
+                            .filter { it.isNotEmpty() }.take(8),
+                        description = media.description.trimmed().take(8_000),
+                        notes = row.notes.trimmed().take(4_000),
                         repeatCount = (row.repeat ?: 0).coerceAtLeast(0)
                     )
                 )
@@ -150,7 +172,7 @@ class AniListListClient(
         }
 
         if (entries.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-        AniListFetchResult(entries = entries, truncated = hasNext)
+        AniListFetchResult(entries = entries, truncated = truncated || hasNext)
     }
 
     private fun requestBody(userName: String, page: Int): String {

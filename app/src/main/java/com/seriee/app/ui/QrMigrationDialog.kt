@@ -368,7 +368,7 @@ fun QrMigrationDialog(
                     ?: throw QrMigration.MigrationException(noNetworkText)
                 // Bind only the advertised address — never wildcard, so
                 // cellular/VPN interfaces do not expose the listener.
-                val server = ServerSocket(0, 1, InetAddress.getByName(host))
+                val server = ServerSocket(0, 8, InetAddress.getByName(host))
                 session.server = server
                 if (session.cancelled) {
                     runCatching { server.close() }
@@ -532,7 +532,8 @@ fun QrMigrationDialog(
             session.tempFile = temp
             try {
                 val exported = vm.exportFullBackup(
-                    context, Uri.fromFile(temp), sendPassword
+                    context, Uri.fromFile(temp), sendPassword,
+                    markAsUserBackup = false
                 ) { phase ->
                     if (sessions.isCurrent(session)) sendPhase = phase
                 }
@@ -970,6 +971,16 @@ fun QrMigrationDialog(
                                 modifier = Modifier.semantics {
                                     liveRegion = LiveRegionMode.Polite
                                 }
+                            )
+                        }
+                        if (target != null) {
+                            Text(
+                                stringResource(
+                                    R.string.migration_target_host,
+                                    target.host, target.port
+                                ),
+                                fontSize = 13.sp,
+                                color = p.muted
                             )
                         }
                         Text(

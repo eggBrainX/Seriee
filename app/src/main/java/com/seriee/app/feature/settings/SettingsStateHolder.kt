@@ -788,8 +788,8 @@ internal class SettingsStateHolder(
         repo.saveExperimental120Hz(value)
     }
 
-    /** Portable text snapshot of the current theme, shared through the clipboard. */
-    fun themeCode(): String = ThemePresetCodec.encode(
+    /** Current theme as a preset (also the sparse-code base). */
+    private fun currentThemePreset(): com.seriee.app.data.ThemePreset =
         com.seriee.app.data.ThemePreset(
             mode = _themeMode.value,
             style = _themeStyle.value,
@@ -810,11 +810,19 @@ internal class SettingsStateHolder(
             uiScalePercent = _uiScalePercent.value,
             reduceMotion = _reduceMotion.value
         )
+
+    /** Portable text snapshot of the current theme, shared through the clipboard. */
+    fun themeCode(): String = ThemePresetCodec.encode(
+        currentThemePreset().copy(
+            extras = _customExtras.value.copy(imagePath = null, imageEnabled = false)
+        )
     )
 
     /** Applies a pasted theme code. Returns false when the text is not a theme. */
     fun applyThemeCode(raw: String?): Boolean {
-        val preset = ThemePresetCodec.decode(raw) ?: return false
+        // Sparse codes leave unmentioned core fields at current values.
+        val preset = ThemePresetCodec.decode(raw, currentThemePreset())
+            ?: return false
         _themeMode.value = preset.mode
         _themeStyle.value = preset.style
         _customAccent.value = Color(preset.accent.toInt())

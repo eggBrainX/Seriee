@@ -61,7 +61,8 @@ class AiringRefresherTest {
             now = { NOW },
         )
         runBlocking { refresher.refresh(listOf(fresh, overdue, stale)) }
-        assertEquals(listOf("2", "3"), requested)
+        // Oldest-checked first (hunt10 L6 rotation): stale before overdue.
+        assertEquals(listOf("3", "2"), requested)
     }
 
     @Test

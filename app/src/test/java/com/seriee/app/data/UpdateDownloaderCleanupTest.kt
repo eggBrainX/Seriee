@@ -30,7 +30,7 @@ class UpdateDownloaderCleanupTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun updatesDir(): File =
-        context.getExternalFilesDir("updates")!!.apply {
+        java.io.File(context.filesDir, "updates").apply {
             deleteRecursively()
             mkdirs()
         }

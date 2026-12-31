@@ -396,7 +396,7 @@
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
     <string name="backup_to_json_desc">Simpan seluruh daftar series, episode, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda. Gambar poster tidak termasuk - gunakan backup ZIP lengkap untuk itu.</string>
-    <string name="backup_full_desc">Atau cadangkan semuanya — data yang sama plus gambar (poster kustom dan latar tema Anda) — dalam satu file ZIP.</string>
+    <string name="backup_full_desc">Atau cadangkan semuanya — data yang sama plus gambar (poster kustom dan latar tema kamu) — dalam satu file ZIP. Cadangan bisa berisi path file lokal, tautan konten, dan URL stream (yang mungkin membawa token akses), jadi simpan secara privat atau aktifkan enkripsi kata sandi.</string>
     <string name="backup_all_button">Cadangkan Semua (.zip)</string>
     <string name="backup_success_zip">✅ Berhasil mencadangkan %1$d item ke file ZIP!</string>
     <string name="backup_export_file_too_large">%1$s terlalu besar untuk cadangan yang bisa dipulihkan Seriee. Hapus atau kecilkan file itu, lalu coba lagi.</string>
@@ -900,6 +900,7 @@
         <item>@string/changelog_125</item>
         <item>@string/changelog_131</item>
         <item>@string/changelog_139</item>
+        <item>@string/changelog_141</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1290,6 +1291,7 @@
     <string name="import_error_cancelled">Impor dibatalkan</string>
     <string name="import_error_unknown">Impor gagal. Coba lagi.</string>
     <string name="import_error_process_busy">Pemulihan, ekspor, atau backup otomatis masih berjalan. Tunggu sampai selesai, lalu terapkan impor lagi.</string>
+    <string name="import_error_library_changed">Library kamu berubah saat impor diterapkan, jadi tidak ada yang ditimpa. Periksa pratinjau lalu terapkan lagi.</string>
     <string name="import_no_entries">Tidak ada entri di daftar itu</string>
     <string name="import_source_trakt">Trakt</string>
     <string name="import_source_simkl">Simkl</string>
@@ -1714,6 +1716,7 @@
     <string name="app_lock_verification_failed">Gagal memverifikasi identitas</string>
     <string name="locked_message">Daftar tontonanmu bersifat pribadi. Buka kunci untuk melanjutkan.</string>
     <string name="app_lock_temporarily_unavailable">Buka kunci biometrik sedang tidak tersedia sementara. Coba lagi sebentar lagi.</string>
+    <string name="app_lock_unavailable_notice">Kunci aplikasi tidak bisa diterapkan: belum ada sidik jari, wajah, atau PIN perangkat di ponsel ini.</string>
     <string name="unlock">Buka kunci</string>
     <string name="biometric_prompt_title">Buka kunci Seriee</string>
     <string name="biometric_prompt_subtitle">Verifikasi identitasmu untuk melanjutkan</string>
@@ -1749,6 +1752,14 @@
     <string name="watch_together_change_status">Status</string>
     <string name="watch_together_change_rewatch">Rewatch</string>
     <string name="watch_together_progress_line">%1$d/%2$d → %3$d/%4$d episode</string>
+    <string name="watch_together_detail_rating">Rating %1$d★ → %2$d★</string>
+    <string name="watch_together_detail_status">Status %1$s → %2$s</string>
+    <string name="watch_together_detail_episode_ratings">Rating episode: %1$d → %2$d entri</string>
+    <string name="watch_together_detail_season_ratings">Rating musim: %1$d → %2$d entri</string>
+    <string name="watch_together_detail_rewatch">Tonton ulang %1$d → %2$d</string>
+    <string name="watch_together_title_match_note">Cocok hanya dari judul — pastikan ini judul yang sama sebelum menerapkan.</string>
+    <string name="watch_together_anilist_note">Judul yang berubah juga menyinkronkan progresnya ke AniList, seperti edit manual.</string>
+    <string name="watch_together_loading_preview">Menyiapkan pratinjau…</string>
     <string name="watch_together_apply">Terapkan sinkron</string>
     <string name="watch_together_applied">%1$d judul tersinkron</string>
     <!-- Daftar bersama -->
@@ -1780,6 +1791,10 @@
     <string name="shared_list_incomplete">Sudah dapat %1$d dari %2$d bagian. Pindai atau tempel bagian sisanya.</string>
     <string name="shared_list_preview_title">Daftar: %1$s</string>
     <string name="shared_list_preview_counts">%1$d judul baru, %2$d sudah ada di library-mu, %3$d sudah ada di daftar ini.</string>
+    <string name="shared_list_preview_loading">Menyiapkan pratinjau…</string>
+    <string name="shared_list_seeded_detail">Judul baru mulai sebagai %1$s · %2$d/%3$d episode · %4$d★</string>
+    <string name="shared_list_seeded_note">Catatan: %1$s</string>
+    <string name="shared_list_existing_note">Judul yang sudah ada di library hanya masuk daftar; progres, rating, dan catatannya tetap milikmu.</string>
     <string name="shared_list_add_button">Tambah daftar</string>
     <string name="shared_list_imported">Daftar "%1$s" ditambahkan</string>
     <string name="shared_list_create">+ Buat daftar baru</string>
@@ -2012,6 +2027,7 @@
     <string name="folder_scan_failed">Folder tidak bisa dibaca. Pilih lagi.</string>
     <string name="restore_success_with_warning">Sebagian tema atau pengaturan tidak dapat diterapkan.</string>
     <string name="auto_backup_json_only_fallback">Backup otomatis terakhir hanya dapat menyimpan data sebagai JSON — poster, tema, dan pengaturan tidak disertakan karena backup lengkap terlalu besar untuk dipulihkan. Hapus sebagian poster kustom atau gambar tema.</string>
+    <string name="backup_skipped_files">Backup lengkap terakhir melewati %1$d file yang namanya tidak dapat dipulihkan dengan aman (nama tidak aman, tautan, atau duplikat). Sisanya berhasil dibackup; ganti nama atau hapus file tersebut agar ikut disertakan.</string>
     <string name="migration_title">Migrasi antar HP</string>
     <string name="migration_desc">Pindahkan library, progress, history, setting, dan tema ke HP lain lewat Wi-Fi yang sama atau hotspot. Tanpa akun, tanpa server, full offline. Data dienkripsi dengan sandi yang kamu buat di HP pengirim.</string>
     <string name="migration_receive">Terima di HP ini</string>
@@ -2040,7 +2056,8 @@
     <string name="migration_scan_title">Pindai QR migrasi</string>
     <string name="migration_scan_hint">Arahkan kamera ke kode QR di HP penerima</string>
     <string name="migration_scan_invalid">Itu bukan kode migrasi Seriee. Terus pindai.</string>
-    <string name="migration_includes">Library, progress, history, setting, dan tema akan dikirim terenkripsi. Poster yang sudah ada di HP ini ikut dalam backup penuh.</string>
+    <string name="migration_includes">Library, progres, riwayat, pengaturan, dan tema akan dikirim terenkripsi. Poster yang sudah ada di ponsel ini ikut dalam cadangan penuh. Path file lokal, tautan konten, dan URL stream (yang mungkin membawa token akses) juga ikut terkirim.</string>
+    <string name="migration_target_host">Mengirim ke %1$s:%2$d di jaringan lokal kamu. Lanjutkan hanya jika ini ponsel yang menampilkan kode QR.</string>
     <string name="migration_password_desc">Buat sandi migrasi. Sandi yang sama dimasukkan di HP penerima; Seriee tidak bisa memulihkannya.</string>
     <string name="migration_send_now">Kirim sekarang</string>
     <string name="migration_sending">Mengirim migrasi terenkripsi…</string>
@@ -2335,6 +2352,7 @@
     <string name="ai_enable">Aktifkan</string>
     <string name="ai_disable">Matikan</string>
     <string name="changelog_138">AI menguasai Seriee: kirim media jadi detail info, konteks layar, audit Library, import pintar, rekomendasi beralasan, perencana nonton, desainer tema, otomasi bahasa biasa, rekap anti-spoiler, terjemahan, statistik, suara, memori preferensi, pemeriksaan terjadwal, kesehatan data dan mode aman — setiap perubahan tetap rencana yang kamu setujui.</string>
+    <string name="changelog_141">Penguatan keamanan data: update kini gagal tertutup bila checksum-nya tidak bisa diverifikasi dan tidak pernah memasang downgrade, unduhan terputus dilanjutkan dengan aman, cadangan melewati (dan melaporkan) file yang tidak bisa dipulihkan dengan aman alih-alih gagal total, folder poster/tema bersarang ikut dicadangkan, cadangan otomatis ditulis secara atomik, restore/import tidak lagi menimpa perubahan yang dibuat saat proses berjalan, cadangan terenkripsi memverifikasi kata sandi di awal, rahasia tersimpan terikat ke entrinya, migrasi QR hanya terhubung ke alamat mirip ponsel dan menampilkan tujuannya dulu, pratinjau import menampilkan nilai persis yang akan berubah, dan import besar tidak lagi membekukan layar. Setiap komponen baru mengikuti tema aktif.</string>
     <string name="changelog_134">Asisten AI: tombol bintang di kanan lonceng membuka asisten layar penuh dengan tab Chat, Rencana dan Riwayat. Pakai API key milikmu untuk Gemini, OpenAI, Claude, OpenRouter atau endpoint custom kompatibel OpenAI — key disimpan terenkripsi di HP ini saja, tidak masuk backup atau log. AI bisa menambah, mengedit, memperbaiki, menghapus, mengusulkan dan mendata judul, tetapi hanya sebagai rencana terstruktur yang kamu tinjau dan setujui; rencana destruktif atau massal perlu konfirmasi ekstra, rencana yang diterapkan masuk riwayat audit dengan Urungkan, dan kamu yang mengatur yang dibagikan (ringkasan Library on/off, izin tambah/edit/hapus, asisten on/off) setelah penjelasan privasi yang jelas. Semua komponen mengikuti tema aktif</string>
     <string name="changelog_133">Baca dari gambar edisi expert: tile besar mengikuti tema di Import collection dan form tambah, dan Seriee kini muncul di menu bagikan sebagai Baca poster di Seriee untuk satu gambar atau banyak sekaligus. Gambar antre berurutan (Gambar 1/N) dengan tinjauan per gambar — kandidat dengan persen keyakinan, tambah dan lanjut, lewati, kembali, atau tambah semua kecocokan yakin di sisa antrean; progres lanjut lagi setelah rotasi atau proses mati. OCR tetap sepenuhnya di HP tapi jauh lebih kuat untuk poster: pra-proses (perbesar, kontras, tajamkan, varian biner), potongan tumpang tindih, bacaan menyamping untuk judul vertikal, model aksara Jepang/Korea/Mandarin di samping Latin, ketuk area judul untuk membaca ulang, dan skor kandidat fuzzy ke AniList/TMDB/TVMaze/OMDb. Gambar hanya tinggal di cache privat aplikasi selama antrean berjalan, lalu dihapus; semua komponen baru mengikuti tema aktif</string>
     <string name="ai_scope_theme">Izinkan ubah tema</string>

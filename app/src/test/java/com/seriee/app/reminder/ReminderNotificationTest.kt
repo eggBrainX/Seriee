@@ -51,10 +51,13 @@ class ReminderNotificationTest {
 
     @Test
     fun `redaction follows the persisted app lock setting`() {
-        val prefs = context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("seriee_app_lock", true).commit()
+        // App lock is device-local now (hunt9 M4): a legacy settings
+        // value is adopted once and never re-read, so toggle through
+        // the repository like the settings UI does.
+        val repo = com.seriee.app.data.SerieeRepository.shared(context)
+        repo.saveAppLock(true)
         assertEquals(true, reminderRedactionRequired(context))
-        prefs.edit().putBoolean("seriee_app_lock", false).commit()
+        repo.saveAppLock(false)
         assertEquals(false, reminderRedactionRequired(context))
     }
 }

@@ -307,6 +307,9 @@ fun BackupRestoreDialog(
             return
         }
         val password = if (encrypted) exportPassword.toCharArray() else null
+        // Clear Compose password state once copied (hunt9 L5).
+        exportPassword = ""
+        exportPasswordConfirm = ""
         // Holder-owned job: closing the sheet no longer cancels the
         // export; the global banner keeps it visible (issue #535).
         exportBusy = false
@@ -940,6 +943,18 @@ fun BackupRestoreDialog(
                             lineHeight = 17.sp
                         )
                     }
+                    if (vm.backupSkippedFileCount > 0) {
+                        Text(
+                            stringResource(
+                                R.string.backup_skipped_files,
+                                vm.backupSkippedFileCount
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.dangerForeground,
+                            lineHeight = 17.sp
+                        )
+                    }
                     if (AutoBackupRules.shouldSurfaceFailure(vm.autoBackupFailureCount)) {
                         Text(
                             stringResource(R.string.auto_backup_failing),
@@ -1429,7 +1444,11 @@ fun BackupRestoreDialog(
         AlertDialog(
             shape = themedMenuShape(p),
             tonalElevation = if (p.isNeoBrutalist || p.isMetro) 0.dp else 6.dp,
-            onDismissRequest = { showAutoPasswordDialog = false },
+            onDismissRequest = {
+                autoPassword = ""
+                autoPasswordConfirm = ""
+                showAutoPasswordDialog = false
+            },
             containerColor = p.surface,
             title = {
                 Text(
@@ -1475,7 +1494,11 @@ fun BackupRestoreDialog(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAutoPasswordDialog = false }) {
+                TextButton(onClick = {
+                    autoPassword = ""
+                    autoPasswordConfirm = ""
+                    showAutoPasswordDialog = false
+                }) {
                     Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }

@@ -21,6 +21,7 @@
         <exclude domain="file" path=".restore-staging/" />
     <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
     <exclude domain="file" path=".decrypted-backup/" />
+        <exclude domain="file" path="updates/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
@@ -34,5 +35,6 @@
         <exclude domain="file" path=".restore-staging/" />
     <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
     <exclude domain="file" path=".decrypted-backup/" />
+        <exclude domain="file" path="updates/" />
     </device-transfer>
 </data-extraction-rules>

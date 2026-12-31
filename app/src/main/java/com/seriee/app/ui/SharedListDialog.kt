@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
@@ -391,9 +392,21 @@ fun SharedListDialog(
                         Text(it, color = p.warningForeground, fontSize = 13.sp)
                     }
                 } else {
-                    val plan = remember(currentPreview, vm.items) {
-                        SharedList.plan(currentPreview, vm.items)
+                    // Plan off the main thread (hunt10 H1).
+                    val planState = produceState<SharedList.Plan?>(
+                        initialValue = null, currentPreview, vm.items
+                    ) {
+                        value = withContext(Dispatchers.Default) {
+                            SharedList.plan(currentPreview, vm.items)
+                        }
                     }
+                    val plan = planState.value
+                    if (plan == null) {
+                        Text(
+                            stringResource(R.string.shared_list_preview_loading),
+                            color = p.muted, fontSize = 13.sp
+                        )
+                    } else {
                     Text(
                         stringResource(R.string.shared_list_preview_title, plan.listName),
                         color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold
@@ -408,12 +421,54 @@ fun SharedListDialog(
                     )
                     Spacer(Modifier.height(10.dp))
                     Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                        (plan.newTitles + plan.existingTitles).take(100).forEach { entry ->
+                        plan.newTitles.take(100).forEach { entry ->
                             Text(
                                 "• ${entry.title}" +
                                     if (entry.year > 0) " (${entry.year})" else "",
                                 color = p.text, fontSize = 13.sp,
                                 modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                            // Seeded values for new titles (hunt10 M4).
+                            val seededStatus = com.seriee.app.data.WatchStatus
+                                .entries.firstOrNull { it.name == entry.status }
+                            Text(
+                                stringResource(
+                                    R.string.shared_list_seeded_detail,
+                                    stringResource(
+                                        (seededStatus
+                                            ?: com.seriee.app.data.WatchStatus.PlanToWatch)
+                                            .labelRes
+                                    ),
+                                    if (seededStatus != null) entry.watchedEp else 0,
+                                    entry.totalEp,
+                                    entry.rating
+                                ),
+                                color = p.muted, fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 12.dp)
+                            )
+                            if (entry.note.isNotBlank()) {
+                                Text(
+                                    stringResource(
+                                        R.string.shared_list_seeded_note,
+                                        entry.note
+                                    ),
+                                    color = p.muted, fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            }
+                        }
+                        plan.existingTitles.take(100).forEach { entry ->
+                            Text(
+                                "• ${entry.title}" +
+                                    if (entry.year > 0) " (${entry.year})" else "",
+                                color = p.text, fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                        if (plan.existingTitles.isNotEmpty()) {
+                            Text(
+                                stringResource(R.string.shared_list_existing_note),
+                                color = p.muted, fontSize = 12.sp
                             )
                         }
                     }
@@ -441,6 +496,7 @@ fun SharedListDialog(
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) { Text(stringResource(R.string.shared_list_add_button)) }
+                    }
                     }
                 }
             } else when (screen) {

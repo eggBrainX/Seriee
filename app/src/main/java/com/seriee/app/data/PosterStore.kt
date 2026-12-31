@@ -426,7 +426,11 @@ object PosterStore {
                     if (j + 2 >= bytes.size) return null
                     val len = (u8(bytes, j + 1) shl 8) or u8(bytes, j + 2)
                     if (len < 2 || j + 1 + len > bytes.size) return null
-                    val drop = marker == 0xE1 || marker == 0xED || marker == 0xFE
+                    // Drop every APPn except a thumbnail-free JFIF
+                    // APP0 (hunt9 L8): APP2 ICC, APP12, APP14 and
+                    // vendor segments can all carry identifying text.
+                    val drop = marker == 0xFE ||
+                        (marker in 0xE0..0xEF && !(marker == 0xE0 && len == 16))
                     if (!drop) out.write(bytes, i, j + 1 + len - i)
                     i = j + 1 + len
                 }
@@ -513,7 +517,11 @@ object PosterStore {
         )
         if (bytes.size < signature.size + 12) return null
         if (!bytes.copyOfRange(0, 8).contentEquals(signature)) return null
-        val drop = setOf("eXIf", "tEXt", "iTXt", "zTXt", "tIME")
+        // Allowlist (hunt9 L8): iCCP and unknown/private chunks go.
+        val keep = setOf(
+            "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM",
+            "sRGB", "sBIT", "bKGD", "pHYs", "sPLT", "hIST"
+        )
         val out = ByteArrayOutputStream(bytes.size)
         out.write(bytes, 0, 8)
         var i = 8
@@ -522,7 +530,7 @@ object PosterStore {
                 (u8(bytes, i + 2).toLong() shl 8) or u8(bytes, i + 3).toLong()
             if (len > bytes.size - i - 12) return null
             val type = String(bytes, i + 4, 4, Charsets.US_ASCII)
-            if (type !in drop) out.write(bytes, i, 12 + len.toInt())
+            if (type in keep) out.write(bytes, i, 12 + len.toInt())
             i += 12 + len.toInt()
             if (type == "IEND") return out.toByteArray()
         }
@@ -549,15 +557,18 @@ object PosterStore {
             val padded = len + (len % 2)
             if (i + 8 + padded > bytes.size && type != "EXIF" && type != "XMP ") return null
             when (type) {
-                "EXIF", "XMP " -> Unit // dropped
+                // ICCP and unknown chunks dropped too (hunt9 L8).
+                "EXIF", "XMP ", "ICCP" -> Unit // dropped
                 "VP8X" -> {
                     if (len < 1) return null
                     val chunk = bytes.copyOfRange(i, i + 8 + padded)
-                    // Clear EXIF (0x08) and XMP (0x04) feature flags.
-                    chunk[8] = (chunk[8].toInt() and 0xF3).toByte()
+                    // Clear ICC (0x20), EXIF (0x08), XMP (0x04) flags.
+                    chunk[8] = (chunk[8].toInt() and 0xD3).toByte()
                     out.write(chunk)
                 }
-                else -> out.write(bytes, i, 8 + padded)
+                "VP8 ", "VP8L", "ANIM", "ANMF", "ALPH" ->
+                    out.write(bytes, i, 8 + padded)
+                else -> Unit // unknown chunk: dropped
             }
             i += 8 + padded
         }

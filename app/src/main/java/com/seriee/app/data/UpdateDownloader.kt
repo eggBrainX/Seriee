@@ -48,6 +48,7 @@ internal const val STALE_APK_AGE_MS = 24L * 60 * 60 * 1000
 internal fun cleanStaleDownloads(dir: File, now: Long = System.currentTimeMillis()) {
     dir.listFiles()?.forEach { file ->
         val cutoff = when {
+            file.name.endsWith(".part.meta") -> now - STALE_DOWNLOAD_AGE_MS
             file.name.endsWith(".part") -> now - STALE_DOWNLOAD_AGE_MS
             file.name.endsWith(".apk") -> now - STALE_APK_AGE_MS
             else -> return@forEach
@@ -60,6 +61,21 @@ internal fun cleanStaleDownloads(dir: File, now: Long = System.currentTimeMillis
  * Resolves a redirect `Location` against [currentUrl], returning it only when
  * it is an HTTPS URL on a pinned GitHub host; null otherwise.
  */
+/** Parses `bytes <start>-<end>/<total|*>`; null when malformed. */
+internal fun parseContentRange(value: String?): Triple<Long, Long, Long?>? {
+    val v = value?.trim() ?: return null
+    if (!v.startsWith("bytes ", ignoreCase = true)) return null
+    val rest = v.substring(6).trim()
+    val dash = rest.indexOf('-'); val slash = rest.indexOf('/')
+    if (dash <= 0 || slash <= dash) return null
+    val start = rest.substring(0, dash).trim().toLongOrNull() ?: return null
+    val end = rest.substring(dash + 1, slash).trim().toLongOrNull() ?: return null
+    val totalText = rest.substring(slash + 1).trim()
+    val total = if (totalText == "*") null else totalText.toLongOrNull() ?: return null
+    if (start < 0 || end < start || (total != null && total <= end)) return null
+    return Triple(start, end, total)
+}
+
 internal fun resolveTrustedRedirect(currentUrl: String, location: String?): String? {
     val target = location?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val resolved = runCatching { URL(URL(currentUrl), target).toString() }.getOrNull() ?: return null
@@ -115,20 +131,27 @@ class UpdateDownloader(private val context: Context) {
     suspend fun download(
         url: String,
         fileName: String,
+        expectedSizeBytes: Long? = null,
         onProgress: (done: Long, total: Long) -> Unit,
-    ): File? = download(url, fileName, onProgress, UpdateChecker::isTrustedUpdateUrl)
+    ): File? = download(
+        url, fileName, onProgress, UpdateChecker::isTrustedUpdateUrl, expectedSizeBytes
+    )
 
     internal suspend fun download(
         url: String,
         fileName: String,
         onProgress: (done: Long, total: Long) -> Unit,
         isTrustedUrl: (String) -> Boolean,
+        expectedSizeBytes: Long? = null,
     ): File? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         // Defense in depth: the ViewModel already checks this, but the
         // downloader itself must never fetch an unpinned URL.
         if (!isTrustedUrl(url)) return@withContext null
-        val dir = context.getExternalFilesDir(DIR) ?: return@withContext null
+        // Internal files dir (hunt9 L11): external-files is writable by
+        // file managers / privileged apps, leaving a verify->install
+        // swap window. FileProvider serves the internal dir the same.
+        val dir = File(context.filesDir, DIR)
         dir.mkdirs()
         cleanStaleDownloads(dir)
         val target = File(dir, fileName)
@@ -137,15 +160,41 @@ class UpdateDownloader(private val context: Context) {
         // (issue #598). The ViewModel runs one download at a time, so
         // no second writer can share this file.
         val part = File(dir, "$fileName.part")
+        // Sidecar binding the part to one asset identity (hunt9 M2):
+        // URL + expected size + ETag. A republished asset, a different
+        // ABI pick, or a changed ETag must never be spliced onto the
+        // old head bytes.
+        val meta = File(dir, "$fileName.part.meta")
+        val expected = expectedSizeBytes?.takeIf { it > 0 }
         var resumeFrom = if (part.isFile) part.length() else 0L
-        if (resumeFrom > MAX_BYTES) {
-            part.delete()
-            resumeFrom = 0L
+        var storedEtag: String? = null
+        if (resumeFrom > 0) {
+            val lines = runCatching { meta.readLines() }.getOrDefault(emptyList())
+            val metaUrl = lines.getOrNull(0)
+            val metaSize = lines.getOrNull(1)?.toLongOrNull()
+            storedEtag = lines.getOrNull(2)?.takeIf { it.isNotBlank() }
+            if (metaUrl != url || (expected != null && metaSize != null && metaSize != expected)) {
+                part.delete(); meta.delete(); resumeFrom = 0L; storedEtag = null
+            }
+        }
+        if (resumeFrom > MAX_BYTES || (expected != null && resumeFrom > expected)) {
+            part.delete(); meta.delete(); resumeFrom = 0L; storedEtag = null
+        }
+        if (expected != null && resumeFrom == expected && resumeFrom > 0) {
+            // Complete part left by a crash before rename: it IS the
+            // download (the verifier still checks checksum/signature).
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true); part.delete()
+            }
+            meta.delete()
+            onProgress(expected, expected)
+            return@withContext target
         }
         var connection: HttpURLConnection? = null
         try {
             var currentUrl = url
             var redirects = 0
+            var restartedAfter416 = false
             var response: HttpURLConnection? = null
             while (response == null) {
                 currentCoroutineContext().ensureActive()
@@ -163,6 +212,10 @@ class UpdateDownloader(private val context: Context) {
                     setRequestProperty("User-Agent", "Seriee-Android")
                     if (resumeFrom > 0) {
                         setRequestProperty("Range", "bytes=$resumeFrom-")
+                        // If the asset changed since the part was written,
+                        // the server answers 200 and we restart cleanly
+                        // instead of splicing two different APKs.
+                        storedEtag?.let { setRequestProperty("If-Range", it) }
                     }
                 }
                 connection = conn
@@ -178,13 +231,23 @@ class UpdateDownloader(private val context: Context) {
                     continue
                 }
                 if (code == 416 && resumeFrom > 0) {
-                    // Range not satisfiable: the part file no longer
-                    // matches the asset; drop it and fail so the retry
-                    // starts clean.
                     conn.disconnect()
                     connection = null
-                    part.delete()
-                    return@withContext null
+                    if (expected != null && resumeFrom == expected) {
+                        if (!part.renameTo(target)) {
+                            part.copyTo(target, overwrite = true); part.delete()
+                        }
+                        meta.delete()
+                        return@withContext target
+                    }
+                    // Stale part: drop it and restart once in this same
+                    // call instead of failing the whole attempt.
+                    part.delete(); meta.delete()
+                    resumeFrom = 0L; storedEtag = null
+                    if (restartedAfter416) return@withContext null
+                    restartedAfter416 = true
+                    currentUrl = url; redirects = 0
+                    continue
                 }
                 if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                     conn.disconnect()
@@ -192,8 +255,23 @@ class UpdateDownloader(private val context: Context) {
                     return@withContext null
                 }
                 if (code == HttpURLConnection.HTTP_OK) {
-                    // Server ignored the Range header: restart from zero.
+                    // Server ignored the Range header (or If-Range said
+                    // the asset changed): restart from zero.
                     resumeFrom = 0L
+                }
+                if (code == HttpURLConnection.HTTP_PARTIAL) {
+                    // Validate Content-Range before appending a single
+                    // byte (hunt9 M2): start must equal the part length
+                    // and the declared total must match the expected
+                    // asset size when known.
+                    val range = parseContentRange(conn.getHeaderField("Content-Range"))
+                    val rangeOk = range != null && range.first == resumeFrom &&
+                        (expected == null || range.third == null || range.third == expected)
+                    if (!rangeOk) {
+                        conn.disconnect(); connection = null
+                        part.delete(); meta.delete()
+                        return@withContext null
+                    }
                 }
                 response = conn
             }
@@ -215,7 +293,21 @@ class UpdateDownloader(private val context: Context) {
                 connection = null
                 return@withContext null
             }
+            // Record/refresh the asset identity sidecar before writing.
+            runCatching {
+                meta.writeText(
+                    url + "\n" + (expected?.toString() ?: "") + "\n" +
+                        (active.getHeaderField("ETag") ?: storedEtag ?: "")
+                )
+            }
             val total = if (remaining > 0) resumeFrom + remaining else -1L
+            if (expected != null && total > 0 && total != expected) {
+                // The asset on the server is not the asset the release
+                // described (republished / wrong ABI): never splice.
+                active.disconnect(); connection = null
+                part.delete(); meta.delete()
+                return@withContext null
+            }
             currentCoroutineContext().ensureActive()
             if (resumeFrom > 0) onProgress(resumeFrom, total)
             val copied = java.io.FileOutputStream(part, resumeFrom > 0).buffered().use { out ->
@@ -224,10 +316,15 @@ class UpdateDownloader(private val context: Context) {
                 }
             }
             if (copied <= 0L) throw IOException("empty update download")
+            if (expected != null && copied != expected) {
+                part.delete(); meta.delete()
+                return@withContext null
+            }
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
                 part.delete()
             }
+            meta.delete()
             target
         } catch (error: CancellationException) {
             // Keep the part file: the next attempt resumes from it.
@@ -239,7 +336,7 @@ class UpdateDownloader(private val context: Context) {
                 error is DownloadSizeMismatchException ||
                 (part.isFile && part.length() == 0L)
             ) {
-                part.delete()
+                part.delete(); meta.delete()
             }
             null
         } finally {

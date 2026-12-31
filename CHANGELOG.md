@@ -30,6 +30,23 @@ dialog is generated from the `changelog_*` strings in
   audit/memory/scheduled data moved to device-only storage with a
   clear-history control. Every component follows the active theme.
 
+- **Data/backup/import/QR/update/security hardening (hunt rounds 9-10)**:
+  update checksum verification fails closed and downgrades are rejected
+  (signing-key rotation only via certificate-history continuity);
+  downloads resume with URL/size/ETag binding into internal storage;
+  full backups include nested poster/theme files and skip+report unsafe
+  entries instead of failing; auto-backups are atomic (`.partial` then
+  rename) with snapshot-consistent extras; restore/import is
+  version-guarded and fingerprint-bound by content hash, and a failed
+  recovery never deletes staging originals; encrypted backups (v2)
+  verify the password before streaming; stored secrets are AAD-bound to
+  their entry name; merge tombstones cover reminder/spoiler/progress
+  corrections and ties go to deletion; import matching no longer trusts
+  title-only linkage; QR migration rejects well-known ports, shows the
+  target host, caps junk connections separately and checks free space;
+  previews show exact rating/status/seeded values; large
+  preview/plan/apply work runs off the main thread. Every new component
+  follows the active theme.
 - **AI assistant connection fix**: provider errors surface the provider's
   own message (sanitized, API key redacted, length-capped) instead of a
   bare `http-400`, so an invalid key / wrong model / malformed request

@@ -23,7 +23,10 @@ enum class ImportError(@StringRes val messageRes: Int) {
     Unknown(R.string.import_error_unknown),
 
     /** A restore/export/auto-backup process owns the library right now. */
-    ProcessBusy(R.string.import_error_process_busy)
+    ProcessBusy(R.string.import_error_process_busy),
+
+    /** The library changed while the import was applying (hunt9 M7). */
+    LibraryChanged(R.string.import_error_library_changed)
 }
 
 class ImportException(val error: ImportError, cause: Throwable? = null) :

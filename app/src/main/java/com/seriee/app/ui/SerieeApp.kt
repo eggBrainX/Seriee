@@ -2672,7 +2672,7 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                     ready -> {
                         Text(
                             stringResource(
-                                if (info.checksumUrl != null) {
+                                if (download.checksumVerified) {
                                     R.string.update_ready_verified
                                 } else {
                                     R.string.update_ready_signature_only
@@ -3545,6 +3545,7 @@ private fun AppLockGate(onUnlocked: () -> Unit, autoPromptReady: Boolean = true)
     var promptInFlight by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val temporarilyUnavailableText = stringResource(R.string.app_lock_temporarily_unavailable)
+    val permanentlyUnavailableText = stringResource(R.string.app_lock_unavailable_notice)
     val activityUnavailableText = stringResource(R.string.app_lock_activity_unavailable)
 
     fun unlock() {
@@ -3566,6 +3567,12 @@ private fun AppLockGate(onUnlocked: () -> Unit, autoPromptReady: Boolean = true)
         // Transient failures stay locked; the Unlock button retries.
         when (AppLock.availability(context)) {
             AppLock.Availability.PermanentlyUnavailable -> {
+                // Fail-open is deliberate (never trap the owner), but
+                // never silent (hunt9 L10): say the lock could not be
+                // enforced because no credential is enrolled.
+                Toast.makeText(
+                    context, permanentlyUnavailableText, Toast.LENGTH_LONG
+                ).show()
                 unlock()
                 return
             }

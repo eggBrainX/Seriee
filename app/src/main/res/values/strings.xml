@@ -424,7 +424,7 @@
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
     <string name="backup_to_json_desc">Save your full list of series, episodes, and release schedules to a JSON file on your device storage. Poster images are not included - use the full ZIP backup for those.</string>
-    <string name="backup_full_desc">Or back up everything — the same data plus images (custom posters and your theme background) — in a single ZIP file.</string>
+    <string name="backup_full_desc">Or back up everything — the same data plus images (custom posters and your theme background) — in a single ZIP file. A backup can contain local file paths, content links and stream URLs (which may carry access tokens), so keep it private or turn on password encryption.</string>
     <string name="backup_all_button">Back up everything (.zip)</string>
     <string name="backup_success_zip">✅ Successfully backed up %1$d items to ZIP!</string>
     <string name="backup_export_file_too_large">%1$s is too large for a backup Seriee could restore. Remove or shrink it, then try again.</string>
@@ -910,6 +910,7 @@
         <item>@string/changelog_125</item>
         <item>@string/changelog_131</item>
         <item>@string/changelog_139</item>
+        <item>@string/changelog_141</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1307,6 +1308,7 @@
     <string name="import_error_cancelled">Import cancelled</string>
     <string name="import_error_unknown">Import failed. Try again.</string>
     <string name="import_error_process_busy">A backup restore, export or automatic backup is still running. Wait for it to finish, then apply the import again.</string>
+    <string name="import_error_library_changed">Your library changed while the import was applying, so nothing was overwritten. Review the preview and apply again.</string>
     <string name="import_no_entries">No entries found in that list</string>
     <string name="import_source_trakt">Trakt</string>
     <string name="import_source_simkl">Simkl</string>
@@ -1732,6 +1734,7 @@
     <string name="app_lock_verification_failed">Could not verify identity</string>
     <string name="locked_message">Your watchlist is private. Unlock to continue.</string>
     <string name="app_lock_temporarily_unavailable">Biometric unlock is temporarily unavailable. Try again in a moment.</string>
+    <string name="app_lock_unavailable_notice">App lock could not be enforced: no fingerprint, face or device PIN is set up on this phone.</string>
     <string name="unlock">Unlock</string>
     <string name="biometric_prompt_title">Unlock Seriee</string>
     <string name="biometric_prompt_subtitle">Verify it\'s you to continue</string>
@@ -1767,6 +1770,14 @@
     <string name="watch_together_change_status">Status</string>
     <string name="watch_together_change_rewatch">Rewatch</string>
     <string name="watch_together_progress_line">%1$d/%2$d → %3$d/%4$d episodes</string>
+    <string name="watch_together_detail_rating">Rating %1$d★ → %2$d★</string>
+    <string name="watch_together_detail_status">Status %1$s → %2$s</string>
+    <string name="watch_together_detail_episode_ratings">Episode ratings: %1$d → %2$d entries</string>
+    <string name="watch_together_detail_season_ratings">Season ratings: %1$d → %2$d entries</string>
+    <string name="watch_together_detail_rewatch">Rewatches %1$d → %2$d</string>
+    <string name="watch_together_title_match_note">Matched by title only — check this is the same title before applying.</string>
+    <string name="watch_together_anilist_note">Changed titles also sync their progress to AniList, like a manual edit.</string>
+    <string name="watch_together_loading_preview">Preparing preview…</string>
     <string name="watch_together_apply">Apply sync</string>
     <string name="watch_together_applied">Synced %1$d title(s)</string>
     <!-- Shared watchlist -->
@@ -1798,6 +1809,10 @@
     <string name="shared_list_incomplete">Got %1$d of %2$d parts. Scan or paste the remaining parts.</string>
     <string name="shared_list_preview_title">List: %1$s</string>
     <string name="shared_list_preview_counts">%1$d new titles, %2$d already in your library, %3$d already in this list.</string>
+    <string name="shared_list_preview_loading">Preparing preview…</string>
+    <string name="shared_list_seeded_detail">New title starts as %1$s · %2$d/%3$d episodes · %4$d★</string>
+    <string name="shared_list_seeded_note">Note: %1$s</string>
+    <string name="shared_list_existing_note">Titles already in your library only join the list; their progress, rating and notes stay yours.</string>
     <string name="shared_list_add_button">Add list</string>
     <string name="shared_list_imported">List "%1$s" added</string>
     <string name="shared_list_create">+ Create new list</string>
@@ -2030,6 +2045,7 @@
     <string name="folder_scan_failed">Could not read that folder. Pick it again.</string>
     <string name="restore_success_with_warning">Some theme or settings could not be applied.</string>
     <string name="auto_backup_json_only_fallback">The last automatic backup could only save your data as JSON — posters, theme and settings were left out because the full backup is too large to restore. Remove some custom posters or theme images.</string>
+    <string name="backup_skipped_files">The last full backup skipped %1$d file(s) whose names cannot be restored safely (unsafe name, link, or duplicate). Everything else was backed up; rename or remove those files in the app data to include them.</string>
     <string name="migration_title">Migrate between phones</string>
     <string name="migration_desc">Move your library, progress, history, settings and theme to another phone over the same Wi-Fi or a hotspot. No account, no server, fully offline. The data is encrypted with a password you set on the sending phone.</string>
     <string name="migration_receive">Receive on this phone</string>
@@ -2058,7 +2074,8 @@
     <string name="migration_scan_title">Scan migration QR</string>
     <string name="migration_scan_hint">Point the camera at the QR code on the receiving phone</string>
     <string name="migration_scan_invalid">That is not a Seriee migration code. Keep scanning.</string>
-    <string name="migration_includes">Library, progress, history, settings and theme will be sent, encrypted. Posters already on this phone are included in the full backup.</string>
+    <string name="migration_includes">Library, progress, history, settings and theme will be sent, encrypted. Posters already on this phone are included in the full backup. Local file paths, content links and stream URLs (which may carry access tokens) travel too.</string>
+    <string name="migration_target_host">Sending to %1$s:%2$d on your local network. Only continue if this is the phone that showed the QR code.</string>
     <string name="migration_password_desc">Set a migration password. You will enter the same password on the receiving phone; Seriee cannot recover it.</string>
     <string name="migration_send_now">Send now</string>
     <string name="migration_sending">Sending encrypted migration…</string>
@@ -2355,6 +2372,7 @@
     <string name="ai_enable">Enable</string>
     <string name="ai_disable">Disable</string>
     <string name="changelog_138">AI mastery: send media for detail info, screen context, library audit, smart import, explained recommendations, watch planner, theme designer, plain-words automation, spoiler-safe recap, translation, statistics, voice, preference memory, scheduled checks, data health and safety modes — every change still a plan you approve.</string>
+    <string name="changelog_141">Data safety hardening: updates now fail closed when their checksum cannot be verified and never install a downgrade, interrupted downloads resume safely, backups skip (and report) files that cannot be restored safely instead of failing, nested poster/theme folders are included, automatic backups are written atomically, restore/import can no longer overwrite changes made while it ran, encrypted backups verify the password up front, stored secrets are bound to their entry, QR migration only connects to phone-like addresses and shows the target first, import previews show the exact values that will change, and large imports no longer freeze the screen. Every new component follows the active theme.</string>
     <string name="changelog_134">AI assistant: a sparkle button right of the bell opens a full-screen assistant with Chat, Plan and History tabs. Bring your own API key for Gemini, OpenAI, Claude, OpenRouter or a custom OpenAI-compatible endpoint — the key is stored encrypted on this device only, never in backups or logs. The AI can add, edit, fix, delete, suggest and list titles, but only as a structured plan you review and approve; destructive or mass plans need an extra confirmation, applied plans land in an audit history with Undo, and you control what is shared (library snapshot on/off, allow add/edit/delete, assistant on/off) after a clear privacy disclosure. Every component follows the active theme</string>
     <string name="changelog_133">Read from image, expert edition: a big themed tile in Import collection and the add form, and Seriee now appears in the share sheet as Read poster in Seriee for one image or a whole batch. Images queue sequentially (Image 1/N) with review per image — candidates with a confidence percent, add and next, skip, back, or add all confident matches in the rest of the queue; progress resumes after rotation or process death. OCR is still fully on-device but much stronger on posters: preprocessing (upscale, contrast, sharpen, binarized variant), overlapping crops, sideways passes for vertical titles, Japanese/Korean/Chinese script models beside Latin, tap-the-title-area re-reads, and fuzzy candidate scoring against AniList/TMDB/TVMaze/OMDb. Images live only in the app-private cache while a batch runs, then are deleted; every new component follows the active theme</string>
     <string name="ai_scope_theme">Allow theme changes</string>

@@ -96,12 +96,30 @@ internal fun validatePlainBackupExportSize(
  * (JSON payloads included) and the filename shape restore accepts. Returns
  * the bundled files to write, in deterministic order.
  */
+internal data class BackupExportPlan(
+    val files: List<PlannedBackupFile>,
+    /** Local files left out (unsafe name / symlink / duplicate): the
+     *  export proceeds without them instead of failing wholesale, and
+     *  callers surface the count so "full" is never silently partial. */
+    val skippedFileNames: List<String>
+)
+
 internal fun planFullBackupExport(
     filesDir: File,
     backupJsonBytes: Long,
     extrasJsonBytes: Long,
-    limits: BackupArchiveLimits = BackupArchiveLimits()
-): List<PlannedBackupFile> {
+    limits: BackupArchiveLimits = BackupArchiveLimits(),
+    themePresetBytes: Long = 0L
+): List<PlannedBackupFile> =
+    planFullBackupExportDetailed(filesDir, backupJsonBytes, extrasJsonBytes, limits, themePresetBytes).files
+
+internal fun planFullBackupExportDetailed(
+    filesDir: File,
+    backupJsonBytes: Long,
+    extrasJsonBytes: Long,
+    limits: BackupArchiveLimits = BackupArchiveLimits(),
+    themePresetBytes: Long = 0L
+): BackupExportPlan {
     validatePlainBackupExportSize(backupJsonBytes, limits)
     if (extrasJsonBytes > limits.maxExtrasJsonBytes) {
         throw BackupExportException(
@@ -109,7 +127,9 @@ internal fun planFullBackupExport(
             THEME_EXTRAS_ENTRY_NAME
         )
     }
-    var totalBytes = backupJsonBytes + extrasJsonBytes
+    // Theme preset counts toward the total (hunt9 M8): planning without
+    // it let exports pass the plan and fail mid-write.
+    var totalBytes = backupJsonBytes + extrasJsonBytes + themePresetBytes
     if (totalBytes > limits.maxTotalBytes) {
         throw BackupExportException(
             BackupExportRefusal.TOTAL_TOO_LARGE,
@@ -118,26 +138,26 @@ internal fun planFullBackupExport(
     }
     val maxFiles = limits.maxEntries - RESERVED_BACKUP_ENTRIES
     val planned = mutableListOf<PlannedBackupFile>()
+    val skipped = mutableListOf<String>()
     val seenEntryNames = mutableSetOf<String>()
     for (dirName in BACKUP_FILE_DIRS) {
         val dir = File(filesDir, dirName)
-        val files = dir.listFiles()
-            ?.filter { it.isFile || Files.isSymbolicLink(it.toPath()) }
-            ?.sortedBy { it.name }
-            ?: emptyList()
-        for (file in files) {
-            val entryName = "files/$dirName/${file.name}"
-            // Restore rejects names outside this shape, symlink destinations
-            // and case-insensitive duplicates; refuse them here instead of
-            // writing an archive that fails wholesale on restore.
+        // Recursive (hunt9 M8): nested poster/theme files referenced by
+        // items (older restores allow subpaths) belong in a full backup;
+        // top-level-only planning silently dropped them.
+        val files = collectBackupFiles(dir)
+        for ((relativePath, file) in files) {
+            val entryName = "files/$dirName/$relativePath"
+            val segments = relativePath.split('/')
+            // One unsafe/symlink/duplicate file must not refuse the
+            // whole export (hunt9 M8): skip it and report the name.
             if (Files.isSymbolicLink(file.toPath()) ||
-                !isSafeBackupFileName(file.name) ||
+                segments.size > MAX_BACKUP_FILE_DEPTH ||
+                segments.any { !isSafeBackupFileName(it) } ||
                 !seenEntryNames.add(entryName.lowercase(java.util.Locale.ROOT))
             ) {
-                throw BackupExportException(
-                    BackupExportRefusal.UNSAFE_FILE_NAME,
-                    file.name
-                )
+                skipped += relativePath
+                continue
             }
             if (planned.size >= maxFiles) {
                 throw BackupExportException(
@@ -162,7 +182,29 @@ internal fun planFullBackupExport(
             planned += PlannedBackupFile(entryName, file, sizeBytes)
         }
     }
-    return planned
+    return BackupExportPlan(planned, skipped)
+}
+
+internal const val MAX_BACKUP_FILE_DEPTH = 4
+
+/** All regular files under [dir] recursively, relative path -> file,
+ *  deterministic order, symlinked directories never descended. */
+private fun collectBackupFiles(dir: File): List<Pair<String, File>> {
+    if (!dir.isDirectory || Files.isSymbolicLink(dir.toPath())) return emptyList()
+    val out = mutableListOf<Pair<String, File>>()
+    fun walk(current: File, prefix: String, depth: Int) {
+        val children = current.listFiles()?.sortedBy { it.name } ?: return
+        for (child in children) {
+            val rel = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+            when {
+                Files.isSymbolicLink(child.toPath()) -> out += rel to child
+                child.isDirectory -> if (depth < MAX_BACKUP_FILE_DEPTH) walk(child, rel, depth + 1)
+                child.isFile -> out += rel to child
+            }
+        }
+    }
+    walk(dir, "", 1)
+    return out.sortedBy { it.first }
 }
 
 /**
@@ -332,6 +374,9 @@ internal class StagedBackup internal constructor(
         replace: Boolean = false,
         onProgress: ((doneFiles: Int, totalFiles: Int) -> Unit)? = null,
     ) {
+        // Double-commit guard (hunt9 L6): a second call must not fail on
+        // already-moved staged files and roll back the first commit.
+        if (committed) return
         val staging = stagingDir ?: return
         val appFiles = filesDir ?: return
         // Merge restores the library only: bundled theme files must not
@@ -387,11 +432,10 @@ internal class StagedBackup internal constructor(
                 val replaced = mutableListOf<PlannedCommit>()
                 for (dirName in BACKUP_FILE_DIRS) {
                     val dir = File(appFiles, dirName)
-                    val localFiles = dir.listFiles()
-                        ?.filter { it.isFile || Files.isSymbolicLink(it.toPath()) }
-                        ?.sortedBy { it.name }
-                        ?: emptyList()
-                    for (local in localFiles) {
+                    // Recursive: nested local files are quarantined too,
+                    // not adopted by the replaced library.
+                    val localFiles = collectBackupFiles(dir)
+                    for ((relativePath, local) in localFiles) {
                         val key = local.canonicalFile.toPath().toString()
                             .lowercase(java.util.Locale.ROOT)
                         if (key in bundledDestinations) continue
@@ -404,7 +448,7 @@ internal class StagedBackup internal constructor(
                                 REPLACED_JOURNAL_PREFIX + dirName + ":" +
                                     java.util.Base64.getUrlEncoder().withoutPadding()
                                         .encodeToString(
-                                            local.name.toByteArray(Charsets.UTF_8)
+                                            relativePath.toByteArray(Charsets.UTF_8)
                                         ),
                                 File(staging, "staged_${plan.size + replaced.size}")
                             ),
@@ -583,8 +627,21 @@ internal fun recoverInterruptedRestore(
 ): Boolean {
     val journal = File(stagingDir, COMMIT_JOURNAL_NAME)
     if (!journal.isFile) return false
-    val journalAgeMs = nowMs - journal.lastModified()
-    if (journalAgeMs > MAX_RESTORE_JOURNAL_AGE_MS) {
+    val journalMtime = journal.lastModified()
+    val journalAgeMs = nowMs - journalMtime
+    // Future mtime (clock rollback) or unknown mtime (0) must not make
+    // an ancient journal look fresh forever, nor delete originals
+    // without rollback: only a plausible recent age rolls back; an
+    // implausible stamp still recovers when originals are present
+    // (they are the only copy), otherwise staging is just cleaned.
+    val implausibleStamp = journalMtime <= 0L || journalAgeMs < -MAX_RESTORE_JOURNAL_AGE_MS
+    if (implausibleStamp && stagingDir.listFiles().orEmpty()
+            .none { it.name.startsWith("original_") }
+    ) {
+        stagingDir.deleteRecursively()
+        return true
+    }
+    if (!implausibleStamp && journalAgeMs > MAX_RESTORE_JOURNAL_AGE_MS) {
         stagingDir.deleteRecursively()
         return true
     }
@@ -658,16 +715,17 @@ private fun resolveJournalDestination(filesDir: File, entryName: String): File? 
     } catch (_: IllegalArgumentException) {
         return null
     }
-    if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\') ||
-        fileName == "." || fileName == ".." || fileName.contains('\u0000')
+    val segments = fileName.split('/')
+    if (fileName.isEmpty() || fileName.contains('\\') ||
+        segments.size > MAX_BACKUP_FILE_DEPTH ||
+        segments.any { it.isEmpty() || it == "." || it == ".." || it.contains('\u0000') }
     ) {
         return null
     }
     val root = filesDir.canonicalFile.toPath()
+    val dirPath = File(root.toFile(), dirName).canonicalFile.toPath()
     val destination = File(root.toFile(), "$dirName/$fileName").canonicalFile.toPath()
-    if (destination.parent != File(root.toFile(), dirName).canonicalFile.toPath()) {
-        return null
-    }
+    if (!destination.startsWith(dirPath) || destination == dirPath) return null
     return destination.toFile()
 }
 
@@ -719,19 +777,21 @@ internal fun stageBackupArchive(
                     throw BackupArchiveException("Backup archive has too many entries")
                 }
                 val name = entry.name
-                if (name.contains('\\') || name.contains('\u0000')) {
+                if (name.length > MAX_BACKUP_ENTRY_NAME_CHARS ||
+                    name.contains('\\') || name.contains('\u0000')
+                ) {
                     throw BackupArchiveException("Unsupported backup entry name")
                 }
                 if (!seenEntryNames.add(name)) {
-                    throw BackupArchiveException("Duplicate backup entry: $name")
+                    throw BackupArchiveException("Duplicate backup entry: ${safeEntryLabel(name)}")
                 }
                 if (!seenNormalizedEntryNames.add(normalizedEntryName(name))) {
-                    throw BackupArchiveException("Duplicate normalized backup entry: $name")
+                    throw BackupArchiveException("Duplicate normalized backup entry: ${safeEntryLabel(name)}")
                 }
                 if (entry.isDirectory) {
                     val directoryName = normalizedEntryName(name)
                     if (!seenDirectories.add(directoryName)) {
-                        throw BackupArchiveException("Duplicate backup directory: $name")
+                        throw BackupArchiveException("Duplicate backup directory: ${safeEntryLabel(name)}")
                     }
                 }
 
@@ -779,7 +839,7 @@ internal fun stageBackupArchive(
                                     .lowercase(java.util.Locale.ROOT)
                             )
                         ) {
-                            throw BackupArchiveException("Duplicate backup destination: $name")
+                            throw BackupArchiveException("Duplicate backup destination: ${safeEntryLabel(name)}")
                         }
                         if (destination == null) {
                             // Unsafe names are not restored, but their decompressed
@@ -834,28 +894,35 @@ internal fun stageBackupArchive(
     }
 }
 
-/** Restricts an archive entry to the exact `files/(posters|theme)/<name>` shape. */
+/**
+ * Restricts an archive entry to `files/(posters|theme)/<path>` where
+ * every path segment is a safe file name and depth is capped (nested
+ * posters from older restores ride along, hunt9 M8).
+ */
 internal fun resolveBackupDestination(filesDir: File, entryName: String): File? {
     if (!entryName.startsWith("files/") || entryName.contains('\\')) return null
     val relativePath = entryName.removePrefix("files/")
     val separator = relativePath.indexOf('/')
-    if (separator <= 0 || separator != relativePath.lastIndexOf('/')) return null
+    if (separator <= 0) return null
     val directoryName = when (relativePath.substring(0, separator)) {
         "posters" -> "posters"
         "theme" -> "theme"
         else -> return null
     }
-    val fileName = relativePath.substring(separator + 1)
-    if (!isSafeBackupFileName(fileName)) return null
-
+    val filePath = relativePath.substring(separator + 1)
+    val segments = filePath.split('/')
+    if (segments.size > MAX_BACKUP_FILE_DEPTH ||
+        segments.any { !isSafeBackupFileName(it) }
+    ) {
+        return null
+    }
     val root = filesDir.canonicalFile.toPath()
-    val destination = File(root.toFile(), "$directoryName/$fileName")
+    val directory = File(root.toFile(), directoryName).canonicalFile.toPath()
+    val destination = File(root.toFile(), "$directoryName/$filePath")
         .canonicalFile
         .toPath()
         .normalize()
-    if (!destination.startsWith(root)) return null
-    val directory = File(root.toFile(), directoryName).canonicalFile.toPath()
-    if (destination.parent != directory) return null
+    if (!destination.startsWith(directory) || destination == directory) return null
     return destination.toFile()
 }
 
@@ -884,11 +951,17 @@ private fun normalizedEntryName(name: String): String {
     return normalized.trimEnd('/').lowercase(java.util.Locale.ROOT)
 }
 
+internal const val MAX_BACKUP_ENTRY_NAME_CHARS = 1024
+
+/** Entry name safe to echo into an error/UI notice: capped, no controls. */
+internal fun safeEntryLabel(name: String): String =
+    name.filter { !it.isISOControl() }.take(120)
+
 private fun checkDeclaredSize(entry: ZipEntry, limit: Long) {
     // A size of -1 means the ZIP uses a data descriptor; the streaming limit
     // below still bounds how many bytes we actually read.
     if (entry.size >= 0 && entry.size > limit) {
-        throw BackupArchiveException("Backup entry ${entry.name} is too large")
+        throw BackupArchiveException("Backup entry ${safeEntryLabel(entry.name)} is too large")
     }
 }
 
@@ -952,7 +1025,9 @@ internal fun readBackupJsonForPreview(
                 throw BackupArchiveException("Backup archive has too many entries")
             }
             val name = entry.name
-            if (name.contains('\\') || name.contains('\u0000')) {
+            if (name.length > MAX_BACKUP_ENTRY_NAME_CHARS ||
+                name.contains('\\') || name.contains('\u0000')
+            ) {
                 throw BackupArchiveException("Unsupported backup entry name")
             }
             // Same duplicate rejection as staging: a preview must never
@@ -960,7 +1035,7 @@ internal fun readBackupJsonForPreview(
             if (!seenEntryNames.add(name) ||
                 !seenNormalizedEntryNames.add(normalizedEntryName(name))
             ) {
-                throw BackupArchiveException("Duplicate backup entry: $name")
+                throw BackupArchiveException("Duplicate backup entry: ${safeEntryLabel(name)}")
             }
             val perEntryLimit = when {
                 name == BACKUP_ENTRY_NAME -> limits.maxBackupJsonBytes
@@ -1047,14 +1122,16 @@ internal data class BackupSettingsSnapshot(
     }
 }
 
-/** True for the exact `files/(posters|theme)/<safe-name>` bundled shape. */
+/** True for the `files/(posters|theme)/<safe-path>` bundled shape. */
 private fun isBundledBackupEntryName(name: String): Boolean {
     if (!name.startsWith("files/")) return false
     val relative = name.removePrefix("files/")
     val separator = relative.indexOf('/')
-    if (separator <= 0 || separator != relative.lastIndexOf('/')) return false
+    if (separator <= 0) return false
     if (relative.substring(0, separator) !in BACKUP_FILE_DIRS) return false
-    return isSafeBackupFileName(relative.substring(separator + 1))
+    val segments = relative.substring(separator + 1).split('/')
+    return segments.size <= MAX_BACKUP_FILE_DEPTH &&
+        segments.all { isSafeBackupFileName(it) }
 }
 
 private object NullOutputStream : OutputStream() {

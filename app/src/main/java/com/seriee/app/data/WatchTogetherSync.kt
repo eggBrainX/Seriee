@@ -51,7 +51,9 @@ object WatchTogetherSync {
         val updatedAt: Long,
         val seasons: List<SeasonProgress>,
         val episodeRatings: Map<String, Int>,
-        val seasonRatings: Map<String, Int>
+        val seasonRatings: Map<String, Int>,
+        /** Release year for title-fallback disambiguation (remakes). */
+        val year: Int = 0
     ) {
         val watchedEpisodes: Int get() = seasons.sumOf { it.currentEp }
     }
@@ -63,7 +65,11 @@ object WatchTogetherSync {
         val incoming: TitleSync,
         val local: MediaItem?,
         /** Human-readable change keys, e.g. "progress", "rating", "status". */
-        val changes: List<String>
+        val changes: List<String>,
+        /** Exact post-merge item, so preview shows real values (M4). */
+        val merged: MediaItem? = null,
+        /** Matched by title only (no shared source id). */
+        val titleOnlyMatch: Boolean = false
     ) {
         val matched: Boolean get() = local != null
         val hasChanges: Boolean get() = changes.isNotEmpty()
@@ -96,7 +102,8 @@ object WatchTogetherSync {
                     SeasonProgress(it.number, it.currentEp, it.totalEp)
                 },
                 episodeRatings = item.episodeRatings,
-                seasonRatings = item.seasonRatings
+                seasonRatings = item.seasonRatings,
+                year = ReleaseSchedules.releaseYear(item) ?: 0
             )
         }
     )
@@ -143,6 +150,7 @@ object WatchTogetherSync {
                         put("rating", t.rating)
                         put("rewatchCount", t.rewatchCount)
                         put("updatedAt", t.updatedAt)
+                        put("year", t.year)
                         putJsonArray("seasons") {
                             t.seasons.forEach { s ->
                                 add(buildJsonObject {
@@ -187,7 +195,9 @@ object WatchTogetherSync {
             val exportedAt = clampStamp(root.long("exportedAt") ?: 0L)
             val titles = root["titles"]?.jsonArray ?: return null
             if (titles.size > MAX_TITLES) return null
-            Packet(exportedAt, titles.mapNotNull { decodeTitle(it) })
+            val decoded = titles.mapNotNull { decodeTitle(it) }
+            if (decoded.isEmpty()) return null // 0-title packet: invalid
+            Packet(exportedAt, decoded)
         }.getOrNull()
     }
 
@@ -221,7 +231,8 @@ object WatchTogetherSync {
             updatedAt = clampStamp(obj.long("updatedAt") ?: 0L),
             seasons = seasons,
             episodeRatings = decodeRatings(obj["episodeRatings"], episode = true),
-            seasonRatings = decodeRatings(obj["seasonRatings"], episode = false)
+            seasonRatings = decodeRatings(obj["seasonRatings"], episode = false),
+            year = (obj.int("year") ?: 0).coerceIn(0, 9999)
         )
     }
 
@@ -245,48 +256,73 @@ object WatchTogetherSync {
      * local id (same-library packets), then a unique normalised
      * title+type match. Ambiguous title matches never guess.
      */
-    fun match(local: List<MediaItem>, incoming: TitleSync): MediaItem? {
+    private val NORMALIZE_REGEX = Regex("[^\\p{L}\\p{N}]+")
+
+    /** Pre-normalised indexes (hunt10 H1): no per-title Regex compile
+     *  or entries x library scan. */
+    private class Index(local: List<MediaItem>) {
+        val bySource: Map<String, List<MediaItem>> = local
+            .filter { it.sourceId.isNotBlank() }
+            .groupBy { "${it.type}:${it.source.trim().lowercase()}:${it.sourceId.trim()}" }
+        val byId: Map<String, List<MediaItem>> = local.groupBy { it.id }
+        val byTitle: Map<String, List<MediaItem>> = local
+            .groupBy { "${it.type}:${normalizeTitle(it.title)}" }
+    }
+
+    fun match(local: List<MediaItem>, incoming: TitleSync): MediaItem? =
+        match(Index(local), incoming)
+
+    private fun match(index: Index, incoming: TitleSync): MediaItem? =
+        matchWithKind(index, incoming).first
+
+    /** Match + whether it was title-only (preview disclosure, M4). */
+    private fun matchWithKind(
+        index: Index,
+        incoming: TitleSync
+    ): Pair<MediaItem?, Boolean> {
         if (incoming.source.isNotBlank() && incoming.sourceId.isNotBlank()) {
-            // Type must agree too: TMDB movie/TV share one numeric id
-            // space, so a movie packet must never land on the series
-            // that happens to carry the same id. Duplicate local copies
-            // carrying the same identity are ambiguous: never guess.
-            local.filter {
-                it.type == incoming.type &&
-                    it.source.equals(incoming.source, ignoreCase = true) &&
-                    it.sourceId == incoming.sourceId
-            }.singleOrNull()?.let { return it }
+            index.bySource[
+                "${incoming.type}:${incoming.source.trim().lowercase()}:" +
+                    incoming.sourceId.trim()
+            ]?.singleOrNull()?.let { return it to false }
         }
         if (incoming.id.isNotBlank()) {
-            // A local id alone is not identity: ids like "anilist-<id>"
-            // are predictable, so a crafted packet could aim progress at
-            // any title. The id only counts when type and title agree.
-            local.filter {
-                it.id == incoming.id && it.type == incoming.type &&
+            index.byId[incoming.id]?.filter {
+                it.type == incoming.type &&
                     normalizeTitle(it.title) == normalizeTitle(incoming.title)
-            }.singleOrNull()?.let { return it }
+            }?.singleOrNull()?.let { return it to false }
         }
-        val needle = normalizeTitle(incoming.title)
-        val byTitle = local.filter {
-            it.type == incoming.type && normalizeTitle(it.title) == needle
-        }
-        return byTitle.singleOrNull()
+        val needle = "${incoming.type}:${normalizeTitle(incoming.title)}"
+        // Title fallback must agree on year when both sides know it
+        // (hunt9 L3): a remake must not receive the original's sync.
+        val byTitle = index.byTitle[needle]?.filter { item ->
+            val localYear = ReleaseSchedules.releaseYear(item) ?: 0
+            incoming.year <= 0 || localYear <= 0 || localYear == incoming.year
+        }?.singleOrNull()
+        return byTitle to (byTitle != null)
     }
 
     private fun normalizeTitle(title: String): String =
-        title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        title.lowercase().replace(NORMALIZE_REGEX, " ").trim()
 
     fun preview(local: List<MediaItem>, packet: Packet): Preview {
+        val index = Index(local)
         val rows = packet.titles.map { incoming ->
-            val match = match(local, incoming)
-            val changes = if (match == null) emptyList() else changeKeys(match, incoming, packet.exportedAt)
-            PreviewRow(incoming, match, changes)
+            val (match, titleOnly) = matchWithKind(index, incoming)
+            if (match == null) {
+                PreviewRow(incoming, null, emptyList())
+            } else {
+                val merged = merge(match, incoming, packet.exportedAt)
+                PreviewRow(
+                    incoming, match,
+                    changeKeys(match, merged), merged, titleOnly
+                )
+            }
         }
         return Preview(packet, rows)
     }
 
-    private fun changeKeys(local: MediaItem, incoming: TitleSync, exportedAt: Long): List<String> {
-        val merged = merge(local, incoming, exportedAt)
+    private fun changeKeys(local: MediaItem, merged: MediaItem): List<String> {
         if (merged == local) return emptyList()
         val changes = mutableListOf<String>()
         if (merged.watchedEpisodes != local.watchedEpisodes ||
@@ -316,7 +352,9 @@ object WatchTogetherSync {
         // the stamp is also capped at now so a fast partner clock
         // cannot poison the merged updatedAt into the future.
         val incomingStamp = incoming.updatedAt.coerceIn(0L, System.currentTimeMillis())
-        val incomingNewer = incomingStamp >= local.updatedAt
+        // Tie keeps local (hunt9 L3): same-millisecond partner data
+        // must not overwrite rating/status.
+        val incomingNewer = incomingStamp > local.updatedAt
 
         val localSeasons = local.effectiveSeasons
         // A known local total is authoritative: a packet cannot balloon
@@ -346,8 +384,14 @@ object WatchTogetherSync {
             val known = localSeasons.map { l ->
                 val r = incoming.seasons.firstOrNull { it.number == l.number }
                 val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
-                val current = maxOf(l.currentEp, r?.currentEp ?: 0)
-                    .let { if (total > 0) it.coerceAtMost(total) else it }
+                // A strictly newer partner copy may carry a deliberate
+                // downward correction; it propagates instead of
+                // max-wins resurrecting the old progress (hunt9 L3).
+                val current = (if (incomingNewer && r != null) {
+                    r.currentEp
+                } else {
+                    maxOf(l.currentEp, r?.currentEp ?: 0)
+                }).let { if (total > 0) it.coerceAtMost(total) else it }
                 Season(
                     number = l.number,
                     currentEp = current,
@@ -360,7 +404,9 @@ object WatchTogetherSync {
             // dropping it and letting the local total call the title
             // Completed. Totals/currents were already clamped at decode.
             val knownNumbers = localSeasons.map { it.number }.toSet()
-            val adopted = incoming.seasons
+            // Partner-only seasons adopt only from a newer copy: an
+            // older packet must not graft its season structure on.
+            val adopted: List<Season> = if (!incomingNewer) emptyList() else incoming.seasons
                 .filter { it.number !in knownNumbers && it.number > 0 }
                 .map { r ->
                     Season(
@@ -412,7 +458,11 @@ object WatchTogetherSync {
             rating = rating,
             episodeRatings = episodeRatings,
             seasonRatings = seasonRatings,
-            rewatchCount = maxOf(local.rewatchCount, incoming.rewatchCount),
+            rewatchCount = if (incomingNewer) {
+                incoming.rewatchCount
+            } else {
+                maxOf(local.rewatchCount, incoming.rewatchCount)
+            },
             status = status
         ).pruneEpisodeData()
         return if (merged == local) local else merged.copy(
@@ -425,8 +475,9 @@ object WatchTogetherSync {
     /** Applies a previewed packet; unmatched titles are skipped. */
     fun apply(local: List<MediaItem>, packet: Packet): List<MediaItem> {
         var result = local
+        val index = Index(local)
         for (incoming in packet.titles) {
-            val match = match(result, incoming) ?: continue
+            val match = match(index, incoming) ?: continue
             val merged = merge(match, incoming, packet.exportedAt)
             if (merged != match) {
                 result = result.map { if (it.id == match.id) merged else it }

@@ -238,12 +238,13 @@ object ImportMapper {
         // than the merge then produced.
         val replaced = HashMap<String, MediaItem>()
         unique.forEach { row ->
-            val local = lookup.find(row)
+            val found = lookup.findMatch(row)
+            val local = found?.item
             if (local == null) {
                 added++
             } else {
                 val base = replaced[local.id] ?: local
-                val merged = mergeOne(base, row, now)
+                val merged = mergeOne(base, row, now, found.linkageConfirmed)
                 replaced[local.id] = merged
                 if (merged.copy(updatedAt = base.updatedAt) == base) unchanged++ else updated++
             }
@@ -283,7 +284,8 @@ object ImportMapper {
             // Progress doubles as the caller's cancellation checkpoint:
             // throwing here aborts before anything is committed.
             onProgress?.invoke(index, unique.size)
-            val local = lookup.find(row)
+            val found = lookup.findMatch(row)
+            val local = found?.item
             if (local == null) {
                 additions.add(row.copy(seasons = normalizeSeasons(row.seasons)))
             } else {
@@ -292,7 +294,7 @@ object ImportMapper {
                 // and "X Season 2"). Merge each into the accumulated result
                 // instead of skipping everything after the first.
                 val base = replaced[local.id] ?: local
-                val merged = mergeOne(base, row, now)
+                val merged = mergeOne(base, row, now, found.linkageConfirmed)
                 replaced[local.id] = merged
                 if (merged.copy(updatedAt = base.updatedAt) == base) skipped++ else updated++
             }
@@ -318,7 +320,15 @@ object ImportMapper {
         return items to ImportResult(added = items.size, updated = 0, skipped = 0)
     }
 
-    private fun mergeOne(local: MediaItem, imported: MediaItem, now: Long): MediaItem {
+    private fun mergeOne(
+        local: MediaItem,
+        imported: MediaItem,
+        now: Long,
+        // False when the local item was found by title only (hunt9
+        // M11): a title match must not make the imported linkage
+        // trusted for outbound sync.
+        linkageConfirmed: Boolean = true
+    ): MediaItem {
         val seasonMerge = mergeSeasons(local, imported)
         val mergedCurrent = seasonMerge?.currentEp ?: maxOf(local.currentEp, imported.currentEp)
         var mergedTotal = seasonMerge?.totalEp ?: maxOf(local.totalEp, imported.totalEp)
@@ -330,7 +340,7 @@ object ImportMapper {
         val mergedSeasons = seasonMerge?.seasons ?: local.seasons
         val progressChanged = mergedCurrent != local.currentEp ||
             mergedTotal != local.totalEp || mergedSeasons != local.seasons
-        return local.copy(
+        val merged = local.copy(
             season = seasonMerge?.activeSeason ?: local.season,
             currentEp = mergedCurrent,
             totalEp = mergedTotal,
@@ -352,10 +362,12 @@ object ImportMapper {
             sourceTrusted = when {
                 local.source.isNotBlank() && local.sourceId.isNotBlank() ->
                     local.sourceTrusted ||
-                        (imported.source.equals(local.source, ignoreCase = true) &&
+                        (linkageConfirmed &&
+                            imported.source.equals(local.source, ignoreCase = true) &&
                             imported.sourceId == local.sourceId)
                 local.source.isBlank() && local.sourceId.isBlank() ->
-                    imported.source.isNotBlank() && imported.sourceId.isNotBlank()
+                    linkageConfirmed &&
+                        imported.source.isNotBlank() && imported.sourceId.isNotBlank()
                 else -> false
             },
             // An AniList row that supplies/confirms the linkage also
@@ -401,8 +413,12 @@ object ImportMapper {
             episodeDurationMin = if (local.episodeDurationMin > 0) {
                 local.episodeDurationMin
             } else imported.episodeDurationMin,
-            updatedAt = now
+            updatedAt = local.updatedAt
         )
+        // No change, no new timestamp (hunt9 M11): stamping every
+        // matched title "now" made a re-import win later backup
+        // merges over genuine edits made after the previous import.
+        return if (merged == local) local else merged.copy(updatedAt = now)
     }
 
     /** Outcome of the season-aware part of a merge; see [mergeSeasons]. */
@@ -584,7 +600,11 @@ object ImportMapper {
             .groupBy({ it.first to it.second.type }, { it.second })
             .mapValues { (_, matches) -> matches.distinctBy { it.id } }
 
-        fun find(imported: MediaItem): MediaItem? {
+        class Match(val item: MediaItem, val linkageConfirmed: Boolean)
+
+        fun find(imported: MediaItem): MediaItem? = findMatch(imported)?.item
+
+        fun findMatch(imported: MediaItem): Match? {
             if (imported.sourceId.isNotBlank()) {
                 val key = imported.source.trim().lowercase() to imported.sourceId.trim()
                 val matches = bySource[key].orEmpty()
@@ -593,16 +613,18 @@ object ImportMapper {
                 // collide across namespaces (TMDB movie vs TV share the
                 // numeric space) or a backup duplicated an entry: only a
                 // unique type match may claim the import.
-                if (matches.size == 1) return matches.single()
-                matches.filter { it.type == imported.type }.singleOrNull()?.let { return it }
+                if (matches.size == 1) return Match(matches.single(), true)
+                matches.filter { it.type == imported.type }.singleOrNull()
+                    ?.let { return Match(it, true) }
             }
             val titleKey = normalize(imported.title)
             if (titleKey.isEmpty()) return null
-            titleCandidate(imported, titleKey)?.let { return it }
+            // Title/alt/base matches do NOT confirm linkage identity.
+            titleCandidate(imported, titleKey)?.let { return Match(it, false) }
             byAltTitle[titleKey to imported.type]
                 ?.filter { titleFallbackAllowed(it, imported) }
-                ?.singleOrNull()?.let { return it }
-            return findByBaseTitle(imported, titleKey)
+                ?.singleOrNull()?.let { return Match(it, false) }
+            return findByBaseTitle(imported, titleKey)?.let { Match(it, false) }
         }
 
         private fun titleCandidate(imported: MediaItem, titleKey: String): MediaItem? =
@@ -654,8 +676,10 @@ object ImportMapper {
 
     // ---------------------------------------------------------------- helpers
 
+    private val NORMALIZE_REGEX = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+
     fun normalize(title: String): String =
-        title.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), " ").trim()
+        title.lowercase().replace(NORMALIZE_REGEX, " ").trim()
 
     // Season markers parseSeasonNumberFromText recognises; stripped to get
     // the base title of a per-season entry ("X Season 2" -> "x").
@@ -690,9 +714,11 @@ object ImportMapper {
         // and id-less rows stay distinct.
         val key = sourceId.trim().takeIf { it.isNotEmpty() && it != "0" } ?: run {
             val seed = listOf(title.lowercase(), discriminator).joinToString("|")
-            val h1 = abs(seed.hashCode().toLong())
-            val h2 = abs(seed.reversed().hashCode().toLong())
-            "h$h1-$h2"
+            // SHA-256, not 32-bit hashCode (hunt9 L1): collisions
+            // merged unrelated titles onto one identity.
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(seed.toByteArray(Charsets.UTF_8))
+            "h" + digest.take(8).joinToString("") { "%02x".format(it) }
         }
         return "$prefix-$key"
     }
@@ -712,7 +738,18 @@ object ImportMapper {
                     seen[item.id] = item
                     out.add(item)
                 }
-                sameIdentity(existing, item) -> Unit // exact duplicate row
+                sameIdentity(existing, item) -> {
+                    // Same identity, possibly different progress/rating/
+                    // status (hunt9 M11): merge the rows instead of
+                    // silently keeping only the first.
+                    val mergedRow = mergeOne(
+                        existing, item,
+                        maxOf(existing.updatedAt, item.updatedAt)
+                    )
+                    seen[item.id] = mergedRow
+                    val index = out.indexOfFirst { it.id == item.id }
+                    if (index >= 0) out[index] = mergedRow
+                }
                 else -> {
                     val seed = listOf(
                         normalize(item.title), item.type.name,
@@ -762,12 +799,37 @@ object ImportMapper {
             .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
     }
 
-    /** Minimal HTML stripping for AniList descriptions (`<br>`, entities). */
+    private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+    private val SPACES_REGEX = Regex("[ \\t]+")
+    private val BLANK_LINES_REGEX = Regex("\\n{3,}")
+
+    /**
+     * Minimal HTML stripping for AniList descriptions (`<br>`, entities).
+     * Linear scan (hunt10 M1): the old `<[^>]+>` regex rescanned to EOF
+     * per `<` on crafted text, and the input is capped before work —
+     * callers keep at most 4,000 chars of the result anyway.
+     */
     fun stripHtml(html: String?): String {
         if (html.isNullOrBlank()) return ""
-        return html
-            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-            .replace(Regex("<[^>]+>"), "")
+        val capped = html.take(64_000).replace(BR_REGEX, "\n")
+        val out = StringBuilder(capped.length)
+        var i = 0
+        while (i < capped.length) {
+            val c = capped[i]
+            if (c == '<') {
+                val close = capped.indexOf('>', i + 1)
+                if (close < 0) break // unterminated tag: drop the rest
+                // A tag boundary separates text: without this, adjacent
+                // cells/paragraphs fuse ("16/16"+"9.0" -> "16/169.0"),
+                // which broke MDL HTML progress/status parsing.
+                out.append(' ')
+                i = close + 1
+            } else {
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -775,8 +837,9 @@ object ImportMapper {
             .replace("&#039;", "'")
             .replace("&apos;", "'")
             .replace("&nbsp;", " ")
-            .replace(Regex("[ \\t]+"), " ")
-            .replace(Regex("\\n{3,}"), "\n\n")
+            .replace(SPACES_REGEX, " ")
+            .replace(Regex(" ?\n ?"), "\n")
+            .replace(BLANK_LINES_REGEX, "\n\n")
             .trim()
     }
 }

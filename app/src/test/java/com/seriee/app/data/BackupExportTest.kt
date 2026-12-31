@@ -115,26 +115,41 @@ class BackupExportTest {
     }
 
     @Test
-    fun `unsafe and duplicate-normalized names are refused`() {
+    fun `unsafe and duplicate-normalized names are skipped and reported`() {
+        // hunt9 M8: one bad file no longer refuses the whole export.
         val files = filesDir()
         write(files, "posters/my poster!.jpg", 1)
-        val unsafe = refusalOf { planFullBackupExport(files, 10, 2) }
-        assertEquals(BackupExportRefusal.UNSAFE_FILE_NAME, unsafe.refusal)
+        write(files, "posters/good.jpg", 1)
+        val plan = planFullBackupExportDetailed(files, 10, 2)
+        assertEquals(listOf("files/posters/good.jpg"), plan.files.map { it.entryName })
+        assertEquals(listOf("my poster!.jpg"), plan.skippedFileNames)
 
         val other = filesDir()
         write(other, "posters/Poster.jpg", 1)
         write(other, "posters/poster.jpg", 1)
-        // On a case-insensitive filesystem the second write lands on the same
-        // file; only assert the refusal where both files really coexist.
         val names = File(other, "posters").listFiles()?.map { it.name } ?: emptyList()
         if (names.size == 2) {
-            val duplicate = refusalOf { planFullBackupExport(other, 10, 2) }
-            assertEquals(BackupExportRefusal.UNSAFE_FILE_NAME, duplicate.refusal)
+            val duplicatePlan = planFullBackupExportDetailed(other, 10, 2)
+            assertEquals(1, duplicatePlan.files.size)
+            assertEquals(1, duplicatePlan.skippedFileNames.size)
         }
     }
 
     @Test
-    fun `symlinked bundled file is refused`() {
+    fun `nested poster and theme files are planned`() {
+        val files = filesDir()
+        write(files, "posters/sub/deep.jpg", 1)
+        write(files, "theme/nested/bg.png", 1)
+        val plan = planFullBackupExportDetailed(files, 10, 2)
+        assertEquals(
+            listOf("files/posters/sub/deep.jpg", "files/theme/nested/bg.png"),
+            plan.files.map { it.entryName }
+        )
+        assertTrue(plan.skippedFileNames.isEmpty())
+    }
+
+    @Test
+    fun `symlinked bundled file is skipped and reported`() {
         val files = filesDir()
         val posters = File(files, "posters").apply { mkdirs() }
         val outside = write(temporaryFolder.newFolder(), "secret.jpg", 1)
@@ -143,8 +158,9 @@ class BackupExportTest {
             Files.createSymbolicLink(link.toPath(), outside.toPath())
         }.isSuccess
         if (created) {
-            val error = refusalOf { planFullBackupExport(files, 10, 2) }
-            assertEquals(BackupExportRefusal.UNSAFE_FILE_NAME, error.refusal)
+            val plan = planFullBackupExportDetailed(files, 10, 2)
+            assertTrue(plan.files.isEmpty())
+            assertEquals(listOf("linked.jpg"), plan.skippedFileNames)
         }
     }
 
