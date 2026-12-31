@@ -2368,7 +2368,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val aiAssistantEnabled: Boolean get() = _aiAssistantEnabled.value
 
     /** One chat bubble; session state, never persisted. */
-    data class AiChatMessage(val fromUser: Boolean, val text: String)
+    data class AiChatMessage(
+        val fromUser: Boolean,
+        val text: String,
+        val id: Long = nextAiMessageId(),
+    )
+
+    private companion object AiMessageIds {
+        val counter = java.util.concurrent.atomic.AtomicLong(0)
+        fun nextAiMessageId(): Long = counter.incrementAndGet()
+    }
 
     val aiMessages = mutableStateListOf<AiChatMessage>()
     private val _aiBusy = mutableStateOf(false)

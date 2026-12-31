@@ -105,16 +105,6 @@ import kotlinx.coroutines.withContext
  * read-only/suggest-only plans cannot be applied (M2). All surfaces
  * route through the themed tokens.
  */
-private data class AiChatMessage(
-    val fromUser: Boolean,
-    val text: String,
-    val id: Long = nextAiMessageId(),
-)
-
-private val aiMessageCounter = java.util.concurrent.atomic.AtomicLong(0)
-private fun nextAiMessageId(): Long = aiMessageCounter.incrementAndGet()
-
-
 internal enum class AiTab { Chat, Plan, History, Tools }
 
 /**
