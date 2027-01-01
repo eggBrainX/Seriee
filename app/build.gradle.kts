@@ -194,7 +194,7 @@ dependencies {
     // Declared explicitly: ~25 files import kotlinx.coroutines directly, so
     // this must not rely on the version arriving transitively via lifecycle.
     // Matches the version lifecycle 2.8.6 already resolves today (1.8.1).
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // Typed decoding for network responses (Phase 3 of the tech-stack upgrade).
     // Persistence/backup JSON deliberately stays on org.json for byte-compatible formats.
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
