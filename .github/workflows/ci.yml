@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           VERSION=$(jq -r '.elements[0].versionName' app/build/outputs/apk/debug/output-metadata.json)
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Seriee-${VERSION}-debug.apk"
+          cp "app/build/outputs/apk/debug/v${VERSION}-debug.apk" "dist/Seriee-${VERSION}-debug.apk"
           cd dist
           sha256sum "Seriee-${VERSION}-debug.apk" > SHA256SUMS-debug.txt
 
