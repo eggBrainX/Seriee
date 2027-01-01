@@ -150,6 +150,19 @@ android {
     }
 }
 
+// Debug assemblies are named v<versionName>-debug.apk (e.g.
+// v0.8.3.2-debug.apk) so a sideloaded test build is identifiable at a
+// glance; release/benchmark outputs keep their AGP names.
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "debug") {
+            variant.outputs.forEach { output ->
+                output.outputFileName.set("v${android.defaultConfig.versionName}-debug.apk")
+            }
+        }
+    }
+}
+
 // `kotlinOptions` was removed from the Kotlin Android plugin; configure the
 // Kotlin compiler through the canonical `compilerOptions` API instead.
 kotlin {

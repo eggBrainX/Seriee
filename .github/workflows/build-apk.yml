@@ -296,7 +296,7 @@ jobs:
           set -euo pipefail
           VERSION=$(jq -r '.elements[0].versionName' app/build/outputs/apk/debug/output-metadata.json)
           APK="Seriee-${VERSION}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          cp "app/build/outputs/apk/debug/v${VERSION}-debug.apk" "$APK"
           sha256sum "$APK" > SHA256SUMS-debug.txt
           echo "Prepared $APK"
 

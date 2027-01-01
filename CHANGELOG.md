@@ -6,6 +6,12 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+- **Baseline profile regenerated from a real device run**: 32,878 measured
+  rules replace the hand-authored interim wildcards (generated on a Redmi
+  Note 15 5G, API 36). Debug APKs are now named `v<versionName>-debug.apk`
+  (e.g. `v0.8.3.2-debug.apk`) so sideloaded test builds are identifiable at
+  a glance.
+
 - **AI assistant security hardening (hunt9)**: API keys, models,
   endpoints and privacy acknowledgement are partitioned per provider
   (switching provider can never send another provider's key or a

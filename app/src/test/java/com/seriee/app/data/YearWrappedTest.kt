@@ -44,13 +44,28 @@ class YearWrappedTest {
 
     @Test
     fun emptyYearIsSafe() {
-        val result = YearWrappedCalculator.calculate(emptyList(), emptyList(), 2026, zone)
+        // `now` pinned inside 2026: the truncation flag depends on the
+        // current year, so the wall clock would flip this expectation
+        // every January 1st.
+        val result = YearWrappedCalculator.calculate(
+            emptyList(), emptyList(), 2026, zone, now = at("2026-06-01T10:00:00Z")
+        )
         assertTrue(result.isEmpty)
         assertEquals(0, result.episodes)
         assertEquals(0, result.busiestMonth)
         assertNull(result.busiestDay)
         assertTrue(result.topTitles.isEmpty())
         assertFalse(result.historyMayBeTruncated)
+    }
+
+    @Test
+    fun emptyPastYearHistoryMayBeTruncated() {
+        // Retention trimming keeps ~365 days, so an empty past year cannot
+        // be distinguished from a trimmed-away one: it must be flagged.
+        val result = YearWrappedCalculator.calculate(
+            emptyList(), emptyList(), 2025, zone, now = at("2026-06-01T10:00:00Z")
+        )
+        assertTrue(result.historyMayBeTruncated)
     }
 
     @Test
